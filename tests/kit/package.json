@@ -17,7 +17,7 @@
     "@nota/infra": "workspace:*",
     "@playwright/test": "=1.58.2",
     "express": "^5.3.0",
-    "http-proxy-middleware": "^3.0.10"
+    "http-proxy-middleware": "^3.0.11"
   },
   "peerDependencies": {
     "@playwright/test": "*",
