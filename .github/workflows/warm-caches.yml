@@ -109,7 +109,7 @@ jobs:
 
       - name: Install Vulkan SDK
         if: ${{ matrix.platform == 'win32' }}
-        uses: jakoch/install-vulkan-sdk-action@v1.7.0
+        uses: jakoch/install-vulkan-sdk-action@v1.8.1
         with:
           vulkan_version: 1.4.363.0
           install_runtime: false
