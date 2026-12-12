@@ -30,11 +30,6 @@ globalStyle(`html[data-theme="light"] ${appStyle}`, {
     '--affine-noise-opacity': '0.2',
   },
 });
-// The charcoal frame washes out to gray over the light macOS vibrancy, so the
-// translucent mode only applies in dark mode.
-globalStyle(`html[data-theme="light"] ${appStyle}.blur-background`, {
-  backgroundColor: 'var(--nota-frame-background)',
-});
 globalStyle(`html[data-theme="dark"] ${appStyle}`, {
   vars: {
     '--affine-noise-opacity': '1',
@@ -158,7 +153,7 @@ export const headerSearchPillShortcut = style({
   padding: '2px 5px',
   borderRadius: 5,
   background: cssVar('hoverColor'),
-  color: cssVar('textDisableColor'),
+  color: cssVar('textSecondaryColor'),
   fontSize: 11,
   fontWeight: 600,
   letterSpacing: 0.2,

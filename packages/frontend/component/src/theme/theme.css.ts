@@ -41,8 +41,6 @@ for (const [name, preset] of Object.entries(ACCENT_PRESETS)) {
 
 globalStyle('[data-theme="light"]', {
   vars: {
-    // The frame regions also set data-theme="dark" so their text and icons
-    // turn light.
     '--nota-frame-background': FRAME_BACKGROUND.light,
     '--nota-accent': 'var(--nota-accent-light)',
     '--nota-solid-background': '#18181b',

@@ -11,8 +11,6 @@ export const navWrapperStyle = style({
   paddingBottom: 8,
   position: 'relative',
   overflow: 'hidden',
-  // Re-resolve text color under this element's own data-theme instead of
-  // inheriting the color body computed for the page theme.
   color: cssVarV2('text/primary'),
   selectors: {
     // The open desktop sidebar sits directly on the window frame color.
