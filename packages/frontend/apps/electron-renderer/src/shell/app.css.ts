@@ -10,8 +10,7 @@ export const root = style({
   flexDirection: 'column',
   background: 'var(--nota-frame-background)',
   selectors: {
-    // Light mode keeps the charcoal frame solid; see app-container styles.
-    'html[data-theme="dark"] &[data-translucent="true"]': {
+    '&[data-translucent="true"]': {
       background:
         'color-mix(in srgb, var(--nota-frame-background) 84%, transparent)',
     },
