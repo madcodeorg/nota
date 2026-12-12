@@ -11,5 +11,5 @@ export type AccentColor = keyof typeof ACCENT_PRESETS;
 
 export const DEFAULT_ACCENT_COLOR: AccentColor = 'coral';
 
-// The window frame (tab bar and sidebar) stays charcoal in both themes.
-export const FRAME_BACKGROUND = { light: '#1d1d20', dark: '#0b0b0c' } as const;
+// The window frame (tab bar and sidebar) follows the active theme.
+export const FRAME_BACKGROUND = { light: '#f4f4f5', dark: '#0b0b0c' } as const;
