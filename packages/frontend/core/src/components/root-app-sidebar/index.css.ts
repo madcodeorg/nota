@@ -48,16 +48,16 @@ export const railButton = style({
   border: 0,
   borderRadius: 10,
   background: 'transparent',
-  color: cssVarV2('icon/secondary'),
+  color: cssVarV2('text/secondary'),
   cursor: 'pointer',
   selectors: {
     '&:hover': {
-      color: cssVarV2('icon/primary'),
+      color: cssVarV2('text/primary'),
       background: cssVarV2('layer/background/hoverOverlay'),
     },
     '&[data-active="true"]': {
-      color: cssVarV2('icon/primary'),
-      background: cssVarV2('layer/background/hoverOverlay'),
+      color: cssVarV2('text/primary'),
+      background: 'var(--nota-sidebar-active)',
     },
   },
 });

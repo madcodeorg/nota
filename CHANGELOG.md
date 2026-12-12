@@ -10,6 +10,17 @@ All notable changes to Nota are recorded here. The format follows [Keep a Change
 - Find & Replace: expand Replace inside Find (`Cmd/Ctrl+F`) with case-sensitive matching (`Aa`), Replace and Replace All.
 - Databases: Date ranges and timestamps (End date and Include time), Last Edited Time, workspace-wide two-way Relations, a visual Formula Editor with live preview and property/function chips, Calendar Month/Week switching with drag-across-days, and Gallery card sizing and cover fit.
 - Sidebar polish: fixed text briefly overlapping the collapsed icon rail while opening or closing the sidebar.
+- Light theme sidebar and window frame: Light mode now applies to the sidebar, icon rail, and tab bar instead of keeping them dark.
+
+## 0.1.17-beta.2
+
+- Nested sub-pages and breadcrumbs: add sub-pages from the sidebar or page menu, drag pages onto pages to nest them, and navigate with header breadcrumbs.
+- Custom covers and page styling: pick from gallery presets, upload an image, link a cover URL, reposition covers, and switch between Sans, Serif, Mono, Small text and Full width in the page menu.
+- Toggle lists and Table of Contents: create collapsible toggle lists with `/toggle` or `>> `, and insert clickable heading jump-links with `/toc`.
+- Find & Replace: expand Replace inside Find (`Cmd/Ctrl+F`) with case-sensitive matching (`Aa`), Replace and Replace All.
+- Databases: Date ranges and timestamps (End date and Include time), Last Edited Time, workspace-wide two-way Relations, a visual Formula Editor with live preview and property/function chips, Calendar Month/Week switching with drag-across-days, and Gallery card sizing and cover fit.
+- Sidebar polish: fixed text briefly overlapping the collapsed icon rail while opening or closing the sidebar.
+- Light theme sidebar and window frame: Light mode now applies to the sidebar, icon rail, and tab bar instead of keeping them dark.
 
 ## 0.1.17-beta.1
 

@@ -150,7 +150,6 @@ export function AppSidebar({
           className={railColumnStyle}
           data-testid="app-sidebar-rail-column"
           data-floating={sidebarState === 'floating'}
-          data-theme="dark"
           onMouseMove={() => {
             if (
               !open &&
@@ -198,7 +197,6 @@ export function AppSidebar({
         resizeHandleTooltipShortcut={['$mod', '/']}
         resizeHandleTooltipShortcutClassName={resizeHandleShortcutStyle}
         data-transparent
-        data-theme="dark"
         data-open={sidebarState !== 'close'}
         data-has-border={hasRightBorder}
         data-testid="app-sidebar-wrapper"
@@ -339,7 +337,6 @@ export const AppSidebarFallback = (): ReactElement | null => {
       data-has-border={!BUILD_CONFIG.isElectron && !clientBorder}
       data-is-electron={BUILD_CONFIG.isElectron}
       data-open="true"
-      data-theme="dark"
     >
       <nav className={navStyle}>
         {!BUILD_CONFIG.isElectron ? <div className={navHeaderStyle} /> : null}
@@ -370,7 +367,6 @@ export const ShellAppSidebarFallback = () => {
       data-has-border={!BUILD_CONFIG.isElectron && !clientBorder}
       data-is-electron={BUILD_CONFIG.isElectron}
       data-open="true"
-      data-theme="dark"
     >
       <nav className={navStyle}>
         {!BUILD_CONFIG.isElectron ? <div className={navHeaderStyle} /> : null}

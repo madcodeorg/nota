@@ -234,4 +234,9 @@ describe('desktop layout readiness', () => {
       ).toHaveBeenCalledOnce()
     );
   });
+
+  test('inherits the document theme instead of forcing dark mode', () => {
+    const { container } = render(<AppTabsHeader ready={false} />);
+    expect(container.firstElementChild?.getAttribute('data-theme')).toBeNull();
+  });
 });
