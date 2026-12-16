@@ -30,7 +30,7 @@
     "socket.io-client": "^4.8.4",
     "swr": "^2.5.1",
     "tailwindcss": "^4.3.4",
-    "vite": "^7.3.7"
+    "vite": "^7.3.8"
   },
   "devDependencies": {
     "@types/fs-extra": "^11",

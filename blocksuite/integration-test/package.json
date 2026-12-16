@@ -42,7 +42,7 @@
   "devDependencies": {
     "@vanilla-extract/vite-plugin": "5.1.4",
     "@vitest/browser-playwright": "^4.1.12",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vite-plugin-istanbul": "^7.2.1",
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^4.1.12"
