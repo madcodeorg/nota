@@ -75,3 +75,4 @@ Cumulative GitHub release downloads. Installs are .dmg files; updates are .zip f
 | 2026-12-25 | 76 | 79 |
 | 2026-12-26 | 76 | 79 |
 | 2026-12-27 | 76 | 79 |
+| 2026-12-28 | 76 | 79 |
