@@ -80,13 +80,18 @@ vi.mock('@nota/track', () => ({ countFeature: vi.fn() }));
 
 const provider = vi.fn<typeof fetch>();
 
+function addBlock(doc: Y.Doc, flavour: string, text: string) {
+  const block = new Y.Map();
+  block.set('sys:flavour', flavour);
+  block.set('prop:text', new Y.Text(text));
+  const blocks = doc.getMap('blocks');
+  blocks.set(String(blocks.size), block);
+}
+
 function note(...paragraphs: string[]) {
   const doc = new Y.Doc();
-  for (const [index, text] of paragraphs.entries()) {
-    const paragraph = new Y.Map();
-    paragraph.set('sys:flavour', 'affine:paragraph');
-    paragraph.set('prop:text', new Y.Text(text));
-    doc.getMap('blocks').set(String(index), paragraph);
+  for (const text of paragraphs) {
+    addBlock(doc, 'affine:paragraph', text);
   }
   return doc;
 }
@@ -155,6 +160,54 @@ test('a body-only match in an unopened note reaches the provider while the index
   expect(workspace.engine.indexer.waitForCompleted).toHaveBeenCalledOnce();
   expect(workspace.engine.indexer.search).not.toHaveBeenCalled();
   expect(guard.can).not.toHaveBeenCalled();
+});
+
+test.each(['affine:list', 'affine:code'])(
+  'cites an unopened note matched only in an indexed %s block',
+  async flavour => {
+    addUnrelatedNotes();
+    const { indexer } = workspace.engine;
+    indexer.waitForCompleted.mockResolvedValue(undefined);
+    indexer.search.mockResolvedValue({
+      nodes: [{ fields: { docId: 'draft' } }],
+    });
+    const saved = note('Observations');
+    addBlock(saved, flavour, 'Locate the quasar');
+    read.mockResolvedValue({ bin: Y.encodeStateAsUpdate(saved) });
+    saved.destroy();
+    ask();
+    expect(await systemPrompt()).toContain(
+      '[1] Research\nObservations Locate the quasar'
+    );
+    expect(screen.getByText('Research')).toBeTruthy();
+    expect(read).toHaveBeenCalledOnce();
+  }
+);
+
+test.each(['项目计划', '星', 'आकाश'])(
+  'matches the title %s even when the local index misses it',
+  async title => {
+    addUnrelatedNotes();
+    metas[0].title = title;
+    const { indexer } = workspace.engine;
+    indexer.waitForCompleted.mockResolvedValue(undefined);
+    indexer.search.mockResolvedValue({ nodes: [] });
+    ask(title);
+    expect(await systemPrompt()).toContain('[1] ' + title);
+    expect(read).toHaveBeenCalledOnce();
+  }
+);
+
+test('matches a non-Latin query against live text across case and Unicode normalization', async () => {
+  const live = note('Новыи\u0306 проект');
+  workspace.docCollection.getDoc.mockReturnValue({
+    ready: true,
+    spaceDoc: live,
+  });
+  ask('НОВЫЙ');
+  const prompt = await systemPrompt();
+  live.destroy();
+  expect(prompt).toContain('[1] Research\nНовыи\u0306 проект');
 });
 
 test('awaits live content for a title match and excludes trashed and denied notes', async () => {

@@ -21,12 +21,19 @@ export interface MobileWorkspaceContextResult {
   citations: MobileWorkspaceCitation[];
 }
 
+function searchText(value: string) {
+  return value.normalize().toLowerCase();
+}
+
 function tokenize(value: string): string[] {
-  return value
-    .toLowerCase()
-    .split(/[^a-z0-9\u00c0-\u024f]+/i)
-    .map(token => token.trim())
-    .filter(token => token.length >= 2);
+  const words =
+    searchText(value).match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+  // Keep single-character words recognized by the local CJK indexer.
+  return words.filter(
+    word =>
+      word.length >= 2 ||
+      /[\p{sc=Han}\p{scx=Hira}\p{scx=Kana}\p{sc=Hang}]/u.test(word)
+  );
 }
 
 const EXCERPT_LENGTH = 500;
@@ -37,16 +44,17 @@ interface BodyMatch {
   snippet: string;
 }
 
-function matchCount(lowerText: string, tokens: string[]) {
+function matchCount(text: string, tokens: string[]) {
+  const normalized = searchText(text);
   return tokens.reduce(
-    (score, token) => score + Number(lowerText.includes(token)),
+    (score, token) => score + Number(normalized.includes(token)),
     0
   );
 }
 
 function matchBody(text: string, tokens: string[]): BodyMatch {
   // Terms in different passages still contribute to the note's rank.
-  const bodyScore = matchCount(text.toLowerCase(), tokens);
+  const bodyScore = matchCount(text, tokens);
   if (!bodyScore || text.length <= EXCERPT_LENGTH) {
     return { bodyScore, snippet: text.slice(0, EXCERPT_LENGTH).trim() };
   }
@@ -56,7 +64,7 @@ function matchBody(text: string, tokens: string[]): BodyMatch {
   let bestScore = 0;
   for (let start = 0; start < text.length; start += EXCERPT_LENGTH / 2) {
     const end = start + EXCERPT_LENGTH;
-    const score = matchCount(text.slice(start, end).toLowerCase(), tokens);
+    const score = matchCount(text.slice(start, end), tokens);
     if (score > bestScore) {
       bestScore = score;
       bestStart = start;
@@ -69,14 +77,20 @@ function matchBody(text: string, tokens: string[]): BodyMatch {
   };
 }
 
-function paragraphText(doc: YDoc) {
-  const paragraphs: string[] = [];
+function noteText(doc: YDoc) {
+  const parts: string[] = [];
   for (const block of doc.getMap<YMap<unknown>>('blocks').values()) {
-    if (block.get('sys:flavour') !== 'affine:paragraph') continue;
+    const flavour = block.get('sys:flavour');
+    if (
+      flavour !== 'affine:paragraph' &&
+      flavour !== 'affine:list' &&
+      flavour !== 'affine:code'
+    )
+      continue;
     const text = block.get('prop:text')?.toString();
-    if (text) paragraphs.push(text);
+    if (text) parts.push(text);
   }
-  return paragraphs.join(' ');
+  return parts.join(' ');
 }
 
 async function readNoteText(
@@ -87,7 +101,7 @@ async function readNoteText(
   const live = workspace.docCollection.getDoc(id);
   if (live?.ready) {
     await workspace.engine.doc.waitForDocLoaded(id, signal);
-    return paragraphText(live.spaceDoc);
+    return noteText(live.spaceDoc);
   }
 
   // Unopened docs have an empty frontend Y.Doc. Read their saved state without
@@ -97,7 +111,7 @@ async function readNoteText(
   const doc = new YDoc({ guid: id });
   try {
     applyUpdate(doc, record.bin);
-    return paragraphText(doc);
+    return noteText(doc);
   } finally {
     doc.destroy();
   }
@@ -134,7 +148,7 @@ async function matchingNotes(
     const matches = new Set(nodes.flatMap(node => node.fields.docId));
     // The index can lag behind a rename or an in-memory edit.
     return metas.filter(({ id, title }) => {
-      const name = (title || 'Untitled').toLowerCase();
+      const name = searchText(title || 'Untitled');
       return (
         matches.has(id) ||
         tokens.some(token => name.includes(token)) ||
@@ -219,8 +233,7 @@ function rankWorkspaceContext(
 
   for (const doc of docs) {
     const title = (doc.title || 'Untitled').trim();
-    const score =
-      3 * matchCount(title.toLowerCase(), queryTokens) + doc.bodyScore;
+    const score = 3 * matchCount(title, queryTokens) + doc.bodyScore;
 
     if (score > 0) {
       scored.push({ score, doc });
