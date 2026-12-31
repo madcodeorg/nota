@@ -564,6 +564,9 @@ export const Component = () => {
               data-testid="mobile-ai-input"
               onKeyDown={e => {
                 if (e.key === 'Enter' && !e.shiftKey) {
+                  // WebKit can clear isComposing before the IME confirmation keydown.
+                  const { isComposing, keyCode } = e.nativeEvent;
+                  if (isComposing || keyCode === 229) return;
                   e.preventDefault();
                   handleSend().catch(() => undefined);
                 }

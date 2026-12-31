@@ -149,6 +149,26 @@ function addUnrelatedNotes() {
   }
 }
 
+test.each([{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }])(
+  'Enter with %j keeps the default action and draft until plain Enter sends',
+  async modifiers => {
+    writeMobileAISettings({ useWorkspaceSearch: false });
+    render(<Chat />);
+    const input = screen.getByTestId<HTMLTextAreaElement>('mobile-ai-input');
+    fireEvent.change(input, { target: { value: '東京' } });
+
+    expect(fireEvent.keyDown(input, { key: 'Enter', ...modifiers })).toBe(true);
+    expect(input.value).toBe('東京');
+    expect(screen.queryByTestId('mobile-ai-stop')).toBeNull();
+    expect(provider).not.toHaveBeenCalled();
+
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    await screen.findByText('Answer');
+    expect(provider).toHaveBeenCalledOnce();
+    expect(input.value).toBe('');
+  }
+);
+
 test('a body-only match in an unopened note reaches the provider while the index is rebuilding', async () => {
   addUnrelatedNotes();
   const saved = note('A bright quasar');
