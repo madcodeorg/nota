@@ -48,6 +48,7 @@ interface SpeechRecognitionInstance {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
@@ -106,9 +107,8 @@ export const Component = () => {
     try {
       speechRef.current?.stop();
     } catch {
-      // Ignore already-stopped recognition.
+      speechRef.current = null;
     }
-    speechRef.current = null;
     mediaStreamRef.current?.getTracks().forEach(track => track.stop());
     mediaStreamRef.current = null;
     mediaRecorderRef.current = null;
@@ -123,6 +123,48 @@ export const Component = () => {
     timerRef.current = window.setInterval(() => {
       setElapsedMs(prev => prev + 1000);
     }, 1000);
+  }, []);
+
+  const startSpeechRecognition = useCallback(() => {
+    const SpeechCtor = getSpeechRecognitionCtor();
+    if (!SpeechCtor) return;
+    try {
+      const recognition = new SpeechCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = navigator.language || 'en-US';
+      recognition.onresult = event => {
+        if (speechRef.current !== recognition) return;
+        let finalText = '';
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const chunk = result[0]?.transcript ?? '';
+          if (result.isFinal) {
+            finalText += `${chunk} `;
+          } else {
+            interim += chunk;
+          }
+        }
+        if (finalText.trim()) {
+          setTranscript(prev =>
+            prev ? `${prev.trim()}\n${finalText.trim()}` : finalText.trim()
+          );
+        }
+        setInterimTranscript(interim.trim());
+      };
+      recognition.onerror = () => {
+        if (speechRef.current === recognition) setInterimTranscript('');
+      };
+      recognition.onend = () => {
+        if (speechRef.current === recognition) speechRef.current = null;
+      };
+      speechRef.current = recognition;
+      recognition.start();
+    } catch {
+      // Speech recognition is optional. Audio recording can continue alone.
+      speechRef.current = null;
+    }
   }, []);
 
   const handleStartRecording = useCallback(async () => {
@@ -168,42 +210,7 @@ export const Component = () => {
       countFeature('meeting_started');
       setStatus('recording');
       startTimer();
-
-      const SpeechCtor = getSpeechRecognitionCtor();
-      if (SpeechCtor) {
-        try {
-          const recognition = new SpeechCtor();
-          recognition.continuous = true;
-          recognition.interimResults = true;
-          recognition.lang = navigator.language || 'en-US';
-          recognition.onresult = event => {
-            let finalText = '';
-            let interim = '';
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-              const result = event.results[i];
-              const chunk = result[0]?.transcript ?? '';
-              if (result.isFinal) {
-                finalText += `${chunk} `;
-              } else {
-                interim += chunk;
-              }
-            }
-            if (finalText.trim()) {
-              setTranscript(prev =>
-                prev ? `${prev.trim()}\n${finalText.trim()}` : finalText.trim()
-              );
-            }
-            setInterimTranscript(interim.trim());
-          };
-          recognition.onerror = () => {
-            setInterimTranscript('');
-          };
-          recognition.start();
-          speechRef.current = recognition;
-        } catch {
-          // SpeechRecognition is optional; audio recording still continues.
-        }
-      }
+      startSpeechRecognition();
     } catch (error) {
       cleanupMedia();
       setStatus('idle');
@@ -213,13 +220,33 @@ export const Component = () => {
           : 'Microphone permission was denied.'
       );
     }
-  }, [cleanupMedia, startTimer]);
+  }, [cleanupMedia, startSpeechRecognition, startTimer]);
+
+  const combinedTranscript = useMemo(() => {
+    if (!interimTranscript) return transcript;
+    return transcript
+      ? `${transcript}\n${interimTranscript}`
+      : interimTranscript;
+  }, [interimTranscript, transcript]);
 
   const handlePauseResume = useCallback(() => {
     const recorder = mediaRecorderRef.current;
     if (!recorder) return;
     if (status === 'recording') {
       recorder.pause();
+      // Invalidate queued callbacks before aborting, even on a quick resume.
+      const recognition = speechRef.current;
+      speechRef.current = null;
+      try {
+        if (recognition?.abort) recognition.abort();
+        else recognition?.stop();
+      } catch {
+        // Recognition may already have ended.
+      }
+      if (interimTranscript) {
+        setTranscript(combinedTranscript);
+        setInterimTranscript('');
+      }
       if (timerRef.current !== null) {
         window.clearInterval(timerRef.current);
         timerRef.current = null;
@@ -228,9 +255,16 @@ export const Component = () => {
     } else if (status === 'paused') {
       recorder.resume();
       startTimer();
+      startSpeechRecognition();
       setStatus('recording');
     }
-  }, [startTimer, status]);
+  }, [
+    combinedTranscript,
+    interimTranscript,
+    startSpeechRecognition,
+    startTimer,
+    status,
+  ]);
 
   const handleStopRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -246,13 +280,6 @@ export const Component = () => {
       setStatus('stopped');
     }
   }, [cleanupMedia]);
-
-  const combinedTranscript = useMemo(() => {
-    if (!interimTranscript) return transcript;
-    return transcript
-      ? `${transcript}\n${interimTranscript}`
-      : interimTranscript;
-  }, [interimTranscript, transcript]);
 
   const handleTranscribeAudio = useCallback(async () => {
     if (!audioBlob || busyAction) return;
