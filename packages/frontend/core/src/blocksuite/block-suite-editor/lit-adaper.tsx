@@ -330,7 +330,6 @@ export const BlocksuiteEdgelessEditor = forwardRef<
 >(function BlocksuiteEdgelessEditor({ page, active = true }, ref) {
   const [specs, portals] = usePatchSpecs('edgeless');
   const editorRef = useRef<EdgelessEditor | null>(null);
-  const activated = useRef(false);
 
   const onDocRef = useCallback(
     (el: EdgelessEditor) => {
@@ -348,7 +347,7 @@ export const BlocksuiteEdgelessEditor = forwardRef<
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
-    if (!active || !editor || activated.current) return;
+    if (!active || !editor) return;
     let canceled = false;
     editor.updateComplete
       .then(() => {
@@ -359,8 +358,7 @@ export const BlocksuiteEdgelessEditor = forwardRef<
         ) {
           return;
         }
-        activated.current = true;
-        // Make sure the active canvas can receive keyboard events.
+        // Leaving a cached canvas disables its keyboard dispatcher.
         editor.querySelector<HTMLElement>('affine-edgeless-root')?.click();
       })
       .catch(console.error);
