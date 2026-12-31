@@ -82,13 +82,18 @@ interface GlobalMobileSecureStorage {
 }
 
 function getSecureStorage(): GlobalMobileSecureStorage | null {
-  return (
-    (
-      globalThis as {
-        __apis?: { secureStorage?: GlobalMobileSecureStorage };
-      }
-    ).__apis?.secureStorage ?? null
-  );
+  const runtime = globalThis as {
+    __apis?: { secureStorage?: GlobalMobileSecureStorage };
+    Capacitor?: { isNativePlatform(): boolean };
+  };
+  // The shared Capacitor bridge uses localStorage in web previews.
+  if (
+    BUILD_CONFIG.isMobileWeb ||
+    (runtime.Capacitor && !runtime.Capacitor.isNativePlatform())
+  ) {
+    return null;
+  }
+  return runtime.__apis?.secureStorage ?? null;
 }
 
 export function getMobileAIProviderMeta(
@@ -162,59 +167,123 @@ export function writeMobileAISettings(
   return merged;
 }
 
-export async function getMobileAIApiKey(
-  provider: MobileAIProviderId
-): Promise<string | null> {
-  const storageKey = `${API_KEY_PREFIX}${provider}`;
-  const secure = getSecureStorage();
-  if (secure) {
-    const value = await secure.getSecret(storageKey);
-    return value && value.trim() ? value.trim() : null;
-  }
+// A read can migrate a key. Finish it before a concurrent replacement or clear.
+let pendingKeyOperation = Promise.resolve();
+
+function runKeyOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = pendingKeyOperation.then(operation);
+  pendingKeyOperation = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
+
+function readLegacyKey(storageKey: string) {
   try {
-    const value = window.localStorage.getItem(storageKey);
-    return value && value.trim() ? value.trim() : null;
+    return window.localStorage.getItem(storageKey);
   } catch {
     return null;
   }
 }
 
-export async function setMobileAIApiKey(
-  provider: MobileAIProviderId,
-  apiKey: string
-): Promise<void> {
-  const storageKey = `${API_KEY_PREFIX}${provider}`;
-  const normalized = apiKey.trim();
-  const secure = getSecureStorage();
-  if (!normalized) {
-    await removeMobileAIApiKey(provider);
-    return;
-  }
-  if (secure) {
-    await secure.setSecret(storageKey, normalized);
-    notifyMobileAISettingsChanged();
-    return;
-  }
-  window.localStorage.setItem(storageKey, normalized);
-  notifyMobileAISettingsChanged();
-}
-
-export async function removeMobileAIApiKey(
-  provider: MobileAIProviderId
-): Promise<void> {
-  const storageKey = `${API_KEY_PREFIX}${provider}`;
-  const secure = getSecureStorage();
-  if (secure) {
-    await secure.removeSecret(storageKey);
-    notifyMobileAISettingsChanged();
-    return;
-  }
+function clearLegacyKey(storageKey: string) {
+  if (readLegacyKey(storageKey) === null) return;
   try {
     window.localStorage.removeItem(storageKey);
   } catch {
-    // Ignore restricted environments.
+    throw new Error(
+      'Could not remove the older plaintext key. Reopen Nota and retry.'
+    );
   }
-  notifyMobileAISettingsChanged();
+}
+
+async function storeAndVerifyKey(
+  secure: GlobalMobileSecureStorage,
+  storageKey: string,
+  value: string
+) {
+  await secure.setSecret(storageKey, value);
+  if ((await secure.getSecret(storageKey)) !== value) {
+    throw new Error('Could not verify the saved API key.');
+  }
+}
+
+export function getMobileAIApiKey(
+  provider: MobileAIProviderId
+): Promise<string | null> {
+  return runKeyOperation(async () => {
+    const storageKey = `${API_KEY_PREFIX}${provider}`;
+    const secure = getSecureStorage();
+    const legacy = readLegacyKey(storageKey)?.trim();
+    let saved: string | null;
+    try {
+      saved = (await secure?.getSecret(storageKey))?.trim() || null;
+      if (!saved && legacy) {
+        if (!secure) throw new Error('Secure storage unavailable.');
+        await storeAndVerifyKey(secure, storageKey, legacy);
+        saved = legacy;
+      }
+    } catch {
+      throw new Error(
+        legacy
+          ? 'An older key is still stored in plain text. Reopen the native app to retry secure storage or clear the key.'
+          : 'Could not read secure storage. Unlock your device and reopen Nota to retry.'
+      );
+    }
+    clearLegacyKey(storageKey);
+    return saved;
+  });
+}
+
+export function setMobileAIApiKey(
+  provider: MobileAIProviderId,
+  apiKey: string
+): Promise<void> {
+  const normalized = apiKey.trim();
+  if (!normalized) return removeMobileAIApiKey(provider);
+  return runKeyOperation(async () => {
+    const storageKey = `${API_KEY_PREFIX}${provider}`;
+    const secure = getSecureStorage();
+    if (!secure) {
+      throw new Error(
+        'Secure storage is unavailable. Open Nota on iOS or Android to save an API key.'
+      );
+    }
+    try {
+      await storeAndVerifyKey(secure, storageKey, normalized);
+    } catch {
+      throw new Error(
+        'Could not save to secure storage. Unlock your device and retry.'
+      );
+    }
+    clearLegacyKey(storageKey);
+    notifyMobileAISettingsChanged();
+  });
+}
+
+export function removeMobileAIApiKey(
+  provider: MobileAIProviderId
+): Promise<void> {
+  return runKeyOperation(async () => {
+    const storageKey = `${API_KEY_PREFIX}${provider}`;
+    const secure = getSecureStorage();
+    // Remove plaintext first so the next read cannot migrate a cleared key.
+    clearLegacyKey(storageKey);
+    if (!secure && (BUILD_CONFIG.isIOS || BUILD_CONFIG.isAndroid)) {
+      throw new Error(
+        'Secure storage is unavailable. Reopen Nota and retry clearing the key.'
+      );
+    }
+    try {
+      await secure?.removeSecret(storageKey);
+    } catch {
+      throw new Error(
+        'Could not clear secure storage. Unlock your device and retry.'
+      );
+    }
+    notifyMobileAISettingsChanged();
+  });
 }
 
 export async function hasMobileAIApiKey(

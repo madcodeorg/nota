@@ -119,6 +119,11 @@ export class LoopbackAuthFlowStore {
     }
   }
 
+  get hasActiveFlows() {
+    this.pruneExpired();
+    return this.flows.size > 0;
+  }
+
   clear() {
     this.flows.clear();
   }
@@ -133,27 +138,19 @@ export class LoopbackAuthFlowStore {
   }
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function renderCallbackPage(payload: LoopbackAuthCallback) {
-  const needsConsent = payload.error === 'privacy_policy_required';
-  const title = needsConsent
-    ? 'Google sign-in incomplete'
-    : payload.error
-      ? 'Authentication failed'
-      : 'Signed in to Nota';
-  const body = needsConsent
-    ? 'Return to Nota and try Google sign-in again.'
-    : payload.error
-      ? `Error: ${escapeHtml(payload.error)}`
-      : 'Close this tab to return to Nota.';
+  let title = 'Return to Nota';
+  let body = 'Close this tab to finish signing in.';
+  if (payload.error === 'access_denied') {
+    title = 'Sign-in cancelled';
+    body = 'You can close this tab and return to Nota.';
+  } else if (payload.error) {
+    title =
+      payload.error === 'privacy_policy_required'
+        ? 'Sign-in incomplete'
+        : 'Authentication failed';
+    body = 'Return to Nota and try signing in again.';
+  }
 
   return `<!DOCTYPE html>
 <html><head><title>Nota - ${title}</title></head>
@@ -226,8 +223,15 @@ export function startLoopbackServer(): Promise<number> {
 }
 
 export async function beginLoopbackAuthFlow(): Promise<LoopbackAuthFlow> {
-  await startLoopbackServer();
-  return authFlows.begin();
+  // Reserve this flow before yielding so a concurrent cancellation keeps the listener open.
+  const flow = authFlows.begin();
+  try {
+    await startLoopbackServer();
+    return flow;
+  } catch (error) {
+    authFlows.cancel(flow.flowId);
+    throw error;
+  }
 }
 
 export function pollLoopbackAuthFlow(flowId: string) {
@@ -236,6 +240,10 @@ export function pollLoopbackAuthFlow(flowId: string) {
 
 export function cancelLoopbackAuthFlow(flowId: string) {
   authFlows.cancel(flowId);
+  if (!authFlows.hasActiveFlows) {
+    server?.close();
+    server = null;
+  }
 }
 
 export async function stopLoopbackServer(): Promise<void> {

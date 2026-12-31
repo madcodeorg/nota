@@ -1,6 +1,7 @@
-import type { Framework } from '@nota/infra';
+import { createIdentifier, type Framework } from '@nota/infra';
 
 import { UrlService } from '../url';
+import type { NativeAppleSignIn } from './apple-sign-in';
 import { NotaSyncService } from './services/nota-sync';
 
 export {
@@ -27,6 +28,17 @@ export type {
   StoredNotaSyncVault,
 } from './types';
 
+export const AppleSignInProvider = createIdentifier<NativeAppleSignIn>(
+  'AppleSignInProvider'
+);
+
 export function configureNotaSyncModule(framework: Framework) {
-  framework.service(NotaSyncService, [UrlService]);
+  framework.service(
+    NotaSyncService,
+    container =>
+      new NotaSyncService(
+        container.get(UrlService),
+        container.getOptional(AppleSignInProvider)
+      )
+  );
 }

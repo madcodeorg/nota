@@ -253,11 +253,12 @@ globalStyle(`${privacyConsent} input[type="checkbox"]`, {
   accentColor: jade,
   cursor: 'pointer',
 });
-export const googleNotice = style([
+export const policyNotice = style([
   description,
-  { margin: '6px 0 0', fontSize: 12, textAlign: 'center', textWrap: 'balance' },
+  { margin: 0, fontSize: 12, textAlign: 'center', textWrap: 'balance' },
 ]);
-globalStyle(`${privacyConsent} a, ${googleNotice} a`, {
+export const appleNotice = style([policyNotice, { marginTop: 6 }]);
+globalStyle(`${privacyConsent} a, ${policyNotice} a`, {
   color: jade,
   textDecoration: 'underline',
   textUnderlineOffset: 2,
@@ -280,10 +281,6 @@ export const authTitle = style([title, { fontSize: 28, lineHeight: 1.18 }]);
 export const authCaption = style([
   description,
   { margin: '7px 0 0', textWrap: 'balance' },
-]);
-export const recoveryNotice = style([
-  description,
-  { margin: 0, fontSize: 12, textAlign: 'center', textWrap: 'balance' },
 ]);
 export const authForm = style([stack, { gap: 12 }]);
 export const authField = style([
@@ -348,6 +345,23 @@ const authAction = style({
   ':focus-visible': { ...focus, outlineOffset: 3 },
   ':disabled': { cursor: 'not-allowed', opacity: 0.62 },
 });
+export const appleLogin = style([
+  authAction,
+  {
+    minWidth: 140,
+    paddingInline: '8%',
+    fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+    fontWeight: 500,
+    fontSize: 17,
+    gap: 6,
+    background: '#000',
+    color: '#fff',
+    borderColor: 'transparent',
+    selectors: {
+      '[data-theme="dark"] &': { background: '#fff', color: '#000' },
+    },
+  },
+]);
 export const googleLogin = style([
   authAction,
   {

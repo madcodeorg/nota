@@ -19,7 +19,8 @@ const config: CapacitorConfig & AppConfig = {
   appId: 'app.nota.pro',
   appName: 'Nota',
   webDir: 'dist',
-  loggingBehavior: process.env.CAP_SERVER_URL ? 'debug' : 'none',
+  // Capacitor logs bridge payloads, including one-time sign-in codes, in debug mode.
+  loggingBehavior: 'none',
   notaVersion: packageJson.version,
   ios: {
     scheme: 'Nota',

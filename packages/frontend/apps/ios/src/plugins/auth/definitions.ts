@@ -1,4 +1,5 @@
 export interface AuthPlugin {
+  signInWithApple(options: { nonce: string }): Promise<{ code: string }>;
   signInMagicLink(options: {
     endpoint: string;
     email: string;

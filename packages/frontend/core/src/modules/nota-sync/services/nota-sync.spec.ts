@@ -12,7 +12,12 @@ import {
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { configureUrlModule, PopupWindowProvider } from '../../url';
-import { configureNotaSyncModule, NotaSyncService } from '../index';
+import type { NativeAppleSignIn } from '../apple-sign-in';
+import {
+  AppleSignInProvider,
+  configureNotaSyncModule,
+  NotaSyncService,
+} from '../index';
 import type {
   NotaSyncMasterKeyEnvelope,
   NotaSyncRemoteWorkspace,
@@ -38,6 +43,7 @@ function createMockSyncServerFetch(accountUnlock = true) {
           emailPassword: true,
           accountUnlock,
           googleOAuth: true,
+          appleOAuth: true,
           blobStorageEnabled: true,
           defaultQuotaBytes: 1024 * 1024 * 1024,
           maxBlobBytes: 10 * 1024 * 1024,
@@ -46,10 +52,15 @@ function createMockSyncServerFetch(accountUnlock = true) {
       );
     }
 
+    if (method === 'POST' && path === '/v1/auth/apple/challenge') {
+      return Response.json({ nonce: 'apple-nonce' });
+    }
+
     if (
       method === 'POST' &&
       (path === '/v1/auth/register' ||
         path === '/v1/auth/login' ||
+        path === '/v1/auth/apple' ||
         path === '/v1/auth/exchange')
     ) {
       return new Response(
@@ -195,7 +206,7 @@ function createMockSyncServerFetch(accountUnlock = true) {
   };
 }
 
-function createService() {
+function createService(nativeApple?: NativeAppleSignIn) {
   const openExternal = vi.fn();
   const framework = new Framework();
   configureUrlModule(framework);
@@ -204,6 +215,7 @@ function createService() {
     openAuth: BUILD_CONFIG.isAndroid ? openExternal : undefined,
   });
   configureNotaSyncModule(framework);
+  if (nativeApple) framework.impl(AppleSignInProvider, nativeApple);
   const provider = framework.provider();
   const service = provider.get(NotaSyncService);
   return { service, openExternal };
@@ -241,6 +253,41 @@ describe('NotaSyncService', () => {
     expect(service.quota$.value).toBeNull();
     quota.resolve(Response.json({ usedBytes: 512, quotaBytes: 4096 }));
     await vi.waitFor(() => expect(service.quota$.value?.usedBytes).toBe(512));
+  });
+
+  test('clears local credentials while remote logout is still pending', async () => {
+    const { fetchMock } = createMockSyncServerFetch();
+    globalThis.fetch = fetchMock;
+    const { service } = createService();
+    await service.ready;
+    service.setServerUrl('https://sync.example');
+    await service.loginWithEmail({
+      email: 'alice@example.com',
+      password: 'account-password-1234',
+    });
+    await service.ensureRemoteWorkspace('ws_personal', 'nota-s3');
+    const { accessToken } = service.getCredentialsForWorkspace('ws_personal');
+    expect(accessToken).toBeTruthy();
+    const logout = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(logout.promise);
+
+    const signedOut = service.signOut();
+    expect(service.status$.value).toBe('signed-out');
+    expect(service.user$.value).toBeNull();
+    expect(service.getCredentialsForWorkspace('ws_personal')).toMatchObject({
+      accessToken: null,
+      workspaceKey: null,
+    });
+    await signedOut;
+    expect(localStorage.getItem('nota-sync-web-session:v1')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://sync.example/v1/auth/logout',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+    );
+    logout.reject(new Error('Offline'));
   });
 
   test('Android can retry immediately after a browser failure and receive a callback during launch', async () => {
@@ -353,6 +400,126 @@ describe('NotaSyncService', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe('native Apple sign-in', () => {
+    beforeEach(() => {
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isElectron: false,
+        isIOS: true,
+        isWeb: false,
+      });
+    });
+
+    test('exchanges the native code with its original challenge and opens the account', async () => {
+      const { fetchMock } = createMockSyncServerFetch();
+      globalThis.fetch = fetchMock;
+      const signInWithApple = vi.fn(async () => ({ code: 'apple-code' }));
+      const { service, openExternal } = createService({ signInWithApple });
+      await service.ready;
+      await service.refreshProviders();
+      await service.signInWithApple(true);
+
+      const server = service.serverUrl$.value;
+      expect(fetchMock).toHaveBeenCalledWith(
+        server + '/v1/auth/apple/challenge',
+        expect.objectContaining({ method: 'POST', body: '{}' })
+      );
+      expect(signInWithApple).toHaveBeenCalledExactlyOnceWith({
+        nonce: 'apple-nonce',
+      });
+      const exchange = fetchMock.mock.calls.find(
+        ([url]) => url === server + '/v1/auth/apple'
+      )?.[1];
+      expect(exchange?.method).toBe('POST');
+      expect(new Headers(exchange?.headers).has('Authorization')).toBe(false);
+      expect(JSON.parse(String(exchange?.body))).toEqual({
+        code: 'apple-code',
+        nonce: 'apple-nonce',
+        privacyPolicyAccepted: true,
+        deviceName: 'Nota iOS',
+        installationId: expect.any(String),
+      });
+      expect(openExternal).not.toHaveBeenCalled();
+      expect(service.status$.value).toBe('unlocked');
+      expect(service.pendingRecoveryKey$.value).toBeNull();
+    });
+
+    test('cancellation is silent and a retry preserves a private vault', async () => {
+      const { fetchMock, seedPrivateVault } = createMockSyncServerFetch();
+      await seedPrivateVault();
+      globalThis.fetch = fetchMock;
+      const signInWithApple = vi
+        .fn()
+        .mockRejectedValueOnce({ code: 'CANCELED' })
+        .mockResolvedValueOnce({ code: 'apple-code' });
+      const { service } = createService({ signInWithApple });
+      await service.ready;
+      await service.refreshProviders();
+      await expect(service.signInWithApple(true)).resolves.toBe('cancelled');
+      expect(service.error$.value).toBeNull();
+      expect(service.status$.value).toBe('signed-out');
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        expect.stringMatching(/apple$/),
+        expect.anything()
+      );
+
+      await service.signInWithApple(true);
+      expect(service.status$.value).toBe('signed-in-locked');
+      expect(service.pendingRecoveryKey$.value).toBeNull();
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')
+      ).toBe(false);
+    });
+
+    test('discards a native result returned after sign-out', async () => {
+      const { fetchMock } = createMockSyncServerFetch();
+      globalThis.fetch = fetchMock;
+      const native = Promise.withResolvers<{ code: string }>();
+      const signInWithApple = vi.fn(() => native.promise);
+      const { service } = createService({ signInWithApple });
+      await service.ready;
+      await service.refreshProviders();
+      const login = service.signInWithApple(true);
+      await vi.waitFor(() => expect(signInWithApple).toHaveBeenCalledOnce());
+      await service.signOut();
+      native.resolve({ code: 'stale' });
+      await expect(login).rejects.toMatchObject({ name: 'AbortError' });
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        expect.stringMatching(/apple$/),
+        expect.anything()
+      );
+      expect(service.status$.value).toBe('signed-out');
+      expect(service.user$.value).toBeNull();
+      expect(service.error$.value).toBeNull();
+    });
+
+    test('requires server and platform support before requesting a challenge', async () => {
+      const { fetchMock } = createMockSyncServerFetch();
+      globalThis.fetch = fetchMock;
+      const signInWithApple = vi.fn();
+      const { service } = createService({ signInWithApple });
+      await service.ready;
+      const providers = await service.refreshProviders();
+      service.providers$.next({ ...providers!, appleOAuth: false });
+      await expect(service.signInWithApple(true)).rejects.toThrow(
+        'unavailable'
+      );
+      service.providers$.next(providers);
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isIOS: false,
+        isWeb: true,
+      });
+      await expect(service.signInWithApple(true)).rejects.toThrow(
+        'unavailable'
+      );
+      expect(signInWithApple).not.toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')
+      ).toBe(false);
+    });
   });
 
   test('pairs a locked device, verifies the workspace key and discards canceled or stale requests', async () => {
@@ -966,45 +1133,160 @@ describe('NotaSyncService', () => {
     expect(localStorage.getItem('nota-sync-web-session:v1')).toBeNull();
   });
 
-  test('completes server-handled Google OAuth PKCE flow via Electron loopback and persists encrypted vault', async () => {
-    const { fetchMock } = createMockSyncServerFetch();
-    globalThis.fetch = fetchMock;
-
-    const vaultHolder = { current: null as StoredNotaSyncVault | null };
-    let pollCount = 0;
-    vi.stubGlobal('BUILD_CONFIG', {
-      ...BUILD_CONFIG,
-      isElectron: true,
-      isWeb: false,
-    });
-    (globalThis as { __apis?: unknown }).__apis = {
-      notaSync: {
+  describe('desktop Apple sign-in', () => {
+    async function setup() {
+      const { fetchMock } = createMockSyncServerFetch();
+      globalThis.fetch = fetchMock;
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isElectron: true,
+        isIOS: false,
+        isWeb: false,
+      });
+      const api = {
+        getVault: async () => null,
+        setVault: vi.fn(),
         beginLoopbackFlow: vi.fn(async () => ({
-          flowId: 'flow-state-1234567890abcdef1234567890',
+          flowId: crypto.randomUUID(),
           redirectUri: 'http://127.0.0.1:41013/auth/callback',
         })),
+        pollLoopbackFlow:
+          vi.fn<() => Promise<{ code?: string; error?: string } | null>>(),
         cancelLoopbackFlow: vi.fn(async () => undefined),
-        pollLoopbackFlow: vi.fn(async () => {
-          pollCount++;
-          return pollCount >= 1 ? { code: 'one-time-exchange-code' } : null;
-        }),
-        getVault: vi.fn(async () => vaultHolder.current),
-        setVault: vi.fn(async (vault: StoredNotaSyncVault) => {
-          vaultHolder.current = vault;
-          return vault;
-        }),
-        clearVault: vi.fn(async () => {
-          vaultHolder.current = null;
-        }),
-      },
-    };
+      };
+      vi.stubGlobal('__apis', { notaSync: api });
+      const { service, openExternal } = createService();
+      await service.ready;
+      await service.refreshProviders();
+      fetchMock.mockClear();
+      return { service, openExternal, fetchMock, api };
+    }
 
-    try {
+    test('cancels the browser wait, ignores a late callback and allows an immediate retry', async () => {
+      const { service, openExternal, fetchMock, api } = await setup();
+      const late = Promise.withResolvers<{ code: string }>();
+      api.pollLoopbackFlow.mockReturnValueOnce(late.promise);
+      const login = service.signInWithApple(true);
+      await vi.waitFor(() =>
+        expect(api.pollLoopbackFlow).toHaveBeenCalledOnce()
+      );
+      const flow = new URL(openExternal.mock.calls[0][0]).searchParams.get(
+        'state'
+      );
+      const pending = service.pendingDesktopAppleSignIn$.value;
+      expect(pending).toBeTruthy();
+      pending!.cancel();
+      await expect(login).resolves.toBe('cancelled');
+      expect(api.cancelLoopbackFlow).toHaveBeenCalledExactlyOnceWith(flow);
+      expect(service.pendingDesktopAppleSignIn$.value).toBeNull();
+      expect(service.status$.value).toBe('signed-out');
+      expect(service.error$.value).toBeNull();
+
+      api.pollLoopbackFlow.mockResolvedValueOnce({ error: 'access_denied' });
+      const retry = service.signInWithApple(true);
+      await vi.waitFor(() => expect(openExternal).toHaveBeenCalledTimes(2));
+      late.resolve({ code: 'stale-ticket' });
+      pending!.cancel();
+      await expect(retry).resolves.toBe('cancelled');
+      expect(api.pollLoopbackFlow).toHaveBeenCalledTimes(2);
+      expect(api.cancelLoopbackFlow).toHaveBeenCalledTimes(2);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(api.setVault).not.toHaveBeenCalled();
+    });
+
+    test.each(['callback', 'exchange'])(
+      'reports sanitized verification errors from the %s and releases the listener',
+      async stage => {
+        const { service, api, fetchMock } = await setup();
+        if (stage === 'exchange') {
+          api.pollLoopbackFlow.mockResolvedValueOnce({ code: 'ticket' });
+          fetchMock.mockResolvedValueOnce(
+            Response.json(
+              {
+                code: 'APPLE_VERIFICATION_FAILED',
+                error: 'Internal provider details',
+              },
+              { status: 401 }
+            )
+          );
+        } else {
+          api.pollLoopbackFlow.mockResolvedValueOnce({
+            error: 'apple_verification_failed',
+          });
+        }
+
+        const message =
+          'Could not verify your Apple sign-in. Please try again.';
+        await expect(service.signInWithApple(true)).rejects.toThrow(message);
+        expect(service.error$.value).toBe(message);
+        expect(service.status$.value).toBe('signed-out');
+        expect(service.pendingDesktopAppleSignIn$.value).toBeNull();
+        expect(fetchMock).toHaveBeenCalledTimes(stage === 'exchange' ? 1 : 0);
+        expect(api.cancelLoopbackFlow).toHaveBeenCalledOnce();
+        expect(api.setVault).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each([
+      ['access_denied', 'cancelled'],
+      ['PRIVACY_POLICY_REQUIRED', 'privacy-policy-required'],
+    ])('recognizes %s during the exchange', async (code, result) => {
+      const { service, api, fetchMock } = await setup();
+      api.pollLoopbackFlow.mockResolvedValueOnce({ code: 'ticket' });
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ code, error: 'Provider details' }, { status: 400 })
+      );
+      await expect(service.signInWithApple(true)).resolves.toBe(result);
+      expect(service.error$.value).toBeNull();
+      expect(service.status$.value).toBe('signed-out');
+      expect(api.setVault).not.toHaveBeenCalled();
+    });
+  });
+
+  test.each(['google', 'apple'] as const)(
+    'completes %s OAuth PKCE via Electron loopback and persists the vault',
+    async provider => {
+      const signIn =
+        provider === 'apple' ? 'signInWithApple' : 'signInWithGoogle';
+      const { fetchMock } = createMockSyncServerFetch();
+      globalThis.fetch = fetchMock;
+
+      const vaultHolder = { current: null as StoredNotaSyncVault | null };
+      const cancelLoopbackFlow = vi.fn(async () => undefined);
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isElectron: true,
+        isWeb: false,
+      });
+      (globalThis as { __apis?: unknown }).__apis = {
+        notaSync: {
+          beginLoopbackFlow: vi.fn(async () => ({
+            flowId: 'flow-state-1234567890abcdef1234567890',
+            redirectUri: 'http://127.0.0.1:41013/auth/callback',
+          })),
+          cancelLoopbackFlow,
+          pollLoopbackFlow: vi.fn(async () => ({
+            code: 'one-time-exchange-code',
+          })),
+          getVault: vi.fn(async () => vaultHolder.current),
+          setVault: vi.fn(async (vault: StoredNotaSyncVault) => {
+            vaultHolder.current = vault;
+            return vault;
+          }),
+          clearVault: vi.fn(async () => {
+            vaultHolder.current = null;
+          }),
+        },
+      };
+
       const { service, openExternal } = createService();
       await service.ready;
       service.setServerUrl('https://sync.example');
-
-      await service.signInWithGoogle(true);
+      await service.refreshProviders();
+      await service[signIn](true);
+      expect(cancelLoopbackFlow).toHaveBeenCalledExactlyOnceWith(
+        'flow-state-1234567890abcdef1234567890'
+      );
 
       expect(service.status$.value).toBe('unlocked');
       expect(service.pendingRecoveryKey$.value).toBeNull();
@@ -1017,14 +1299,19 @@ describe('NotaSyncService', () => {
       vaultHolder.current = null;
       const second = createService().service;
       await second.ready;
-      await second.signInWithGoogle();
+      await second.refreshProviders();
+      await second[signIn]();
       expect(second.pendingRecoveryKey$.value).toBeNull();
       expect(second.getWorkspaceKey('ws1')).toEqual(workspaceKey);
       expect(
         fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
       ).toHaveLength(1);
       const openedUrl = new URL(openExternal.mock.calls[0]?.[0] as string);
-      expect(openedUrl.pathname).toBe('/v1/auth/google/start');
+      expect(openedUrl.pathname).toBe(`/v1/auth/${provider}/start`);
+      expect(openedUrl.searchParams.get('state')).toBe(
+        'flow-state-1234567890abcdef1234567890'
+      );
+      expect(openedUrl.searchParams.get('device_name')).toBe('Nota Desktop');
       expect(openedUrl.searchParams.get('privacy_policy_accepted')).toBe(
         'true'
       );
@@ -1032,12 +1319,20 @@ describe('NotaSyncService', () => {
         'http://127.0.0.1:41013/auth/callback'
       );
       expect(openedUrl.searchParams.get('code_challenge')).toBeTruthy();
+      const exchange = fetchMock.mock.calls.find(
+        ([url]) => url === 'https://sync.example/v1/auth/exchange'
+      )?.[1];
+      expect(JSON.parse(String(exchange?.body))).toEqual({
+        code: 'one-time-exchange-code',
+        codeVerifier: expect.any(String),
+        redirectUri: openedUrl.searchParams.get('redirect_uri'),
+        deviceName: 'Nota Desktop',
+        installationId: expect.any(String),
+      });
       expect(service.user$.value?.email).toBe('alice@example.com');
       expect(vaultHolder.current).toMatchObject({
         accessToken: 'session-token-1',
       });
-    } finally {
-      vi.unstubAllGlobals();
     }
-  });
+  );
 });

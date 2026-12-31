@@ -25,7 +25,7 @@
       <main id="content" tabindex="-1">
         <h1>Nota privacy policy</h1>
 
-        <p class="updated">Updated December 24, 2026.</p>
+        <p class="updated">Updated December 31, 2026.</p>
 
         <p>
           This page describes the current source implementation. A
@@ -105,6 +105,17 @@
         </p>
 
         <p>
+          When you sign in with Apple, Nota verifies your sign-in with Apple
+          and stores your Apple user identifier and the email address you
+          share. If you choose Hide My Email, Apple forwards account messages
+          through a private relay address. A new relay address can create a
+          separate Nota account. A matching verified email links your existing
+          account. Nota stores encrypted Apple refresh tokens to revoke access
+          when you delete your account. Deletion removes these tokens and your
+          Apple identifier from the active database.
+        </p>
+
+        <p>
           For email sign-in, your device derives a login credential from your
           password. The server stores a salted hash of that credential and
           hashes of session tokens. We use Microsoft Azure Communication
@@ -123,7 +134,7 @@
 
         <p>
           With account unlock, Nota Cloud manages a key that can decrypt your
-          synced content. Sign in to the same Nota account by email or Google
+          synced content. Sign in to the same Nota account by email, Google or Apple
           to open it on a new device, even after a password reset. New accounts
           use account unlock where available.
         </p>
@@ -147,7 +158,7 @@
         </p>
 
         <p>
-          On Android, open Settings, tap your profile, then choose Advanced
+          On iOS or Android, open Settings, tap your profile, then choose Advanced
           and Delete account. Request a deletion code, enter the code from
           your email in Nota and choose Permanently delete account.
         </p>
@@ -403,11 +414,12 @@
         <h2 id="android-testing">Android testing</h2>
 
         <p>
-          When you sign up for Android testing, we use Google Apps Script to
-          send a confirmation link to your Google Play email. If you confirm,
-          we record the address in a private Google Form and use it to manage
-          our Google Play tester list and send your invitation. To ask us to
-          remove your signup, email
+          Android tester signup is paused. If you requested access, we used
+          Google Apps Script to save your Google Play email in a private Google
+          Form and send you links to the Nota Android Testers Google Group and
+          the Google Play test. You choose whether to join each one. Anyone can
+          find the group, and only group managers can see the member list.
+          You can leave the group in Google Groups. To remove your signup, email
           <a href="mailto:privacy@madcode.ai">privacy@madcode.ai</a>.
         </p>
 

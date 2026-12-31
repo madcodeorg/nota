@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Capacitor
 import Foundation
 import Security
@@ -6,11 +7,44 @@ public class AuthPlugin: CAPPlugin, CAPBridgedPlugin {
   public let identifier = "AuthPlugin"
   public let jsName = "Auth"
   public let pluginMethods: [CAPPluginMethod] = [
+    CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "signInMagicLink", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "signInOauth", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "signInPassword", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "signOut", returnType: CAPPluginReturnPromise),
   ]
+
+  @MainActor private var appleSignIn: AppleSignIn?
+
+  @objc public func signInWithApple(_ call: CAPPluginCall) {
+    Task { @MainActor in
+      guard let nonce = call.getString("nonce"), !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        call.reject("Missing Apple sign-in nonce", "INVALID_NONCE")
+        return
+      }
+      guard let bridge, let window = bridge.viewController?.viewIfLoaded?.window,
+            window.windowScene?.activationState == .foregroundActive else {
+        call.unavailable("Apple sign-in requires an active window")
+        return
+      }
+
+      // Capacitor drops saved calls on navigation. A new page can retire the old sheet.
+      if let pending = appleSignIn {
+        guard bridge.savedCall(withID: pending.call.callbackId) !== pending.call else {
+          call.reject("Apple sign-in is already in progress", "IN_PROGRESS")
+          return
+        }
+        appleSignIn = nil
+        pending.controller.cancel()
+      }
+
+      let pending = AppleSignIn(call: call, nonce: nonce, window: window)
+      bridge.saveCall(call)
+      appleSignIn = pending
+      pending.controller.delegate = self
+      pending.controller.performRequests()
+    }
+  }
 
   @objc public func signInMagicLink(_ call: CAPPluginCall) {
     Task {
@@ -182,6 +216,62 @@ public class AuthPlugin: CAPPlugin, CAPBridgedPlugin {
       throw AuthError.internalError
     }
     return (data, httpResponse)
+  }
+}
+
+@MainActor
+private final class AppleSignIn: NSObject, ASAuthorizationControllerPresentationContextProviding {
+  let call: CAPPluginCall
+  let controller: ASAuthorizationController
+  let state = UUID().uuidString
+  let window: ASPresentationAnchor
+
+  init(call: CAPPluginCall, nonce: String, window: ASPresentationAnchor) {
+    self.call = call
+    self.window = window
+    let request = ASAuthorizationAppleIDProvider().createRequest()
+    request.requestedScopes = [.email]
+    request.nonce = nonce
+    request.state = state
+    controller = ASAuthorizationController(authorizationRequests: [request])
+    super.init()
+    controller.presentationContextProvider = self
+  }
+
+  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    window
+  }
+}
+
+@MainActor
+extension AuthPlugin: ASAuthorizationControllerDelegate {
+  private func finishAppleSignIn(_ controller: ASAuthorizationController) -> AppleSignIn? {
+    guard let pending = appleSignIn, pending.controller === controller else { return nil }
+    appleSignIn = nil
+    guard let bridge, bridge.savedCall(withID: pending.call.callbackId) === pending.call else { return nil }
+    bridge.releaseCall(pending.call)
+    return pending
+  }
+
+  public func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+    guard let pending = finishAppleSignIn(controller) else { return }
+    guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+          credential.state == pending.state,
+          let data = credential.authorizationCode,
+          let code = String(data: data, encoding: .utf8), !code.isEmpty else {
+      pending.call.reject("Invalid Apple sign-in response", "INVALID_RESPONSE")
+      return
+    }
+    pending.call.resolve(["code": code])
+  }
+
+  public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+    guard let pending = finishAppleSignIn(controller) else { return }
+    if (error as? ASAuthorizationError)?.code == .canceled {
+      pending.call.reject("Apple sign-in was canceled", "CANCELED")
+    } else {
+      pending.call.reject("Apple sign-in failed", "SIGN_IN_FAILED")
+    }
   }
 }
 

@@ -39,22 +39,28 @@ function buildSystemInstruction(
   return `${base}\n\nWorkspace context:\n${workspaceContext.trim()}`;
 }
 
-function normalizeCustomBaseUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/, '');
+export function getMobileAIEndpointError(baseUrl: string): string | null {
+  if (!baseUrl.trim()) {
+    return 'Base URL is required for Custom / Local Endpoint.';
+  }
+  const requiresHttps = BUILD_CONFIG.isIOS || BUILD_CONFIG.isAndroid;
+  const protocols = requiresHttps ? 'https://' : 'http:// or https://';
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(baseUrl.trim());
   } catch {
-    throw new Error(
-      'Custom endpoint URL must be a valid http:// or https:// URL. Configure it in Settings → Nota AI.'
-    );
+    return `Custom endpoint URL must be a valid ${protocols} URL.`;
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(
-      'Custom endpoint URL must use http:// or https://. Configure it in Settings → Nota AI.'
-    );
+  if (
+    parsed.protocol !== 'https:' &&
+    (requiresHttps || parsed.protocol !== 'http:')
+  ) {
+    return `Custom endpoint URL must use ${protocols}.`;
   }
-  return trimmed;
+  if (parsed.username || parsed.password) {
+    return 'Remove credentials from the URL and use the API key field.';
+  }
+  return null;
 }
 
 function validateProviderConfig(
@@ -65,14 +71,13 @@ function validateProviderConfig(
   const trimmedKey = apiKey?.trim() || null;
 
   if (settings.provider === 'custom') {
-    if (!settings.baseUrl.trim()) {
-      throw new Error(
-        'Base URL is required for Custom / Local Endpoint. Configure it in Settings → Nota AI.'
-      );
+    const error = getMobileAIEndpointError(settings.baseUrl);
+    if (error) {
+      throw new Error(`${error} Configure it in Settings → Nota AI.`);
     }
     return {
       key: trimmedKey,
-      customBaseUrl: normalizeCustomBaseUrl(settings.baseUrl),
+      customBaseUrl: settings.baseUrl.trim().replace(/\/+$/, ''),
     };
   }
 
@@ -114,18 +119,14 @@ async function consumeSseStream(
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-
-      let boundary = buffer.indexOf('\n\n');
-      while (boundary !== -1) {
-        const block = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        flushBlock(block);
-        boundary = buffer.indexOf('\n\n');
-      }
+      buffer += decoder.decode(value, { stream: true });
+      // Either CRLF in an event boundary can straddle two reads.
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? '';
+      for (const block of blocks) flushBlock(block);
     }
 
-    buffer += decoder.decode().replace(/\r\n/g, '\n');
+    buffer += decoder.decode();
     if (buffer.trim()) {
       flushBlock(buffer);
     }

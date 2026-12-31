@@ -47,6 +47,7 @@ export interface NotaSyncProviders {
   passwordReset?: boolean;
   accountDeletion?: boolean;
   googleOAuth: boolean;
+  appleOAuth?: boolean;
   blobStorageEnabled: boolean;
   defaultQuotaBytes: number;
   maxBlobBytes: number;

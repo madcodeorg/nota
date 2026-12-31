@@ -220,7 +220,19 @@ export const Component = () => {
 
     const currentSettings = readMobileAISettings();
     setSettings(currentSettings);
-    const apiKey = await getMobileAIApiKey(currentSettings.provider);
+    let apiKey: string | null;
+    try {
+      apiKey = await getMobileAIApiKey(currentSettings.provider);
+    } catch (error) {
+      notify.error({
+        title: 'Could not read the AI provider key',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Check your Nota AI settings.',
+      });
+      return;
+    }
 
     const userTurn: ChatTurn = { id: nanoid(), role: 'user', content: text };
     const assistantTurnId = nanoid();

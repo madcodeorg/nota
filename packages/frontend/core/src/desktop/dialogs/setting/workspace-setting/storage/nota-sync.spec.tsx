@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   providers: {
     emailPassword: true,
     googleOAuth: true,
+    appleOAuth: undefined as boolean | undefined,
     emailVerification: false,
     passwordReset: true,
     accountDeletion: true,
@@ -51,6 +52,8 @@ const mocks = vi.hoisted(() => ({
   loginWithEmail: vi.fn(),
   registerWithEmail: vi.fn(),
   signInWithGoogle: vi.fn(),
+  signInWithApple: vi.fn(),
+  pendingAppleSignIn: null as { cancel: () => void } | null,
   retryAccountSync: vi.fn(),
   accountUnlock: true,
   canEnableAccountUnlock: false,
@@ -119,6 +122,8 @@ vi.mock('@nota/infra', () => ({
         return mocks.driveUser;
       case 'providers':
         return mocks.providers;
+      case 'pendingAppleSignIn':
+        return mocks.pendingAppleSignIn;
       case 'recovery':
         return mocks.recovery;
       case 'status':
@@ -191,6 +196,7 @@ vi.mock('@nota/infra', () => ({
       error$: { key: 'error', next: vi.fn() },
       pendingRecoveryKey$: { key: 'recovery' },
       providers$: { key: 'providers' },
+      pendingDesktopAppleSignIn$: { key: 'pendingAppleSignIn' },
       confirmRecoveryKey: mocks.confirmRecoveryKey,
       requestPasswordReset: mocks.requestPasswordReset,
       requestFirstPasswordCode: mocks.requestFirstPasswordCode,
@@ -200,6 +206,7 @@ vi.mock('@nota/infra', () => ({
       loginWithEmail: mocks.loginWithEmail,
       registerWithEmail: mocks.registerWithEmail,
       signInWithGoogle: mocks.signInWithGoogle,
+      signInWithApple: mocks.signInWithApple,
       retryAccountSync: mocks.retryAccountSync,
       enableAccountUnlock: mocks.enableAccountUnlock,
       getWorkspaceKey: mocks.getWorkspaceKey,
@@ -263,6 +270,8 @@ beforeEach(() => {
   mocks.recovery = null;
   mocks.providers.emailVerification = false;
   mocks.providers.googleOAuth = true;
+  mocks.providers.appleOAuth = undefined;
+  mocks.pendingAppleSignIn = null;
   mocks.providers.emailPassword = true;
   mocks.user = null;
   mocks.quota = null;
@@ -272,6 +281,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('NotaSyncStoragePanel', () => {
@@ -305,6 +315,127 @@ describe('NotaSyncStoragePanel', () => {
     expect(screen.queryByText('I saved it')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Lock' })).toBeNull();
     expect(screen.getByText('Sign out')).toBeTruthy();
+  });
+
+  test.each(['isIOS', 'isElectron'] as const)(
+    'Apple opens synced notes on %s with policy and Hide My Email guidance',
+    async platform => {
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isIOS: platform === 'isIOS',
+        isElectron: platform === 'isElectron',
+        isWeb: false,
+      });
+      mocks.providers.appleOAuth = true;
+      mocks.signInWithApple.mockImplementationOnce(unlock);
+      render(<NotaSyncStoragePanel embedded />);
+      expect(
+        screen.getByRole('button', { name: 'Continue with Google' })
+      ).toBeTruthy();
+      expect(screen.getByLabelText('Email address')).toBeTruthy();
+      const apple = screen.getByRole('button', {
+        name: 'Sign in with Apple',
+        description:
+          /accept the Privacy Policy.*Hide My Email can create a separate Nota account/,
+      });
+      expect(
+        screen
+          .getByRole('link', { name: 'Privacy Policy' })
+          .getAttribute('href')
+      ).toBe('https://thenota.app/privacy.html');
+      fireEvent.click(apple);
+      await waitFor(() => expect(mocks.jumpToPage).toHaveBeenCalledOnce());
+      expect(mocks.signInWithApple).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mocks.signInWithGoogle).not.toHaveBeenCalled();
+      expect(mocks.connectDrive).not.toHaveBeenCalled();
+    }
+  );
+
+  test('Apple stays hidden for older or disabled servers, the web, and Android', () => {
+    vi.stubGlobal('BUILD_CONFIG', {
+      ...BUILD_CONFIG,
+      isElectron: true,
+      isIOS: false,
+    });
+    const panel = render(<NotaSyncStoragePanel embedded />);
+    const apple = () =>
+      screen.queryByRole('button', { name: 'Sign in with Apple' });
+    expect(apple()).toBeNull();
+    mocks.providers.appleOAuth = false;
+    panel.rerender(<NotaSyncStoragePanel embedded />);
+    expect(apple()).toBeNull();
+    mocks.providers.appleOAuth = true;
+    for (const isAndroid of [false, true]) {
+      vi.stubGlobal('BUILD_CONFIG', {
+        ...BUILD_CONFIG,
+        isElectron: false,
+        isAndroid,
+        isWeb: !isAndroid,
+      });
+      panel.rerender(<NotaSyncStoragePanel embedded />);
+      expect(apple()).toBeNull();
+      expect(screen.queryByText(/Hide My Email/)).toBeNull();
+    }
+  });
+
+  test('desktop users can cancel a browser wait and use all sign-in methods again', async () => {
+    vi.stubGlobal('BUILD_CONFIG', {
+      ...BUILD_CONFIG,
+      isElectron: true,
+      isIOS: false,
+    });
+    mocks.providers.appleOAuth = true;
+    const login = Promise.withResolvers<'cancelled'>();
+    const cancel = vi.fn(() => {
+      mocks.pendingAppleSignIn = null;
+      mocks.status = 'signed-out';
+      login.resolve('cancelled');
+    });
+    mocks.signInWithApple.mockImplementationOnce(() => {
+      mocks.pendingAppleSignIn = { cancel };
+      mocks.status = 'connecting';
+      return login.promise;
+    });
+    render(<NotaSyncStoragePanel embedded />);
+    const apple = screen.getByRole('button', { name: 'Sign in with Apple' });
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    const email = screen.getByLabelText('Email address');
+    fireEvent.click(apple);
+    expect(apple.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cancel Apple sign-in' })
+    );
+    await waitFor(() => expect(apple.hasAttribute('disabled')).toBe(false));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(google.hasAttribute('disabled')).toBe(false);
+    expect(email.hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByText('Cancel Apple sign-in')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mocks.jumpToPage).not.toHaveBeenCalled();
+  });
+
+  test('cancelling Apple keeps the account form ready for another attempt', async () => {
+    vi.stubGlobal('BUILD_CONFIG', {
+      ...BUILD_CONFIG,
+      isIOS: true,
+      isElectron: false,
+    });
+    mocks.providers.appleOAuth = true;
+    mocks.providers.googleOAuth = false;
+    mocks.signInWithApple.mockResolvedValueOnce('cancelled');
+    render(<NotaSyncStoragePanel embedded />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    const apple = screen.getByRole('button', { name: 'Sign in with Apple' });
+    expect(screen.getByText('or')).toBeTruthy();
+    fireEvent.click(apple);
+    await waitFor(() => expect(apple.hasAttribute('disabled')).toBe(false));
+    expect(mocks.signInWithApple).toHaveBeenCalledExactlyOnceWith(true);
+    expect(
+      screen.getByRole('heading', { name: 'Create account' })
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mocks.registerWithEmail).not.toHaveBeenCalled();
+    expect(mocks.jumpToPage).not.toHaveBeenCalled();
   });
 
   test('a concurrent first sync opens the winner without retrying the copy', async () => {

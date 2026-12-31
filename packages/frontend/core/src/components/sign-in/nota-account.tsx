@@ -1,4 +1,4 @@
-import { GoogleIcon } from '@blocksuite/icons/rc';
+import { AppleIcon, GoogleIcon } from '@blocksuite/icons/rc';
 import { SettingRow } from '@nota/component/setting-components';
 import { Button } from '@nota/component/ui/button';
 import {
@@ -9,6 +9,7 @@ import { DevicePairing } from '@nota/core/desktop/dialogs/setting/workspace-sett
 import { NotaSyncPlan } from '@nota/core/desktop/dialogs/setting/workspace-setting/storage/nota-sync-plan';
 import * as styles from '@nota/core/desktop/dialogs/setting/workspace-setting/storage/storage.css';
 import { NotaSyncService } from '@nota/core/modules/nota-sync';
+import { canSignInWithApple } from '@nota/core/modules/nota-sync/apple-sign-in';
 import {
   type WorkspaceMetadata,
   WorkspaceService,
@@ -207,6 +208,7 @@ export const NotaAccountPanel = ({
   const accountUnlock = useLiveData(notaSync.accountUnlockEnabled$);
   const canEnableAccountUnlock = useLiveData(notaSync.canEnableAccountUnlock$);
   const status = useLiveData(notaSync.status$);
+  const pendingAppleSignIn = useLiveData(notaSync.pendingDesktopAppleSignIn$);
   const user = useLiveData(notaSync.user$);
   const remoteWorkspaces = useLiveData(notaSync.remoteWorkspaces$);
   const serviceError = useLiveData(notaSync.error$);
@@ -229,7 +231,8 @@ export const NotaAccountPanel = ({
   const [showPassword, setShowPassword] = useState(false);
   const passwordId = useId();
   const titleId = useId();
-  const googleNoticeId = useId();
+  const policyNoticeId = useId();
+  const appleNoticeId = useId();
 
   const [passphrase, setPassphrase] = useState('');
   const [useRecoveryKey, setUseRecoveryKey] = useState(false);
@@ -495,13 +498,18 @@ export const NotaAccountPanel = ({
       await activateSync(isCurrent);
     });
 
-  const handleGoogleSignIn = () =>
+  const handleProviderSignIn = (provider: 'Apple' | 'Google') =>
     run(async isCurrent => {
-      // The Google button has its own policy notice, independent of email signup.
-      const result = await notaSync.signInWithGoogle(true);
-      if (!isCurrent()) return;
+      // Provider buttons share a policy notice independent of email signup.
+      const result =
+        provider === 'Apple'
+          ? await notaSync.signInWithApple(true)
+          : await notaSync.signInWithGoogle(true);
+      if (!isCurrent() || result === 'cancelled') return;
       if (result === 'privacy-policy-required') {
-        throw new Error('Could not confirm Google sign-in. Please try again.');
+        throw new Error(
+          `Could not confirm ${provider} sign-in. Please try again.`
+        );
       }
       switchMode('login');
       setUseRecoveryKey(true);
@@ -568,6 +576,8 @@ export const NotaAccountPanel = ({
     !user && (status === 'signed-out' || status === 'connecting');
   const isEntry = authMode === 'login' || authMode === 'register';
   const showGoogle = isEntry && providers?.googleOAuth === true;
+  const showApple = isEntry && canSignInWithApple(providers);
+  const showOAuth = showGoogle || showApple;
   const showEmail = providers?.emailPassword !== false;
   const canSubmit =
     !busy &&
@@ -612,7 +622,7 @@ export const NotaAccountPanel = ({
             <h3 className={styles.authTitle} id={titleId}>
               {title}
             </h3>
-            {isEntry && (showGoogle || showEmail) && (
+            {isEntry && (showOAuth || showEmail) && (
               <p className={styles.authCaption}>
                 {workspace?.flavour === 'local' && !redirect
                   ? 'If your account is empty, Nota syncs a copy of this workspace across devices.'
@@ -631,24 +641,58 @@ export const NotaAccountPanel = ({
               {statusMessage}
             </div>
           ) : null}
-          {showGoogle ? (
-            <div>
+          {pendingAppleSignIn && (
+            <div className={styles.fieldHeader}>
+              <span role="status" className={styles.subtleNote}>
+                Waiting for Apple in your browser…
+              </span>
               <button
-                className={styles.googleLogin}
                 type="button"
-                disabled={busy}
-                aria-describedby={googleNoticeId}
-                onClick={handleGoogleSignIn}
+                className={styles.authLink}
+                onClick={pendingAppleSignIn.cancel}
               >
-                <GoogleIcon aria-hidden width={18} height={18} />
-                Continue with Google
+                Cancel Apple sign-in
               </button>
-              <p id={googleNoticeId} className={styles.googleNotice}>
-                By continuing with Google, you accept the {privacyLink}.
-              </p>
             </div>
-          ) : null}
-          {showGoogle && showEmail ? (
+          )}
+          {showApple && (
+            <button
+              className={styles.appleLogin}
+              type="button"
+              disabled={busy}
+              aria-describedby={`${policyNoticeId} ${appleNoticeId}`}
+              onClick={() => handleProviderSignIn('Apple')}
+            >
+              <AppleIcon aria-hidden width={20} height={20} />
+              Sign in with Apple
+            </button>
+          )}
+          {showGoogle && (
+            <button
+              className={styles.googleLogin}
+              type="button"
+              disabled={busy}
+              aria-describedby={policyNoticeId}
+              onClick={() => handleProviderSignIn('Google')}
+            >
+              <GoogleIcon aria-hidden width={18} height={18} />
+              Continue with Google
+            </button>
+          )}
+          {showOAuth && (
+            <div>
+              <p id={policyNoticeId} className={styles.policyNotice}>
+                By continuing, you accept the {privacyLink}.
+              </p>
+              {showApple && (
+                <p id={appleNoticeId} className={styles.appleNotice}>
+                  Hide My Email can create a separate Nota account. To open
+                  existing notes, use your original sign-in method.
+                </p>
+              )}
+            </div>
+          )}
+          {showOAuth && showEmail ? (
             <div className={styles.authDivider}>or</div>
           ) : null}
           {showEmail ? (
@@ -774,7 +818,7 @@ export const NotaAccountPanel = ({
               </button>
             </form>
           ) : null}
-          {!showGoogle && !showEmail ? (
+          {!showOAuth && !showEmail ? (
             <div role="status">
               Sign-in unavailable. You can still work offline.
             </div>
@@ -823,8 +867,8 @@ export const NotaAccountPanel = ({
               </button>
             ) : null}
           </div>
-          {isEntry && (showGoogle || authMode === 'register') && (
-            <p className={styles.recoveryNotice}>
+          {isEntry && (showOAuth || authMode === 'register') && (
+            <p className={styles.policyNotice}>
               For new accounts, Nota Cloud can decrypt and recover notes.
             </p>
           )}
@@ -1088,7 +1132,7 @@ export const NotaAccountPanel = ({
                           await notaSync.signOut();
                         if (isCurrent())
                           setStatusMessage(
-                            'Password set. Sign in with email or Google.'
+                            'Password set. Sign in with your email and new password.'
                           );
                       })
                     }

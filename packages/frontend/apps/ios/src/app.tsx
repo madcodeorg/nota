@@ -25,7 +25,10 @@ import { GlobalContextService } from '@nota/core/modules/global-context';
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import { I18nProvider } from '@nota/core/modules/i18n';
 import { LifecycleService } from '@nota/core/modules/lifecycle';
-import { NotaSyncService } from '@nota/core/modules/nota-sync';
+import {
+  AppleSignInProvider,
+  NotaSyncService,
+} from '@nota/core/modules/nota-sync';
 import {
   configureLocalStorageStateStorageImpls,
   NbstoreProvider,
@@ -200,6 +203,10 @@ framework.scope(ServerScope).override(AuthProvider, resolver => {
     },
   };
 });
+framework.impl(AppleSignInProvider, {
+  signInWithApple: options => Auth.signInWithApple(options),
+});
+
 const frameworkProvider = framework.provider();
 
 // ------ some apis for native ------

@@ -17,6 +17,7 @@ import {
 } from '@nota/nbstore/e2ee';
 
 import type { UrlService } from '../../url';
+import { canSignInWithApple, type NativeAppleSignIn } from '../apple-sign-in';
 import { canOpenBilling, checkedBillingUrl } from '../billing';
 import type {
   NotaSyncBlobStorageMode,
@@ -41,6 +42,8 @@ const SERVER_URL_STORAGE_KEY = 'nota-sync-server-url:v1';
 const WEB_SESSION_STORAGE_KEY = 'nota-sync-web-session:v1';
 const AUTH_CODE_STORAGE_KEY = 'nota-google-auth-code';
 const MOBILE_REDIRECT_URI = 'nota://auth/callback';
+
+type OAuthProvider = 'Google' | 'Apple';
 
 interface ElectronNotaSyncApi {
   beginLoopbackFlow(): Promise<{ flowId: string; redirectUri: string }>;
@@ -197,8 +200,24 @@ function parseCallbackResult(
 class SyncConflictError extends Error {}
 export class FirstWorkspaceExistsError extends Error {}
 
+function desktopAppleSignInFailure(
+  error?: string
+): 'cancelled' | 'privacy-policy-required' {
+  switch (error?.toLowerCase()) {
+    case 'access_denied':
+      return 'cancelled';
+    case 'privacy_policy_required':
+      return 'privacy-policy-required';
+    default:
+      throw new Error('Could not verify your Apple sign-in. Please try again.');
+  }
+}
+
 export class NotaSyncService extends Service {
   readonly status$ = new LiveData<NotaSyncStatus>('signed-out');
+  readonly pendingDesktopAppleSignIn$ = new LiveData<{
+    cancel: () => void;
+  } | null>(null);
   readonly user$ = new LiveData<NotaSyncUser | null>(null);
   readonly serverUrl$ = new LiveData<string>(defaultServerUrl());
   readonly providers$ = new LiveData<NotaSyncProviders | null>(null);
@@ -239,7 +258,10 @@ export class NotaSyncService extends Service {
   private approvalPauses = 0;
   private activeOAuthAbort: AbortController | null = null;
 
-  constructor(private readonly urlService: UrlService) {
+  constructor(
+    private readonly urlService: UrlService,
+    private readonly nativeApple?: NativeAppleSignIn
+  ) {
     super();
     this.ready = this.initialize().catch(err => {
       console.warn('[NotaSync] Initialization failed:', err);
@@ -359,7 +381,11 @@ export class NotaSyncService extends Service {
   private async requestJson<T>(
     path: string,
     init: RequestInit = {},
-    options: { requireAuth?: boolean; allowNotFound?: boolean } = {}
+    options: {
+      requireAuth?: boolean;
+      allowNotFound?: boolean;
+      preferErrorCode?: boolean;
+    } = {}
   ): Promise<T | null> {
     const url = `${this.serverUrl$.value}${path}`;
     const headers = new Headers(init.headers);
@@ -394,8 +420,10 @@ export class NotaSyncService extends Service {
       checkSession();
       let message = raw || res.statusText || `HTTP ${res.status}`;
       try {
-        const parsed = JSON.parse(raw) as { error?: unknown };
-        if (typeof parsed.error === 'string' && parsed.error) {
+        const parsed = JSON.parse(raw) as { code?: unknown; error?: unknown };
+        if (options.preferErrorCode && typeof parsed.code === 'string') {
+          message = parsed.code;
+        } else if (typeof parsed.error === 'string' && parsed.error) {
           message = parsed.error;
         }
       } catch {
@@ -471,7 +499,12 @@ export class NotaSyncService extends Service {
   setServerUrl(rawUrl: string): string {
     const normalized = normalizeServerUrl(rawUrl);
     if (normalized !== this.serverUrl$.value) {
+      if (this.activeOAuthAbort) {
+        this.activeOAuthAbort.abort();
+        if (!this.accessToken) this.status$.next('signed-out');
+      }
       this.cancelPairing();
+      this.providers$.next(null);
       this.pairingAvailable$.next(false);
     }
     this.serverUrl$.next(normalized);
@@ -552,6 +585,7 @@ export class NotaSyncService extends Service {
       this.error$.next(msg);
       throw new Error(msg);
     }
+    this.activeOAuthAbort?.abort();
     this.status$.next('connecting');
     try {
       const authPassword = await deriveClientAuthPassword(
@@ -660,6 +694,7 @@ export class NotaSyncService extends Service {
     email: string;
     password: string;
   }): Promise<void> {
+    this.activeOAuthAbort?.abort();
     this.error$.next(null);
     this.status$.next('connecting');
     try {
@@ -720,16 +755,118 @@ export class NotaSyncService extends Service {
     return true;
   }
 
-  async signInWithGoogle(
-    privacyPolicyAccepted = false
-  ): Promise<void | 'privacy-policy-required'> {
+  signInWithGoogle(privacyPolicyAccepted = false) {
+    return this.signInWithOAuth('Google', privacyPolicyAccepted);
+  }
+
+  async signInWithApple(privacyPolicyAccepted = false) {
+    if (!canSignInWithApple(this.providers$.value)) {
+      throw new Error('Sign in with Apple is unavailable.');
+    }
+    return this.signInWithOAuth('Apple', privacyPolicyAccepted);
+  }
+
+  private async signInWithOAuth(
+    provider: OAuthProvider,
+    privacyPolicyAccepted: boolean
+  ): Promise<void | 'privacy-policy-required' | 'cancelled'> {
     this.error$.next(null);
     this.activeOAuthAbort?.abort();
     const controller = new AbortController();
     this.activeOAuthAbort = controller;
     this.status$.next('connecting');
 
+    const { signal } = controller;
+    try {
+      const result =
+        provider === 'Apple' && BUILD_CONFIG.isIOS
+          ? await this.nativeAppleSignIn(privacyPolicyAccepted, signal)
+          : await this.browserSignIn(provider, privacyPolicyAccepted, signal);
+      signal.throwIfAborted();
+      if (typeof result === 'string') {
+        this.status$.next('signed-out');
+        return result;
+      }
+      if (!result) throw new Error('Empty auth exchange response.');
+      await this.applyAuthSession(result);
+      signal.throwIfAborted();
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!this.accessToken) this.status$.next('signed-out');
+      this.error$.next(
+        error instanceof Error ? error.message : `${provider} sign-in failed.`
+      );
+      throw error;
+    } finally {
+      if (this.activeOAuthAbort === controller) {
+        this.activeOAuthAbort = null;
+      }
+    }
+  }
+
+  private async nativeAppleSignIn(
+    privacyPolicyAccepted: boolean,
+    signal: AbortSignal
+  ): Promise<AuthResponsePayload | 'cancelled' | null> {
+    if (!this.nativeApple)
+      throw new Error('Sign in with Apple is unavailable.');
+    const challenge = await this.requestJson<{ nonce: string }>(
+      '/v1/auth/apple/challenge',
+      { method: 'POST', body: '{}', signal },
+      { requireAuth: false }
+    );
+    signal.throwIfAborted();
+    const nonce = challenge?.nonce;
+    if (typeof nonce !== 'string' || !nonce.trim()) {
+      throw new Error('Unable to start Apple sign-in. Please try again.');
+    }
+
+    let code: string;
+    try {
+      ({ code } = await this.nativeApple.signInWithApple({ nonce }));
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'CANCELED'
+      ) {
+        return 'cancelled';
+      }
+      throw error;
+    }
+    signal.throwIfAborted();
+    if (typeof code !== 'string' || !code.trim()) {
+      throw new Error('No Apple authorization code received.');
+    }
+    return this.requestJson<AuthResponsePayload>(
+      '/v1/auth/apple',
+      {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({
+          code,
+          nonce,
+          privacyPolicyAccepted,
+          deviceName: defaultDeviceName(),
+          installationId: installationId(this.serverUrl$.value),
+        }),
+      },
+      { requireAuth: false }
+    );
+  }
+
+  private async browserSignIn(
+    provider: OAuthProvider,
+    privacyPolicyAccepted: boolean,
+    signal: AbortSignal
+  ): Promise<
+    AuthResponsePayload | 'privacy-policy-required' | 'cancelled' | null
+  > {
     const electronApi = this.getElectronApi();
+    if (provider === 'Apple' && !electronApi) {
+      throw new Error('Unable to start desktop sign-in. Please try again.');
+    }
     let flowId = '';
     let redirectUri = '';
     let registeredLoopback = false;
@@ -755,7 +892,11 @@ export class NotaSyncService extends Service {
 
       const codeVerifier = randomBase64Url(32);
       const codeChallenge = await sha256Base64Url(codeVerifier);
-      const startUrl = new URL('/v1/auth/google/start', this.serverUrl$.value);
+      signal.throwIfAborted();
+      const startUrl = new URL(
+        `/v1/auth/${provider.toLowerCase()}/start`,
+        this.serverUrl$.value
+      );
       startUrl.searchParams.set('redirect_uri', redirectUri);
       startUrl.searchParams.set('code_challenge', codeChallenge);
       startUrl.searchParams.set('state', flowId);
@@ -771,27 +912,31 @@ export class NotaSyncService extends Service {
       }
 
       const callback = await this.waitForOAuthCallback({
+        provider,
         startUrl: startUrl.toString(),
         flowId,
         registeredLoopback,
-        signal: controller.signal,
+        signal,
       });
-      if (callback.error === 'privacy_policy_required') {
-        this.status$.next('signed-out');
-        return 'privacy-policy-required';
-      }
+      signal.throwIfAborted();
       if (callback.error || !callback.code) {
+        if (provider === 'Apple')
+          return desktopAppleSignInFailure(callback.error);
+        if (callback.error === 'privacy_policy_required') {
+          return 'privacy-policy-required';
+        }
         throw new Error(
           callback.error
-            ? `Google sign-in failed: ${callback.error}`
+            ? `${provider} sign-in failed: ${callback.error}`
             : 'No authorization code received.'
         );
       }
 
-      const payload = await this.requestJson<AuthResponsePayload>(
+      return await this.requestJson<AuthResponsePayload>(
         '/v1/auth/exchange',
         {
           method: 'POST',
+          signal,
           body: JSON.stringify({
             code: callback.code,
             codeVerifier,
@@ -800,29 +945,23 @@ export class NotaSyncService extends Service {
             installationId: installationId(this.serverUrl$.value),
           }),
         },
-        { requireAuth: false }
-      );
-      if (!payload) throw new Error('Empty auth exchange response.');
-      await this.applyAuthSession(payload);
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        if (!this.accessToken) this.status$.next('signed-out');
-        this.error$.next(
-          error instanceof Error ? error.message : 'Google sign-in failed.'
+        { requireAuth: false, preferErrorCode: provider === 'Apple' }
+      ).catch((error: unknown) => {
+        if (provider !== 'Apple') throw error;
+        signal.throwIfAborted();
+        return desktopAppleSignInFailure(
+          error instanceof Error ? error.message : undefined
         );
-      }
-      throw error;
+      });
     } finally {
       if (registeredLoopback && flowId && electronApi) {
         await electronApi.cancelLoopbackFlow(flowId).catch(() => undefined);
-      }
-      if (this.activeOAuthAbort === controller) {
-        this.activeOAuthAbort = null;
       }
     }
   }
 
   private waitForOAuthCallback(input: {
+    provider: OAuthProvider;
     startUrl: string;
     flowId: string;
     registeredLoopback: boolean;
@@ -839,11 +978,12 @@ export class NotaSyncService extends Service {
         cleanup();
         if (err) reject(err);
         else if (result) resolve(result);
-        else reject(new Error('Google sign-in cancelled.'));
+        else reject(new Error(`${input.provider} sign-in cancelled.`));
       };
 
       const timeout = setTimeout(
-        () => finish(undefined, new Error('Google sign-in timed out.')),
+        () =>
+          finish(undefined, new Error(`${input.provider} sign-in timed out.`)),
         5 * 60 * 1000
       );
 
@@ -899,6 +1039,8 @@ export class NotaSyncService extends Service {
           : null;
 
       const cleanup = () => {
+        if (input.provider === 'Apple')
+          this.pendingDesktopAppleSignIn$.next(null);
         if (this.mobileCallback?.flowId === input.flowId)
           this.mobileCallback = undefined;
         clearTimeout(timeout);
@@ -919,11 +1061,17 @@ export class NotaSyncService extends Service {
       }
       if (input.signal.aborted) return onAbort();
 
+      if (input.provider === 'Apple' && input.registeredLoopback) {
+        this.pendingDesktopAppleSignIn$.next({
+          cancel: () => finish({ error: 'access_denied' }),
+        });
+      }
+
       // Register the callback before the browser can return a result.
       this.urlService
         .openAuth(
           input.startUrl,
-          'nota-sync-google-oauth',
+          `nota-sync-${input.provider.toLowerCase()}-oauth`,
           'width=520,height=640,scrollbars=yes,resizable=yes'
         )
         .catch(error => finish(undefined, error));
@@ -1511,14 +1659,16 @@ export class NotaSyncService extends Service {
   async signOut(): Promise<void> {
     this.cancelPairing();
     const token = this.accessToken;
+    const serverUrl = this.serverUrl$.value;
     this.activeOAuthAbort?.abort();
+    await this.resetSignedOutState();
     if (token) {
-      await fetch(`${this.serverUrl$.value}/v1/auth/logout`, {
+      void fetch(`${serverUrl}/v1/auth/logout`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
       }).catch(() => undefined);
     }
-    await this.resetSignedOutState();
   }
 
   async handleUnauthorized(): Promise<void> {
