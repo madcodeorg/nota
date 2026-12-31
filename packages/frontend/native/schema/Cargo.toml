@@ -4,4 +4,8 @@ name    = "nota_schema"
 version = "0.0.0"
 
 [dependencies]
+percent-encoding = "2.3"
 sqlx = { workspace = true, default-features = false, features = ["migrate"] }
+
+[dev-dependencies]
+url = { workspace = true }

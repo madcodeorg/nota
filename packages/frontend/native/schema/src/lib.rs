@@ -1,8 +1,33 @@
 use std::borrow::Cow;
 
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sqlx::migrate::{Migration, MigrationType, Migrator};
 
 pub mod v1;
+
+/// Keep the Windows drive letter out of the URL authority. SQLx decodes the filename once.
+pub fn sqlx_build_url(db_path: &str) -> String {
+  format!("sqlite:{}", utf8_percent_encode(db_path, NON_ALPHANUMERIC))
+}
+
+#[test]
+fn sqlx_build_url_preserves_the_database_path() {
+  use std::path::Path;
+
+  use sqlx::sqlite::SqliteConnectOptions;
+
+  for path in [
+    r"D:\a\nota\nota\packages\frontend\native\sqlite_v1/nota.db",
+    r"C:\Nota App\100%20\nota.db",
+    "/tmp/Nota #1?/nota.db",
+  ] {
+    let database_url = sqlx_build_url(path);
+    // SQLx macros parse the scheme first, then the SQLite driver reads the original string.
+    assert_eq!(url::Url::parse(&database_url).unwrap().scheme(), "sqlite");
+    let options: SqliteConnectOptions = database_url.parse().unwrap();
+    assert_eq!(options.get_filename(), Path::new(path));
+  }
+}
 
 type SimpleMigration = (
   /* name */ &'static str,
