@@ -524,10 +524,14 @@ public protocol DocStoragePoolProtocol: AnyObject, Sendable {
     
     func crawlDocData(universalId: String, docId: String) async throws  -> CrawlResult
     
+    func createDocHistory(universalId: String, snapshot: DocRecord) async throws
+
     func deleteBlob(universalId: String, key: String, permanently: Bool) async throws 
     
     func deleteDoc(universalId: String, docId: String) async throws 
     
+    func deleteDocHistory(universalId: String, docId: String, timestamp: Int64) async throws
+
     func disconnect(universalId: String) async throws 
     
     func ftsAddDocument(universalId: String, indexName: String, docId: String, text: String, index: Bool) async throws 
@@ -552,6 +556,8 @@ public protocol DocStoragePoolProtocol: AnyObject, Sendable {
     
     func getDocClocks(universalId: String, after: Int64?) async throws  -> [DocClock]
     
+    func getDocHistory(universalId: String, docId: String, timestamp: Int64) async throws  -> [String]
+
     func getDocSnapshot(universalId: String, docId: String) async throws  -> DocRecord?
     
     func getDocUpdates(universalId: String, docId: String) async throws  -> [DocUpdate]
@@ -570,10 +576,14 @@ public protocol DocStoragePoolProtocol: AnyObject, Sendable {
     
     func listBlobs(universalId: String) async throws  -> [ListedBlob]
     
+    func listDocHistories(universalId: String, docId: String, before: Int64?, limit: UInt32) async throws  -> [DocClock]
+
     func markUpdatesMerged(universalId: String, docId: String, updates: [Int64]) async throws  -> UInt32
     
     func pushUpdate(universalId: String, docId: String, update: String) async throws  -> Int64
     
+    func pushUpdateForRollback(universalId: String, docId: String, update: String, expected: Int64) async throws  -> Int64
+
     func releaseBlobs(universalId: String) async throws 
     
     func setBlob(universalId: String, blob: SetBlob) async throws 
@@ -697,6 +707,23 @@ open func crawlDocData(universalId: String, docId: String)async throws  -> Crawl
         )
 }
     
+open func createDocHistory(universalId: String, snapshot: DocRecord)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_nota_mobile_native_fn_method_docstoragepool_create_doc_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(universalId),FfiConverterTypeDocRecord_lower(snapshot)
+                )
+            },
+            pollFunc: ffi_nota_mobile_native_rust_future_poll_void,
+            completeFunc: ffi_nota_mobile_native_rust_future_complete_void,
+            freeFunc: ffi_nota_mobile_native_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeUniffiError_lift
+        )
+}
+
 open func deleteBlob(universalId: String, key: String, permanently: Bool)async throws   {
     return
         try  await uniffiRustCallAsync(
@@ -731,6 +758,23 @@ open func deleteDoc(universalId: String, docId: String)async throws   {
         )
 }
     
+open func deleteDocHistory(universalId: String, docId: String, timestamp: Int64)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_nota_mobile_native_fn_method_docstoragepool_delete_doc_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(universalId),FfiConverterString.lower(docId),FfiConverterInt64.lower(timestamp)
+                )
+            },
+            pollFunc: ffi_nota_mobile_native_rust_future_poll_void,
+            completeFunc: ffi_nota_mobile_native_rust_future_complete_void,
+            freeFunc: ffi_nota_mobile_native_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeUniffiError_lift
+        )
+}
+
 open func disconnect(universalId: String)async throws   {
     return
         try  await uniffiRustCallAsync(
@@ -935,6 +979,23 @@ open func getDocClocks(universalId: String, after: Int64?)async throws  -> [DocC
         )
 }
     
+open func getDocHistory(universalId: String, docId: String, timestamp: Int64)async throws  -> [String]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(universalId),FfiConverterString.lower(docId),FfiConverterInt64.lower(timestamp)
+                )
+            },
+            pollFunc: ffi_nota_mobile_native_rust_future_poll_rust_buffer,
+            completeFunc: ffi_nota_mobile_native_rust_future_complete_rust_buffer,
+            freeFunc: ffi_nota_mobile_native_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceString.lift,
+            errorHandler: FfiConverterTypeUniffiError_lift
+        )
+}
+
 open func getDocSnapshot(universalId: String, docId: String)async throws  -> DocRecord?  {
     return
         try  await uniffiRustCallAsync(
@@ -1088,6 +1149,23 @@ open func listBlobs(universalId: String)async throws  -> [ListedBlob]  {
         )
 }
     
+open func listDocHistories(universalId: String, docId: String, before: Int64?, limit: UInt32)async throws  -> [DocClock]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_nota_mobile_native_fn_method_docstoragepool_list_doc_histories(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(universalId),FfiConverterString.lower(docId),FfiConverterOptionInt64.lower(before),FfiConverterUInt32.lower(limit)
+                )
+            },
+            pollFunc: ffi_nota_mobile_native_rust_future_poll_rust_buffer,
+            completeFunc: ffi_nota_mobile_native_rust_future_complete_rust_buffer,
+            freeFunc: ffi_nota_mobile_native_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeDocClock.lift,
+            errorHandler: FfiConverterTypeUniffiError_lift
+        )
+}
+
 open func markUpdatesMerged(universalId: String, docId: String, updates: [Int64])async throws  -> UInt32  {
     return
         try  await uniffiRustCallAsync(
@@ -1122,6 +1200,23 @@ open func pushUpdate(universalId: String, docId: String, update: String)async th
         )
 }
     
+open func pushUpdateForRollback(universalId: String, docId: String, update: String, expected: Int64)async throws  -> Int64  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_nota_mobile_native_fn_method_docstoragepool_push_update_for_rollback(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(universalId),FfiConverterString.lower(docId),FfiConverterString.lower(update),FfiConverterInt64.lower(expected)
+                )
+            },
+            pollFunc: ffi_nota_mobile_native_rust_future_poll_i64,
+            completeFunc: ffi_nota_mobile_native_rust_future_complete_i64,
+            freeFunc: ffi_nota_mobile_native_rust_future_free_i64,
+            liftFunc: FfiConverterInt64.lift,
+            errorHandler: FfiConverterTypeUniffiError_lift
+        )
+}
+
 open func releaseBlobs(universalId: String)async throws   {
     return
         try  await uniffiRustCallAsync(
@@ -2660,118 +2755,133 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_func_hashcash_mint() != 23633) {
+    if (uniffi_nota_mobile_native_checksum_func_hashcash_mint() != 63474) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_func_new_doc_storage_pool() != 32882) {
+    if (uniffi_nota_mobile_native_checksum_func_new_doc_storage_pool() != 16591) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_clear_clocks() != 51151) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_clear_clocks() != 12329) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_connect() != 19047) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_connect() != 62644) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_crawl_doc_data() != 36347) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_crawl_doc_data() != 35495) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_blob() != 53695) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_create_doc_history() != 46971) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc() != 4005) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_blob() != 28782) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_disconnect() != 20410) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc() != 34614) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_add_document() != 37651) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc_history() != 52756) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_delete_document() != 47292) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_disconnect() != 15539) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_flush_index() != 9921) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_add_document() != 31462) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_document() != 45953) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_delete_document() != 63425) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_matches() != 35972) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_flush_index() != 41558) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_index_version() != 44498) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_document() != 18240) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_search() != 28341) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_matches() != 16847) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob() != 56927) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_index_version() != 14780) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob_uploaded_at() != 41270) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_search() != 15458) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clock() != 48394) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob() != 9433) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clocks() != 46082) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob_uploaded_at() != 38235) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_snapshot() != 31220) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clock() != 38455) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_updates() != 65430) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clocks() != 32770) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clock() != 56577) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_history() != 51351) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clocks() != 13441) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_snapshot() != 51126) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clock() != 34705) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_updates() != 65338) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clocks() != 47148) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clock() != 58191) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clock() != 47662) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clocks() != 24614) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clocks() != 14523) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clock() != 47614) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_list_blobs() != 6777) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clocks() != 65045) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_mark_updates_merged() != 42713) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clock() != 47650) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update() != 20688) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clocks() != 31229) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_release_blobs() != 2203) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_list_blobs() != 4049) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob() != 31398) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_list_doc_histories() != 34228) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob_uploaded_at() != 7188) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_mark_updates_merged() != 61820) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_doc_snapshot() != 5287) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update() != 19721) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pulled_remote_clock() != 33923) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update_for_rollback() != 16894) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pushed_clock() != 16565) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_release_blobs() != 3281) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_remote_clock() != 46506) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob() != 63268) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_space_id() != 21955) {
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob_uploaded_at() != 20023) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_doc_snapshot() != 64440) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pulled_remote_clock() != 52251) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pushed_clock() != 40703) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_remote_clock() != 56486) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_nota_mobile_native_checksum_method_docstoragepool_set_space_id() != 11513) {
         return InitializationResult.apiChecksumMismatch
     }
 

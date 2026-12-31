@@ -144,7 +144,21 @@ export async function createAssetsArchive(
   return zip;
 }
 
-export function download(blob: Blob, name: string) {
+type DownloadHandler = (
+  blob: Blob,
+  name: string,
+  signal?: AbortSignal
+) => Promise<void>;
+
+let downloadHandler: DownloadHandler | undefined;
+
+export function setDownloadHandler(handler: DownloadHandler | undefined) {
+  downloadHandler = handler;
+}
+
+export async function download(blob: Blob, name: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (downloadHandler) return downloadHandler(blob, name, signal);
   const element = document.createElement('a');
   element.setAttribute('download', name);
   const fileURL = URL.createObjectURL(blob);

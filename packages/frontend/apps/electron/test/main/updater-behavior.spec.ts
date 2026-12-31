@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   canInstall: false,
   buildType: 'beta',
   openExternal: vi.fn(async () => {}),
+  prepareForUpdateQuit: vi.fn(async () => {}),
   handlers: new Map<string, () => void>(),
 }));
 vi.mock('electron', () => ({
@@ -19,6 +22,9 @@ vi.mock('electron', () => ({
   },
   shell: { openExternal: mocks.openExternal },
 }));
+vi.mock('../../src/main/cleanup', () => ({
+  prepareForUpdateQuit: mocks.prepareForUpdateQuit,
+}));
 vi.mock('../../src/main/config', () => ({
   get buildType() {
     return mocks.buildType;
@@ -31,7 +37,9 @@ vi.mock('../../src/main/updater/capabilities', () => ({
   canInstallUpdate: () => mocks.canInstall,
 }));
 vi.mock('electron-updater/out/DownloadedUpdateHelper', () => ({
-  DownloadedUpdateHelper: class {},
+  DownloadedUpdateHelper: class {
+    constructor(public cacheDir: string) {}
+  },
 }));
 vi.mock('electron-updater', () => {
   class Updater {
@@ -69,6 +77,7 @@ vi.mock('electron-updater', () => {
       }
     },
     NsisUpdater: class extends Updater {
+      app = { baseCachePath: '/local-app-data' };
       constructor() {
         super('windows');
       }
@@ -111,6 +120,7 @@ beforeEach(() => {
   mocks.buildType = 'beta';
   mocks.handlers.clear();
   mocks.openExternal.mockClear();
+  mocks.prepareForUpdateQuit.mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -128,10 +138,15 @@ describe('update checking and safe installation capabilities', () => {
     expect(updater.autoInstallOnAppQuit).toBe(false);
     await module.registerUpdater();
     await settle();
+    // Initial check is deferred off cold startup by STARTUP_UPDATE_CHECK_DELAY_MS.
+    expect(updater.checkForUpdates).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
+    await settle();
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
     expect(updater.setFeedURL).toHaveBeenCalledWith({
       provider: 'generic',
       url: 'https://thenota.app/updates/beta',
+      useMultipleRangeRequest: false,
     });
     expect(updater.allowDowngrade).toBe(false);
     expect(updater.channel).toBeUndefined();
@@ -145,6 +160,7 @@ describe('update checking and safe installation capabilities', () => {
     subjects.updateReady$.subscribe(ready);
     module.setConfig({ autoDownloadUpdate: true });
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     expect(updater.kind).toBe('deb');
     expect(available).toHaveBeenCalledWith({
@@ -166,6 +182,7 @@ describe('update checking and safe installation capabilities', () => {
   it('checks periodically without focus, throttles focus, and cleans up on quit', async () => {
     const { module, updater } = await load();
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     mocks.handlers.get('browser-window-focus')!();
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(1);
@@ -181,6 +198,7 @@ describe('update checking and safe installation capabilities', () => {
     const { module } = await load();
     expect(await module.checkForUpdates()).toBeNull();
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     const api = await import('../../src/main/updater');
     expect(await api.updaterHandlers.checkForUpdates()).toEqual({
@@ -190,20 +208,27 @@ describe('update checking and safe installation capabilities', () => {
   });
 
   it.each(['linux', 'win32', 'darwin'] as const)(
-    'native %s requires a completed download and explicit restart',
+    'native %s downloads in background, flushes cleanup, and installs cleanly on restart',
     async platform => {
       mocks.canInstall = true;
       const { module, updater } = await load(platform);
       await module.registerUpdater();
+      await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
       await settle();
+      // Background auto-download starts automatically on eligible native installs.
+      expect(updater.downloadUpdate).toHaveBeenCalledOnce();
       await module.quitAndInstall();
       expect(updater.quitAndInstall).not.toHaveBeenCalled();
-      await module.downloadUpdate();
-      expect(updater.downloadUpdate).toHaveBeenCalledOnce();
       updater.fire('update-downloaded', { version: '0.1.14-beta.2' });
       await module.quitAndInstall();
-      expect(updater.quitAndInstall).toHaveBeenCalledOnce();
-      expect(updater.autoInstallOnAppQuit).toBe(false);
+      expect(mocks.prepareForUpdateQuit).toHaveBeenCalledOnce();
+      if (platform === 'win32') {
+        expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+      } else {
+        expect(updater.quitAndInstall).toHaveBeenCalledWith();
+      }
+      // macOS pre-stages into Squirrel.Mac during download; other platforms do not.
+      expect(updater.autoInstallOnAppQuit).toBe(platform === 'darwin');
     }
   );
 
@@ -212,6 +237,7 @@ describe('update checking and safe installation capabilities', () => {
     const observed = vi.fn();
     subjects.updateAvailable$.subscribe(observed);
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     expect(observed).toHaveBeenLastCalledWith({
       version: '0.1.14-beta.2',
@@ -236,6 +262,7 @@ describe('update checking and safe installation capabilities', () => {
     const ready = vi.fn();
     subjects.updateReady$.subscribe(ready);
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     updater.fire('update-downloaded', { version: '0.1.14-beta.2' });
     mocks.canInstall = false;
@@ -247,12 +274,31 @@ describe('update checking and safe installation capabilities', () => {
   it('manual checks do not postpone the fixed periodic check', async () => {
     const { module, updater } = await load();
     await module.registerUpdater();
+    await vi.advanceTimersByTimeAsync(module.STARTUP_UPDATE_CHECK_DELAY_MS);
     await settle();
     await vi.advanceTimersByTimeAsync(60_000);
     await module.checkForUpdates();
-    await vi.advanceTimersByTimeAsync(module.UPDATE_CHECK_INTERVAL_MS - 60_000);
+    await vi.advanceTimersByTimeAsync(
+      module.UPDATE_CHECK_INTERVAL_MS -
+        60_000 -
+        module.STARTUP_UPDATE_CHECK_DELAY_MS
+    );
     expect(updater.checkForUpdates).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    ['stable', 'nota-updater'],
+    ['beta', 'nota-beta-updater'],
+  ])(
+    'uses the %s NSIS installer cache for differential downloads',
+    async (channel, directory) => {
+      mocks.buildType = channel;
+      const { updater } = await load('win32');
+      expect(updater.downloadedUpdateHelper.cacheDir).toBe(
+        path.join('/local-app-data', directory)
+      );
+    }
+  );
 
   it('stable uses only its stable directory and never permits downgrades', async () => {
     mocks.buildType = 'stable';
@@ -262,6 +308,7 @@ describe('update checking and safe installation capabilities', () => {
     expect(updater.setFeedURL).toHaveBeenCalledWith({
       provider: 'generic',
       url: 'https://thenota.app/updates/stable',
+      useMultipleRangeRequest: false,
     });
     expect(updater.allowPrerelease).toBe(false);
     expect(updater.allowDowngrade).toBe(false);

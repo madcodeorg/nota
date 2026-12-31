@@ -11,6 +11,7 @@ export const UpdateSettings = () => {
     updateReady,
     downloadUpdate,
     downloadProgress,
+    isDownloading,
     quitAndInstall,
   } = useAppUpdater();
   const [message, setMessage] = useState('');
@@ -29,15 +30,17 @@ export const UpdateSettings = () => {
       .catch(() => setMessage('Could not check for updates. Try again later.'));
   };
 
-  // progress starts at 0 before any download, so only count real progress
   const downloading =
-    downloadProgress !== null && downloadProgress > 0 && !updateReady;
+    !updateReady &&
+    (Boolean(isDownloading) ||
+      (downloadProgress !== null && downloadProgress > 0));
+  const pct = Math.max(0, Math.round(downloadProgress ?? 0));
 
   return (
     <SettingWrapper title="Updates">
       <SettingRow
-        name="Check for updates automatically"
-        desc="Nota checks at startup and every 30 minutes. Downloads and installation remain your choice."
+        name="Automatic updates"
+        desc="Checks at startup and every 30 minutes. Downloaded updates install on restart."
       />
       <SettingRow
         name={
@@ -49,9 +52,11 @@ export const UpdateSettings = () => {
         }
         desc={
           available && !available.allowAutoUpdate
-            ? 'Download the new package and install it using your package manager or replace the portable app. Store installations update through the Store.'
+            ? 'Update using your package manager or the Store, or replace the portable app.'
             : downloading
-              ? `Downloading... ${Math.round(downloadProgress)}%`
+              ? pct > 0
+                ? `Downloading... ${pct}%`
+                : 'Downloading...'
               : message
         }
       >

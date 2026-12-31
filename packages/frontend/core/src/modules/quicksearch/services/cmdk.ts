@@ -1,5 +1,5 @@
 import { Service } from '@nota/infra';
-import { track } from '@nota/track';
+import { countFeature, track } from '@nota/track';
 
 import type { DocsService } from '../../doc';
 import type { WorkbenchService } from '../../workbench';
@@ -81,6 +81,7 @@ export class CMDKQuickSearchService extends Service {
             }
 
             this.workbenchService.workbench.openDoc(options);
+            if (result.source === 'docs') countFeature('search_result_opened');
             return;
           }
 

@@ -1,4 +1,3 @@
-import { onMenuOpen } from '@blocksuite/affine/components/context-menu';
 import { NavigationGestureService } from '@nota/core/mobile/modules/navigation-gesture';
 import { useService } from '@nota/infra';
 import { type PropsWithChildren, useCallback, useEffect, useRef } from 'react';
@@ -32,9 +31,20 @@ export const BlocksuiteMenuConfigProvider = ({
   }, [navigationGesture]);
 
   useEffect(() => {
-    return onMenuOpen(() => {
-      return handleMenuState();
-    });
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+
+    void import('@blocksuite/affine/components/context-menu')
+      .then(({ onMenuOpen }) => {
+        if (disposed) return;
+        unsubscribe = onMenuOpen(() => handleMenuState());
+      })
+      .catch(console.error);
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, [handleMenuState]);
 
   return children;

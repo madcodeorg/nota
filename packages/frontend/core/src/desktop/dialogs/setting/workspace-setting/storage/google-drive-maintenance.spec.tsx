@@ -124,9 +124,7 @@ describe('Google Drive maintenance controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check usage' }));
     await waitFor(() =>
       expect(
-        screen.getByText(
-          /uses 3\.0 MB in 40 sync files and 1\.0 MB in 7 backup copies/
-        )
+        screen.getByText(/3\.0 MB in 40 sync files and 1\.0 MB in 7 backups/)
       ).toBeTruthy()
     );
     expect(screen.getByText(/5\.0 GB of 15 GB/)).toBeTruthy();

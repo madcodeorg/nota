@@ -7,6 +7,7 @@ import {
   RiFileList3Fill,
   RiFilePdf2Fill,
   RiFileTextFill,
+  RiHome5Fill,
   RiMindMap,
   RiPencilFill,
   RiPriceTag3Fill,
@@ -17,6 +18,7 @@ import {
 } from 'react-icons/ri';
 
 export const iconNameToIcon = {
+  home: <RiHome5Fill size={19} />,
   allDocs: <RiFileList3Fill size={19} />,
   collection: <RiArchiveStackFill size={19} />,
   doc: <RiFileTextFill size={19} />,

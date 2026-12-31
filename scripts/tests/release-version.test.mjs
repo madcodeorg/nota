@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 import { parse } from 'yaml';
 
@@ -180,8 +181,10 @@ void test('uploaded assets must contain matching bytes before publishing the bet
   const names = [
     'macos-arm64.dmg',
     'macos-arm64.zip',
+    'macos-arm64.zip.blockmap',
     'windows-x64.exe',
     'windows-x64.nsis.exe',
+    'windows-x64.nsis.exe.blockmap',
     'windows-x64.zip',
     'linux-x64.appimage',
     'linux-x64.deb',
@@ -214,13 +217,23 @@ void test('uploaded assets must contain matching bytes before publishing the bet
   };
   assert.equal(run(assets).status, 0);
   assert.notEqual(run(assets.slice(1)).status, 0);
+  for (const asset of assets.filter(item => item.name.endsWith('.blockmap'))) {
+    assert.match(
+      run(assets.filter(item => item !== asset)).stderr,
+      /missing .*blockmap/
+    );
+    const corrupt = assets.map(item =>
+      item === asset ? { ...item, digest: 'sha256:wrong' } : item
+    );
+    assert.match(run(corrupt).stderr, /blockmap upload digest mismatch/);
+  }
   assert.notEqual(
     run([{ ...assets[0], digest: 'sha256:wrong' }, ...assets.slice(1)]).status,
     0
   );
 });
 
-void test('all eight packages must exist before any update manifests are generated', t => {
+void test('feeds require eight packages and two final external blockmaps', t => {
   const dir = temporary(t);
   const release = path.join(dir, 'release');
   mkdirSync(release);
@@ -236,8 +249,46 @@ void test('all eight packages must exist before any update manifests are generat
   ];
   const version = '0.1.14-beta.1';
   const names = files.map(file => `nota-${version}-beta-${file}`);
-  for (const name of names)
-    writeFileSync(path.join(release, name), 'package fixture');
+  const bytes = Buffer.concat([
+    Buffer.alloc(96 * 1024),
+    Buffer.from('final signature'),
+  ]);
+  for (const name of names) writeFileSync(path.join(release, name), bytes);
+  // A leftover installer must never become the first file under a newer tag.
+  writeFileSync(
+    path.join(release, 'nota-0.1.13-beta.2-beta-windows-x64.nsis.exe'),
+    'old'
+  );
+  writeFileSync(
+    path.join(release, 'nota-0.1.13-stable-macos-arm64.zip'),
+    'old'
+  );
+  const maps = names
+    .filter(
+      name => name.endsWith('.nsis.exe') || name.endsWith('-macos-arm64.zip')
+    )
+    .map(name => `${name}.blockmap`);
+  for (const map of maps) writeFileSync(path.join(release, map), 'stale');
+  const generation = spawnSync(
+    process.execPath,
+    [path.join(root, 'scripts/generate-release-blockmaps.mjs')],
+    {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, RELEASE_VERSION: version, BUILD_TYPE: 'beta' },
+    }
+  );
+  assert.equal(generation.status, 0, generation.stderr);
+  for (const map of maps) {
+    const file = path.join(release, map);
+    const data = JSON.parse(gunzipSync(readFileSync(file)).toString());
+    assert.equal(data.version, '2');
+    assert.equal(
+      data.files[0].sizes.reduce((a, b) => a + b),
+      bytes.length
+    );
+    assert.deepEqual(readFileSync(file.slice(0, -'.blockmap'.length)), bytes);
+  }
   const run = () =>
     spawnSync(
       process.execPath,
@@ -252,17 +303,28 @@ void test('all eight packages must exist before any update manifests are generat
   for (const name of ['latest.yml', 'latest-mac.yml', 'latest-linux.yml']) {
     const feed = readFileSync(path.join(release, name), 'utf8');
     assert.ok(feed.includes(`version: ${version}`));
+    assert.doesNotMatch(feed, /blockmap/i);
+    for (const file of parse(feed).files) {
+      assert.ok(names.includes(file.url));
+      assert.equal(file.size, bytes.length);
+      assert.equal(
+        file.sha512,
+        crypto.createHash('sha512').update(bytes).digest('base64')
+      );
+    }
     if (name === 'latest.yml') {
       assert.ok(feed.includes('.nsis.exe'));
       assert.ok(!feed.includes('.zip'));
     }
     rmSync(path.join(release, name));
   }
-  for (const name of names) {
-    rmSync(path.join(release, name));
+  for (const name of [...names, ...maps]) {
+    const file = path.join(release, name);
+    const original = readFileSync(file);
+    rmSync(file);
     const result = run();
     assert.notEqual(result.status, 0, `${name} must be required`);
     assert.ok(result.stderr.includes('Incomplete release'));
-    writeFileSync(path.join(release, name), 'package fixture');
+    writeFileSync(file, original);
   }
 });

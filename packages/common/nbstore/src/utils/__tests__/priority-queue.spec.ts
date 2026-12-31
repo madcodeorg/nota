@@ -38,4 +38,42 @@ describe('Priority Queue', () => {
     expect(queue.pop()).toBe('A');
     expect(queue.pop()).toBe(null);
   });
+
+  test('handles setPriority, minimumPriority, removal, and large sequential workloads', () => {
+    const queue = new PriorityQueue();
+
+    queue.push('low', 1);
+    queue.push('mid', 5);
+    queue.push('high', 10);
+    queue.setPriority('low', 20);
+    queue.setPriority('high', 2);
+    queue.setPriority('missing', 100);
+
+    expect(queue.has('missing')).toBe(false);
+    expect(queue.length()).toBe(3);
+    expect(queue.pop(25)).toBe(null);
+    expect(queue.pop(10)).toBe('low');
+    expect(queue.remove('mid')).toBe(true);
+    expect(queue.remove('mid')).toBe(false);
+    expect(queue.pop()).toBe('high');
+    expect(queue.pop()).toBe(null);
+
+    const count = 10_000;
+    for (let i = 0; i < count; i++) {
+      queue.push(`archive-${String(i).padStart(6, '0')}`, 0);
+    }
+    queue.setPriority('archive-000042', 1100);
+    expect(queue.length()).toBe(count);
+    expect(queue.pop()).toBe('archive-000042');
+    expect(queue.pop()).toBe('archive-009999');
+    expect(queue.pop()).toBe('archive-009998');
+
+    queue.clear();
+    expect(queue.length()).toBe(0);
+    for (let i = count - 1; i >= 0; i--) {
+      queue.push(`archive-${String(i).padStart(6, '0')}`, 0);
+    }
+    expect(queue.pop()).toBe('archive-009999');
+    expect(queue.pop()).toBe('archive-009998');
+  });
 });

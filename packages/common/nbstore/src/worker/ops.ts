@@ -1,3 +1,4 @@
+import type { NotaSyncCredentials } from '../e2ee';
 import type { AvailableStorageImplementations } from '../impls';
 import type { GoogleDriveTokens } from '../impls/google-drive';
 import type {
@@ -176,6 +177,8 @@ interface GroupedWorkerOps {
       void,
     ];
     googleDriveAuthRequired: [void, void];
+    setNotaSyncCredentials: [NotaSyncCredentials, void];
+    notaSyncAuthRequired: [void, void];
   };
 }
 

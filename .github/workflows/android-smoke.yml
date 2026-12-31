@@ -1,0 +1,100 @@
+name: Android Emulator Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Mobile CI workflow run ID containing nota-android-stable-debug-apk'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  android-smoke:
+    name: Smoke test Android APK on KVM emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -la /dev/kvm
+
+      - name: Download Android Debug APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nota-android-stable-debug-apk
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+
+      - name: Prepare smoke test script
+        run: |
+          ls -lh apk/
+          cat <<'EOF' > smoke.sh
+          #!/usr/bin/env bash
+          set +e
+          echo "ABIs: $(adb shell getprop ro.product.cpu.abilist)"
+          APK_PATH="$(ls apk/*.apk | head -n 1)"
+          echo "Installing $APK_PATH..."
+          adb install -r -g "$APK_PATH"
+          INSTALL_RC=$?
+          echo "INSTALL_RC=$INSTALL_RC"
+
+          adb logcat -c
+          echo "Launching app.nota.pro/.MainActivity..."
+          adb shell am start -W -n app.nota.pro/.MainActivity
+          START_RC=$?
+          echo "START_RC=$START_RC"
+
+          sleep 15
+
+          PID="$(adb shell pidof app.nota.pro 2>/dev/null | tr -d '\r')"
+          echo "APP_PID=${PID:-NOT_RUNNING}"
+          echo "=== FOCUSED WINDOW ==="
+          adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+
+          adb exec-out screencap -p > emulator-screen.png || true
+          adb logcat -d -b crash > crash.txt || true
+          adb logcat -d > logcat.txt || true
+
+          echo "=== CRASH BUFFER ==="
+          cat crash.txt
+          echo "=== FILTERED LOGCAT ==="
+          grep -iE "AndroidRuntime|FATAL|SIGSEGV|SIGABRT|tombstone|nota|Capacitor|WebView|chromium|uniffi|jna|System\.err|Exception|Error" logcat.txt | tail -n 200 || true
+
+          if [ "$INSTALL_RC" -ne 0 ] || [ "$START_RC" -ne 0 ] || [ -z "$PID" ]; then
+            echo "SMOKE_TEST_FAILED"
+            exit 1
+          fi
+          echo "SMOKE_TEST_PASSED"
+          EOF
+          chmod +x smoke.sh
+
+      - name: Boot KVM Android Emulator and smoke test APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash smoke.sh
+
+      - name: Upload emulator screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-diagnostics
+          path: |
+            emulator-screen.png
+            crash.txt
+            logcat.txt
+          if-no-files-found: warn
+          retention-days: 7

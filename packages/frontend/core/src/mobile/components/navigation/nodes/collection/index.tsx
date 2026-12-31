@@ -12,7 +12,7 @@ import { ShareDocsListService } from '@nota/core/modules/share-doc';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServices } from '@nota/infra';
 import track from '@nota/track';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { AddItemPlaceholder } from '../../layouts/add-item-placeholder';
 import { NavigationPanelTreeNode } from '../../tree/node';
@@ -24,96 +24,114 @@ import {
 
 const CollectionIcon = () => <ViewLayersIcon />;
 
-export const NavigationPanelCollectionNode = ({
-  collectionId,
-  operations: additionalOperations,
-  parentPath,
-}: {
-  collectionId: string;
-  operations?: NodeOperation[];
-  parentPath: string[];
-}) => {
-  const t = useI18n();
-  const { globalContextService, collectionService, workspaceDialogService } =
-    useServices({
-      GlobalContextService,
-      CollectionService,
-      WorkspaceDialogService,
-    });
-  const navigationPanelService = useService(NavigationPanelService);
-  const active =
-    useLiveData(globalContextService.globalContext.collectionId.$) ===
-    collectionId;
-  const path = useMemo(
-    () => [...parentPath, `collection-${collectionId}`],
-    [parentPath, collectionId]
-  );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
-  const setCollapsed = useCallback(
-    (value: boolean) => {
-      navigationPanelService.setCollapsed(path, value);
-    },
-    [navigationPanelService, path]
-  );
-
-  const collection = useLiveData(collectionService.collection$(collectionId));
-  const name = useLiveData(collection?.name$);
-
-  const handleOpenCollapsed = useCallback(() => {
-    setCollapsed(false);
-  }, [setCollapsed]);
-
-  const handleEditCollection = useCallback(() => {
-    if (!collection) {
-      return;
-    }
-    workspaceDialogService.open('collection-editor', {
-      collectionId: collection.id,
-    });
-  }, [collection, workspaceDialogService]);
-
-  const collectionOperations = useNavigationPanelCollectionNodeOperationsMenu(
+export const NavigationPanelCollectionNode = memo(
+  function NavigationPanelCollectionNode({
     collectionId,
-    handleOpenCollapsed,
-    handleEditCollection
-  );
-  const { handleAddDocToCollection } =
-    useNavigationPanelCollectionNodeOperations(
+    operations: additionalOperations,
+    parentPath,
+  }: {
+    collectionId: string;
+    operations?: NodeOperation[];
+    parentPath: string[];
+  }) {
+    const t = useI18n();
+    const { globalContextService, collectionService, workspaceDialogService } =
+      useServices({
+        GlobalContextService,
+        CollectionService,
+        WorkspaceDialogService,
+      });
+    const navigationPanelService = useService(NavigationPanelService);
+    const active = useLiveData(
+      useMemo(
+        () =>
+          globalContextService.globalContext.collectionId.$.selector(
+            id => id === collectionId
+          ),
+        [collectionId, globalContextService]
+      )
+    );
+    const path = useMemo(
+      () => [...parentPath, `collection-${collectionId}`],
+      [parentPath, collectionId]
+    );
+    const collapsed = useLiveData(
+      useMemo(
+        () => navigationPanelService.collapsed$(path),
+        [navigationPanelService, path]
+      )
+    );
+    const setCollapsed = useCallback(
+      (value: boolean) => {
+        navigationPanelService.setCollapsed(path, value);
+      },
+      [navigationPanelService, path]
+    );
+
+    const collection = useLiveData(
+      useMemo(
+        () => collectionService.collection$(collectionId),
+        [collectionId, collectionService]
+      )
+    );
+    const name = useLiveData(collection?.name$);
+
+    const handleOpenCollapsed = useCallback(() => {
+      setCollapsed(false);
+    }, [setCollapsed]);
+
+    const handleEditCollection = useCallback(() => {
+      if (!collection) {
+        return;
+      }
+      workspaceDialogService.open('collection-editor', {
+        collectionId: collection.id,
+      });
+    }, [collection, workspaceDialogService]);
+
+    const collectionOperations = useNavigationPanelCollectionNodeOperationsMenu(
       collectionId,
       handleOpenCollapsed,
       handleEditCollection
     );
+    const { handleAddDocToCollection } =
+      useNavigationPanelCollectionNodeOperations(
+        collectionId,
+        handleOpenCollapsed,
+        handleEditCollection
+      );
 
-  const finalOperations = useMemo(() => {
-    if (additionalOperations) {
-      return [...additionalOperations, ...collectionOperations];
+    const finalOperations = useMemo(() => {
+      if (additionalOperations) {
+        return [...additionalOperations, ...collectionOperations];
+      }
+      return collectionOperations;
+    }, [additionalOperations, collectionOperations]);
+
+    if (!collection) {
+      return null;
     }
-    return collectionOperations;
-  }, [additionalOperations, collectionOperations]);
 
-  if (!collection) {
-    return null;
+    return (
+      <NavigationPanelTreeNode
+        icon={CollectionIcon}
+        name={name || t['Untitled']()}
+        collapsed={collapsed}
+        setCollapsed={setCollapsed}
+        to={`/collection/${collection.id}`}
+        active={active}
+        operations={finalOperations}
+        data-testid={`navigation-panel-collection-${collectionId}`}
+      >
+        <NavigationPanelCollectionNodeChildren
+          collection={collection}
+          onAddDoc={handleAddDocToCollection}
+          path={path}
+        />
+      </NavigationPanelTreeNode>
+    );
   }
-
-  return (
-    <NavigationPanelTreeNode
-      icon={CollectionIcon}
-      name={name || t['Untitled']()}
-      collapsed={collapsed}
-      setCollapsed={setCollapsed}
-      to={`/collection/${collection.id}`}
-      active={active}
-      operations={finalOperations}
-      data-testid={`navigation-panel-collection-${collectionId}`}
-    >
-      <NavigationPanelCollectionNodeChildren
-        collection={collection}
-        onAddDoc={handleAddDocToCollection}
-        path={path}
-      />
-    </NavigationPanelTreeNode>
-  );
-};
+);
 
 const NavigationPanelCollectionNodeChildren = ({
   collection,

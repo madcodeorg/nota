@@ -43,11 +43,7 @@ import { isADCOnlyProvider, SDK_PROVIDER_PRESETS } from './provider-presets';
 import * as styles from './style.css';
 
 type BuiltInProviderName =
-  | 'local'
-  | 'openai'
-  | 'anthropic'
-  | 'google'
-  | 'chatgpt';
+  'local' | 'openai' | 'anthropic' | 'google' | 'chatgpt';
 const openAICompatibleProviderNames = [
   'openrouter',
   'deepseek',
@@ -192,10 +188,7 @@ type AIBackendSettings = {
       name: string;
       notes: string;
       transcriptMode?:
-        | 'native-streaming'
-        | 'planned-streaming'
-        | 'unavailable'
-        | 'vad-chunk';
+        'native-streaming' | 'planned-streaming' | 'unavailable' | 'vad-chunk';
       unavailableReason?: string;
     }>;
     transcriptionAvailable: boolean;
@@ -299,10 +292,9 @@ const embeddingModeLabels: Record<EmbeddingMode, string> = {
 };
 
 const embeddingModeDescriptions: Record<EmbeddingMode, string> = {
-  auto: 'Uses semantic embeddings when free memory is healthy, otherwise keeps keyword ranking.',
-  fallback: 'Never loads the embedding model. Lowest memory use.',
-  semantic:
-    'Always tries the local embedding model for semantic workspace search.',
+  auto: 'Switches to keywords when memory is low.',
+  fallback: 'Uses the least memory.',
+  semantic: 'Always tries the local embedding model.',
 };
 
 const fallbackSettings: AIBackendSettings = {
@@ -696,6 +688,7 @@ export const AISettingsPanel = ({
   const selectedLocalModelState = selectedLocalModel
     ? localTextModelSelectionState(selectedLocalModel)
     : null;
+  const selectedLocalModelReason = selectedLocalModelState?.reason;
   const localTextModelSelectionInvalid =
     !embeddingOnly &&
     provider === 'local' &&
@@ -1137,7 +1130,7 @@ export const AISettingsPanel = ({
     try {
       if (localTextModelSelectionInvalid) {
         throw new Error(
-          selectedLocalModelState?.reason ??
+          selectedLocalModelReason ??
             'Download and select an available local model before saving.'
         );
       }
@@ -1277,7 +1270,7 @@ export const AISettingsPanel = ({
     localTextModelSelectionInvalid,
     model,
     provider,
-    selectedLocalModelState?.reason,
+    selectedLocalModelReason,
     settings.meetings.localModels,
     settings.model,
     settings.provider,
@@ -1424,7 +1417,7 @@ export const AISettingsPanel = ({
       </SettingRow>
       <SettingRow
         name="Embedding model"
-        desc="Small local semantic model for workspace search. Download it once for offline use."
+        desc="Download once for offline search."
       >
         {embeddingModels.length ? (
           <Menu
@@ -1475,7 +1468,7 @@ export const AISettingsPanel = ({
       </SettingRow>
       <SettingRow
         name="Automatic model downloads"
-        desc="Allow network downloads when an embedding model is missing."
+        desc="Download missing embedding models."
       >
         <Switch
           checked={embeddingAllowRemote}
@@ -1520,7 +1513,6 @@ export const AISettingsPanel = ({
       <div className={styles.panel}>
         <SettingHeader
           title="Embeddings"
-          subtitle="Control local semantic workspace search without adding another always-on model."
           data-testid="embedding-settings-title"
         />
         {backendError ? (
@@ -1537,11 +1529,7 @@ export const AISettingsPanel = ({
 
   return (
     <div className={styles.panel}>
-      <SettingHeader
-        title="AI & Models"
-        subtitle="Local models, cloud providers, workspace search, and tools"
-        data-testid="ai-settings-title"
-      />
+      <SettingHeader title="AI & Models" data-testid="ai-settings-title" />
       <SettingsSection>
         <SettingRow name="AI in Nota">
           <Switch
@@ -1579,24 +1567,16 @@ export const AISettingsPanel = ({
               name="Provider"
               desc={
                 provider === 'chatgpt'
-                  ? 'Use your ChatGPT plan. Sign-in does not change the saved provider until you Save.'
+                  ? 'Save changes to switch to ChatGPT.'
                   : provider === 'local'
                     ? 'On-device'
                     : provider === 'custom' && selectedConnectionState
-                      ? 'A compatible endpoint is configured.'
-                      : provider === 'amazon-bedrock'
-                        ? 'Use AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY configured on this device, or an AWS bearer token.'
-                        : provider === 'anthropic-aws'
-                          ? 'Use an AWS-provisioned Anthropic API key or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY configured on this device.'
-                          : isADCOnlyProvider(provider)
-                            ? 'Uses Google Application Default Credentials with the configured project and location.'
-                            : provider === 'google-vertex'
-                              ? 'Use an express API key, or a project and location with device credentials.'
-                              : selectedApiKeyState
-                                ? 'A saved key is available for this provider.'
-                                : isOpenAICompatibleProvider(provider)
-                                  ? 'Configure credentials and enter this provider’s model ID.'
-                                  : 'Add an API key to use this provider.'
+                      ? 'Endpoint configured'
+                      : isADCOnlyProvider(provider)
+                        ? 'Uses Google Application Default Credentials.'
+                        : selectedApiKeyState
+                          ? 'API key saved'
+                          : undefined
               }
             >
               <Menu
@@ -1626,7 +1606,7 @@ export const AISettingsPanel = ({
             providerCatalogModels.length ? (
               <SettingRow
                 name="Configured models"
-                desc="Configuration does not verify access or successful generation."
+                desc="Model access is unverified."
               >
                 <Menu
                   contentOptions={{
@@ -1717,9 +1697,9 @@ export const AISettingsPanel = ({
                     </MenuTrigger>
                   </Menu>
                 </SettingRow>
-                {!customLocalModel && selectedLocalModelState?.reason ? (
+                {!customLocalModel && selectedLocalModelReason ? (
                   <div className={styles.statusNotice} role="status">
-                    {selectedLocalModelState.reason}
+                    {selectedLocalModelReason}
                   </div>
                 ) : null}
                 {customLocalModel ? (
@@ -1750,12 +1730,12 @@ export const AISettingsPanel = ({
                 name="Model"
                 desc={
                   chatGPTStatus?.pending
-                    ? 'Finish signing in before choosing a model.'
+                    ? 'Finish signing in to choose a model.'
                     : !chatGPTStatus?.connected || !chatGPTStatus.planEnabled
-                      ? 'Connect an eligible ChatGPT account below to choose a model.'
+                      ? 'Requires an eligible ChatGPT plan.'
                       : !chatGPTCatalog.length
-                        ? 'The account catalog is unavailable. Refresh models below to retry.'
-                        : 'Choose a model available to this account, then Save changes.'
+                        ? 'Catalog unavailable. Refresh models to retry.'
+                        : undefined
                 }
               >
                 <Menu
@@ -1798,14 +1778,14 @@ export const AISettingsPanel = ({
                     name={`${providerLabels[provider]} API key`}
                     desc={
                       provider === 'custom'
-                        ? 'Optional for local or private compatible endpoints. Saved locally and hidden after save.'
+                        ? 'Optional for local or private endpoints. Saved on this device.'
                         : provider === 'amazon-bedrock'
-                          ? 'Optional AWS bearer token. Otherwise uses AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY configured on this device.'
+                          ? 'Use a bearer token or AWS credentials on this device.'
                           : provider === 'anthropic-aws'
-                            ? 'AWS-provisioned Anthropic API key (ANTHROPIC_AWS_API_KEY). Otherwise uses AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY configured on this device.'
+                            ? 'Use an AWS-issued Anthropic key or AWS credentials on this device.'
                             : provider === 'google-vertex'
-                              ? 'Optional API key where supported. Otherwise uses Google Application Default Credentials on this device.'
-                              : 'Saved locally in .nota/ai-settings.json and never returned by GET settings.'
+                              ? 'Use an express key or Google Application Default Credentials with a project and location.'
+                              : 'Saved on this device.'
                     }
                   >
                     <Input
@@ -1839,8 +1819,8 @@ export const AISettingsPanel = ({
                   name="Base URL"
                   desc={
                     provider === 'open-responses'
-                      ? 'Complete POST /responses URL, including the /responses path.'
-                      : 'Optional endpoint override. Leave blank to use the SDK provider default.'
+                      ? 'Include the /responses path.'
+                      : 'Leave blank for the provider default.'
                   }
                 >
                   <Input
@@ -1932,7 +1912,7 @@ export const AISettingsPanel = ({
               <>
                 <SettingRow
                   name={`${directApiProviderLabels[provider]} API key`}
-                  desc="Saved locally in .nota/ai-settings.json and never returned by GET settings."
+                  desc="Saved on this device."
                 >
                   <Input
                     className={styles.rowControl}
@@ -1994,8 +1974,7 @@ export const AISettingsPanel = ({
               <summary className={styles.disclosureSummary}>
                 <span>Manage local models</span>
                 <span className={styles.notice}>
-                  Download or check on-device models. {localTextModels.length}{' '}
-                  models
+                  {localTextModels.length} models
                   {localLibraryActivity ? ` · ${localLibraryActivity}` : ''}
                 </span>
               </summary>
@@ -2051,7 +2030,7 @@ export const AISettingsPanel = ({
               name="Image provider"
               desc={
                 imageProvider === 'local'
-                  ? 'Uses the local image endpoint configured in the AI backend.'
+                  ? 'Uses your local image endpoint.'
                   : imageProvider === 'openai'
                     ? 'Uses the saved OpenAI API key.'
                     : 'Uses the saved Google API key.'
@@ -2100,7 +2079,7 @@ export const AISettingsPanel = ({
             </SettingRow>
             <SettingRow
               name="Web crawl"
-              desc="Fetches one public http or https page and returns readable text."
+              desc="Reads one public web page at a time."
             >
               <Switch
                 checked={webCrawlToolEnabled}
@@ -2111,7 +2090,7 @@ export const AISettingsPanel = ({
             </SettingRow>
             <SettingRow
               name="Restricted shell"
-              desc="Read-only commands inside the Nota workspace only. Disabled by default."
+              desc="Read-only commands in this workspace."
             >
               <Switch
                 checked={shellToolEnabled}
@@ -2122,7 +2101,7 @@ export const AISettingsPanel = ({
             </SettingRow>
             <SettingRow
               name="Max tool steps"
-              desc="Allows 1–50 tool rounds, followed by a final answer if the limit is reached."
+              desc="1–50 rounds before the final answer."
             >
               <Input
                 className={styles.rowControl}

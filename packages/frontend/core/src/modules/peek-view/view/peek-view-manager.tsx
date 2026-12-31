@@ -1,11 +1,10 @@
 import { BlockComponent } from '@blocksuite/affine/std';
 import { toReactNode } from '@nota/component';
 import { useLiveData, useService } from '@nota/infra';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { ActivePeekView } from '../entities/peek-view';
 import { PeekViewService } from '../services/peek-view';
-import { AIChatBlockPeekView } from './ai-chat-block-peek-view';
 import { AttachmentPreviewPeekView } from './attachment-preview';
 import { DocPeekPreview } from './doc-preview';
 import {
@@ -21,6 +20,14 @@ import {
   DefaultPeekViewControls,
   DocPeekViewControls,
 } from './peek-view-controls';
+
+const LazyAIChatBlockPeekView = BUILD_CONFIG.isMobileEdition
+  ? () => null
+  : lazy(() =>
+      import('./ai-chat-block-peek-view').then(m => ({
+        default: m.AIChatBlockPeekView,
+      }))
+    );
 
 function renderPeekView({ info }: ActivePeekView, animating?: boolean) {
   if (info.type === 'template') {
@@ -53,7 +60,14 @@ function renderPeekView({ info }: ActivePeekView, animating?: boolean) {
   }
 
   if (info.type === 'ai-chat-block') {
-    return <AIChatBlockPeekView model={info.model} host={info.host} />;
+    if (BUILD_CONFIG.isMobileEdition) {
+      return null;
+    }
+    return (
+      <Suspense fallback={null}>
+        <LazyAIChatBlockPeekView model={info.model} host={info.host} />
+      </Suspense>
+    );
   }
 
   return null; // unreachable

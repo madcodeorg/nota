@@ -22,9 +22,7 @@ function permissionLabel(status: string | undefined) {
   return status.replaceAll('-', ' ');
 }
 
-function recordingMessage(report: MeetingPermissionReport | undefined) {
-  if (!report)
-    return 'Check access when you are ready. Nota will not ask on its own.';
+function recordingMessage(report: MeetingPermissionReport) {
   if (report.ready) {
     return report.systemAudioAccessSource === 'platform-compatibility' &&
       report.statuses.systemAudio === 'unknown'
@@ -40,7 +38,7 @@ function recordingMessage(report: MeetingPermissionReport | undefined) {
   return (
     report.reasons.microphone ??
     report.reasons.systemAudio ??
-    'Some recording access is still needed. You can finish setup and change it later.'
+    'Recording needs additional permissions.'
   );
 }
 
@@ -154,20 +152,12 @@ export function NotaPermissionsSetup({
   }, [handler, calendarPermission.action]);
 
   const calendarAction = calendarPermission.action;
-  const calendarUnavailable =
-    calendarStatus !== null &&
-    (!calendarStatus.supported || calendarStatus.status === 'unsupported');
 
   return (
     <section aria-label="Recording and calendar permissions">
       <div className={styles.box}>
         <section className={styles.choice}>
           <h3 className={styles.choiceTitle}>Meetings</h3>
-          <p className={styles.detail}>
-            {checksOnStart
-              ? 'Check microphone access now. System audio is checked when you start recording.'
-              : 'Microphone and system audio are checked only when you press a button.'}
-          </p>
           <div className={styles.permissionGrid}>
             <div>
               <strong>Microphone</strong>
@@ -183,14 +173,20 @@ export function NotaPermissionsSetup({
             </div>
           </div>
           <p className={styles.detail} role="status">
-            {recordingMessage(report)}
+            {report
+              ? recordingMessage(report)
+              : checksOnStart
+                ? 'Nota checks system audio when recording starts.'
+                : 'Nota checks access only on request.'}
           </p>
           <div className={styles.actions}>
             <button
               type="button"
               className={styles.button}
               disabled={busy !== null}
-              onClick={() => void check()}
+              onClick={() => {
+                check().catch(console.error);
+              }}
             >
               {busy === 'check' ? 'Checking…' : 'Check access'}
             </button>
@@ -200,7 +196,9 @@ export function NotaPermissionsSetup({
                   type="button"
                   className={styles.subtle}
                   disabled={busy !== null}
-                  onClick={() => void request('microphone')}
+                  onClick={() => {
+                    request('microphone').catch(console.error);
+                  }}
                 >
                   Allow microphone
                 </button>
@@ -208,7 +206,9 @@ export function NotaPermissionsSetup({
                   type="button"
                   className={styles.subtle}
                   disabled={busy !== null}
-                  onClick={() => void request('systemAudio')}
+                  onClick={() => {
+                    request('systemAudio').catch(console.error);
+                  }}
                 >
                   Allow system audio
                 </button>
@@ -218,40 +218,32 @@ export function NotaPermissionsSetup({
           {!isMacOs ? (
             <p className={styles.detail}>
               {isWindows
-                ? 'Windows manages recording access in its privacy settings. Nota keeps this step optional and checks support when you start a meeting.'
+                ? 'Manage recording access in Windows privacy settings.'
                 : isLinux
-                  ? 'Nota records system audio from your default output through PipeWire or PulseAudio. It checks the devices when you start a meeting.'
-                  : 'This platform exposes recording access when a meeting starts. Nota keeps this step optional.'}
+                  ? 'Nota records your default output through PipeWire or PulseAudio.'
+                  : 'Recording access is checked when a meeting starts.'}
             </p>
           ) : null}
         </section>
 
         <section className={styles.choice}>
           <h3 className={styles.choiceTitle}>Calendar</h3>
-          <p className={styles.detail}>
-            Connect Apple Calendar so Nota can show upcoming meetings before you
-            record.
-          </p>
           <p className={styles.detail} role="status">
-            {calendarPermission.title}: {calendarPermission.description}
+            {calendarPermission.description}
           </p>
           {calendarAction ? (
             <button
               type="button"
               className={styles.button}
               disabled={busy !== null}
-              onClick={() => void connectCalendar()}
+              onClick={() => {
+                connectCalendar().catch(console.error);
+              }}
             >
               {busy === 'calendar'
                 ? 'Checking…'
                 : (calendarPermission.actionLabel ?? 'Connect calendar')}
             </button>
-          ) : null}
-          {calendarUnavailable ? (
-            <p className={styles.detail}>
-              Apple Calendar is unavailable on this platform. You can continue
-              without it.
-            </p>
           ) : null}
         </section>
       </div>
@@ -278,9 +270,6 @@ export function NotaPermissionsSetup({
           Continue <span aria-hidden="true">→</span>
         </button>
       </div>
-      <p className={styles.caption}>
-        You can change recording and calendar access later in Settings.
-      </p>
     </section>
   );
 }

@@ -1,7 +1,7 @@
-import { sleep } from '@blocksuite/affine/global/utils';
-import { ViewLayersIcon } from '@blocksuite/icons/rc';
+import { SidebarIcon, ViewLayersIcon } from '@blocksuite/icons/rc';
 import {
   Button,
+  IconButton,
   SafeArea,
   startScopedViewTransition,
   useThemeColorV2,
@@ -15,6 +15,7 @@ import { TagService } from '@nota/core/modules/tag';
 import { UserFriendlyError } from '@nota/error';
 import { useI18n } from '@nota/i18n';
 import { LiveData, useLiveData, useService, useServices } from '@nota/infra';
+import { countFeature } from '@nota/track';
 import { bodyEmphasized } from '@toeverything/theme/typography';
 import { useCallback, useMemo } from 'react';
 
@@ -24,6 +25,7 @@ import {
   SearchResLabel,
 } from '../../components';
 import { searchVTScope } from '../../components/search-input/style.css';
+import { useTabletShell } from '../../hooks/use-tablet-layout';
 import { MobileSearchService } from '../../modules/search';
 import { SearchResults } from '../../views/search/search-results';
 import * as styles from '../../views/search/style.css';
@@ -39,12 +41,16 @@ const RecentList = () => {
   const recentDocsList = useLiveData(mobileSearchService.recentDocs.items$);
   const collectionMetas = useLiveData(collectionService.collectionMetas$);
   const tags = useLiveData(
-    LiveData.computed(get =>
-      get(tagService.tagList.tags$).map(tag => ({
-        id: tag.id,
-        title: get(tag.value$),
-        color: get(tag.color$),
-      }))
+    useMemo(
+      () =>
+        LiveData.computed(get =>
+          get(tagService.tagList.tags$).map(tag => ({
+            id: tag.id,
+            title: get(tag.value$),
+            color: get(tag.color$),
+          }))
+        ),
+      [tagService]
     )
   );
 
@@ -71,7 +77,7 @@ const RecentList = () => {
   }, [collectionMetas]);
 
   const tagList = useMemo(() => {
-    return tags
+    return [...tags]
       .reverse()
       .slice(0, 3)
       .map(item => {
@@ -118,6 +124,7 @@ const WithQueryList = () => {
   return (
     <SearchResults
       title="Search result"
+      onDocOpen={() => countFeature('search_result_opened')}
       docs={docs}
       collections={collectionList}
       tags={tagList}
@@ -128,6 +135,7 @@ const WithQueryList = () => {
 
 export const Component = () => {
   const t = useI18n();
+  const { isTablet, sidebarOpen, setSidebarOpen } = useTabletShell();
   useThemeColorV2('layer/background/mobile/primary');
   const searchInput = useLiveData(searchInput$);
   const searchService = useService(MobileSearchService);
@@ -151,21 +159,30 @@ export const Component = () => {
   const transitionBack = useCallback(() => {
     startScopedViewTransition(searchVTScope, async () => {
       history.back();
-      await sleep(10);
+      await new Promise(resolve => setTimeout(resolve, 10));
     });
   }, []);
 
   return (
-    <>
+    <div className={styles.searchContainer}>
       <SafeArea top>
         <div className={styles.searchHeader} data-testid="search-header">
+          {isTablet && !sidebarOpen ? (
+            <IconButton
+              size={24}
+              icon={<SidebarIcon />}
+              aria-label="Open sidebar"
+              data-testid="tablet-sidebar-expand"
+              onClick={() => setSidebarOpen(true)}
+            />
+          ) : null}
           <SearchInput
             className={styles.searchInput}
-            debounce={300}
+            debounce={120}
             autoFocus={!searchInput}
             value={searchInput}
             onInput={onSearch}
-            placeholder="Search Docs, Collections"
+            placeholder="Search pages, tags, collections"
           />
           <NavigationBackButton>
             <Button
@@ -179,6 +196,6 @@ export const Component = () => {
         </div>
       </SafeArea>
       {searchInput ? <WithQueryList /> : <RecentList />}
-    </>
+    </div>
   );
 };

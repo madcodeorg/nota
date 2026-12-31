@@ -5,6 +5,7 @@ import {
   type Ref,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -22,7 +23,7 @@ export const createIsland = () => {
       const target = useRef<HTMLDivElement | null>(null);
 
       useImperativeHandle(ref, () => target.current as HTMLDivElement, []);
-      useEffect(() => {
+      useLayoutEffect(() => {
         if (mounted === true) {
           throw new Error('Island should not be mounted more than once');
         }

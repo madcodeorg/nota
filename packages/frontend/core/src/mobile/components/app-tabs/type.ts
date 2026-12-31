@@ -1,13 +1,10 @@
-import type { Framework } from '@nota/infra';
-
 interface AppTabBase {
   key: string;
-  onClick?: (framework: Framework, isActive: boolean) => void;
 }
 export interface AppTabLink extends AppTabBase {
   Icon: React.FC;
   to: string;
-  LinkComponent?: React.FC;
+  label: string;
 }
 
 export interface AppTabCustom extends AppTabBase {

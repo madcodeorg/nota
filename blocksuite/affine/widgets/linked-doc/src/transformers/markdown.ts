@@ -595,7 +595,7 @@ async function exportDoc(doc: Store) {
     downloadBlob = contentBlob;
     name = `${docTitle}.md`;
   }
-  download(downloadBlob, name);
+  return download(downloadBlob, name);
 }
 
 /**

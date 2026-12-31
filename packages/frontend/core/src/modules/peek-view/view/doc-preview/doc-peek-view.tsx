@@ -4,11 +4,12 @@ import { RefNodeSlotsProvider } from '@blocksuite/affine/inlines/reference';
 import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx';
 import { Scrollable } from '@nota/component';
 import { PageDetailLoading } from '@nota/component/page-detail-skeleton';
-import { type AIChatParams, AIProvider } from '@nota/core/blocksuite/ai';
+import { AIProvider } from '@nota/core/blocksuite/ai/provider';
 import type { AffineEditorContainer } from '@nota/core/blocksuite/block-suite-editor';
 import { EditorOutlineViewer } from '@nota/core/blocksuite/outline-viewer';
 import { AffineErrorBoundary } from '@nota/core/components/affine/affine-error-boundary';
 import { useGuard } from '@nota/core/components/guard';
+import { linkSidebarChat } from '@nota/core/components/root-app-sidebar/ai-panel-slot';
 import { PageNotFound } from '@nota/core/desktop/pages/404';
 import { EditorService } from '@nota/core/modules/editor';
 import { DebugLogger } from '@nota/debug';
@@ -19,8 +20,7 @@ import {
   useServices,
 } from '@nota/infra';
 import clsx from 'clsx';
-import { lazy, Suspense, useCallback, useEffect } from 'react';
-import type { Subscription } from 'rxjs';
+import { lazy, Suspense, useCallback, useLayoutEffect } from 'react';
 
 import { WorkbenchService } from '../../../workbench/services/workbench';
 import type { DocReferenceInfo } from '../../entities/peek-view';
@@ -80,7 +80,6 @@ function DocPeekPreviewEditor({
   });
   const editor = editorService.editor;
   const doc = editor.doc;
-  const workspace = editor.doc.workspace;
   const mode = useLiveData(editor.mode$);
   const defaultOpenProperty = useLiveData(editor.defaultOpenProperty$);
   const workbench = useService(WorkbenchService).workbench;
@@ -125,26 +124,15 @@ function DocPeekPreviewEditor({
     [editor, mode, peekView, xywh]
   );
 
-  useEffect(() => {
-    const disposables: Subscription[] = [];
-    const openHandler = (params: AIChatParams | null) => {
-      if (!params) {
-        return;
-      }
-      if (doc) {
-        workbench.openDoc(doc.id);
-        peekView.close();
-        // chat panel open is already handled in <DetailPageImpl />
-      }
-    };
-    disposables.push(
-      AIProvider.slots.requestOpenWithChat.subscribe(openHandler)
-    );
-    disposables.push(
-      AIProvider.slots.requestSendWithChat.subscribe(openHandler)
-    );
-    return () => disposables.forEach(d => d.unsubscribe());
-  }, [doc, peekView, workbench, workspace.id]);
+  useLayoutEffect(() => {
+    if (!editorElement?.host) return;
+    return AIProvider.onEditorChatRequest(editorElement.host, () => {
+      workbench.openDoc(doc.id);
+      linkSidebarChat({ docId: doc.id });
+      workbench.openSidebar('chat');
+      peekView.close();
+    });
+  }, [doc.id, editorElement, peekView, workbench]);
 
   const openOutlinePanel = useCallback(() => {
     workbench.openDoc(doc.id);

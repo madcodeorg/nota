@@ -292,7 +292,12 @@ export class RangeService<TextAttributes extends BaseTextAttributes> {
     const handler = () => {
       const selection = document.getSelection();
       if (!selection) return;
-      if (!this.editor.rootElement) return;
+      if (
+        !this.editor.rootElement?.isConnected ||
+        this.editor.rootElement.closest('[inert]')
+      ) {
+        return;
+      }
 
       if (inlineRange === null) {
         if (selection.rangeCount > 0) {

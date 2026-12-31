@@ -42,6 +42,15 @@ export class Editor extends Entity {
     undefined
   );
   workbenchView: WorkbenchView | null = null;
+  private unbindView?: () => void;
+  private unbindContainer?: () => void;
+  private commentTimer?: ReturnType<typeof setTimeout>;
+  private canFocus?: () => boolean;
+
+  get isActive() {
+    return !!this.editorContainer$.value && this.canFocus?.() !== false;
+  }
+
   scrollPosition: {
     page: number | null;
     edgeless: {
@@ -122,10 +131,13 @@ export class Editor extends Entity {
       throw new Error('already bound');
     }
     this.workbenchView = view;
+    // History changes synchronously, before React detaches the outgoing note.
+    const pathname = view.history.location.pathname;
+    const isCurrent = () => view.history.location.pathname === pathname;
     const savedScrollPosition = view.getScrollPosition() ?? null;
     if (typeof savedScrollPosition === 'number') {
       this.scrollPosition.page = savedScrollPosition;
-    } else if (typeof savedScrollPosition === 'object') {
+    } else if (savedScrollPosition) {
       this.scrollPosition.edgeless = savedScrollPosition;
     }
 
@@ -153,7 +165,7 @@ export class Editor extends Entity {
     let updating = false;
 
     const unsubscribeViewParams = viewParams$.subscribe(params => {
-      if (updating) return;
+      if (updating || !isCurrent()) return;
       updating = true;
       // when view params changed, sync to editor
       try {
@@ -172,7 +184,7 @@ export class Editor extends Entity {
     });
 
     const unsubscribeEditorParams = editorParams$.subscribe(params => {
-      if (updating) return;
+      if (updating || !isCurrent()) return;
       updating = true;
       try {
         // when editor params changed, sync to view
@@ -190,11 +202,15 @@ export class Editor extends Entity {
       }
     });
 
-    return () => {
+    const unbind = () => {
+      if (this.unbindView !== unbind) return;
+      this.unbindView = undefined;
       this.workbenchView = null;
       unsubscribeEditorParams.unsubscribe();
       unsubscribeViewParams.unsubscribe();
     };
+    this.unbindView = unbind;
+    return unbind;
   }
 
   handleFocusAt(focusAt: {
@@ -204,8 +220,9 @@ export class Editor extends Entity {
     commentId?: string;
   }) {
     const editorContainer = this.editorContainer$.value;
-    if (!editorContainer) return;
+    if (!editorContainer || !this.isActive) return;
 
+    clearTimeout(this.commentTimer);
     const selection = editorContainer.host?.std.selection;
     const { id, key, mode, commentId } = focusAt;
 
@@ -244,7 +261,8 @@ export class Editor extends Entity {
       selection?.clear();
 
       // highlight comment
-      setTimeout(() => {
+      this.commentTimer = setTimeout(() => {
+        if (!this.isActive) return;
         const commentManager = this.framework.get(DocCommentManagerService);
         const commentPanelService = this.framework.get(CommentPanelService);
         const commentEntity = commentManager.get(this.doc.id);
@@ -271,20 +289,29 @@ export class Editor extends Entity {
   bindEditorContainer(
     editorContainer: AffineEditorContainer,
     docTitle?: DocTitle | null,
-    scrollViewport?: HTMLElement | null
+    scrollViewport?: HTMLElement | null,
+    canFocus?: () => boolean
   ) {
     if (this.editorContainer$.value) {
       throw new Error('already bound');
     }
 
+    this.canFocus = canFocus;
     this.editorContainer$.next(editorContainer);
     const unsubs: (() => void)[] = [];
 
     const gfx = editorContainer.host?.std.get(GfxControllerIdentifier);
 
     // ----- Scroll Position and Selection -----
-    // if we have default scroll position, we should restore it
-    if (this.mode$.value === 'page' && this.scrollPosition.page !== null) {
+    // The subscription skips its initial value. An explicit desktop link wins
+    // over the viewport from a previous visit to the same cached note.
+    const initialFocusAt = this.focusAt$.value;
+    if (initialFocusAt && canFocus?.()) {
+      this.handleFocusAt(initialFocusAt);
+    } else if (
+      this.mode$.value === 'page' &&
+      this.scrollPosition.page !== null
+    ) {
       scrollViewport?.scrollTo(0, this.scrollPosition.page);
     } else if (
       this.mode$.value === 'edgeless' &&
@@ -295,10 +322,8 @@ export class Editor extends Entity {
         this.scrollPosition.edgeless.centerX,
         this.scrollPosition.edgeless.centerY,
       ]);
-    } else {
+    } else if (canFocus?.() !== false) {
       // if we don't have default scroll position, we should focus on the title
-      const initialFocusAt = this.focusAt$.value;
-
       if (initialFocusAt === null) {
         const title = docTitle?.querySelector<
           HTMLElement & { inlineEditor: InlineEditor | null }
@@ -318,10 +343,18 @@ export class Editor extends Entity {
     }
 
     // update scroll position when scrollViewport scroll
+    const view = this.workbenchView;
+    const pathname = view?.history.location.pathname;
     const saveScrollPosition = () => {
+      if (
+        view !== this.workbenchView ||
+        view?.history.location.pathname !== pathname
+      ) {
+        return;
+      }
       if (this.mode$.value === 'page' && scrollViewport) {
         this.scrollPosition.page = scrollViewport.scrollTop;
-        this.workbenchView?.setScrollPosition(scrollViewport.scrollTop);
+        view?.setScrollPosition(scrollViewport.scrollTop);
       } else if (this.mode$.value === 'edgeless' && gfx) {
         const pos = {
           centerX: gfx.viewport.centerX,
@@ -329,7 +362,7 @@ export class Editor extends Entity {
           zoom: gfx.viewport.zoom,
         };
         this.scrollPosition.edgeless = pos;
-        this.workbenchView?.setScrollPosition(pos);
+        view?.setScrollPosition(pos);
       }
     };
     scrollViewport?.addEventListener('scroll', saveScrollPosition);
@@ -348,10 +381,12 @@ export class Editor extends Entity {
         (a, b) =>
           a?.id === b?.id &&
           a?.key === b?.key &&
+          a?.commentId === b?.commentId &&
           a?.refreshKey === b?.refreshKey
       )
       .pipe(skip(1))
       .subscribe(anchor => {
+        clearTimeout(this.commentTimer);
         if (!anchor) return;
         this.handleFocusAt(anchor);
       });
@@ -375,12 +410,25 @@ export class Editor extends Entity {
       unsubs.push(disposable);
     }
 
-    return () => {
+    const unbind = () => {
+      if (this.unbindContainer !== unbind) return;
+      this.unbindContainer = undefined;
+      this.canFocus = undefined;
+      clearTimeout(this.commentTimer);
       this.editorContainer$.next(null);
       for (const unsub of unsubs) {
         unsub();
       }
     };
+    this.unbindContainer = unbind;
+    return unbind;
+  }
+
+  override dispose() {
+    this.unbindContainer?.();
+    this.unbindView?.();
+    this.scope.dispose();
+    super.dispose();
   }
 
   constructor(

@@ -84,3 +84,46 @@ async fn decode_blob_data_rejects_out_of_workspace_path() {
   pool.disconnect(universal_id).await.expect("disconnect should succeed");
   let _ = fs::remove_dir_all(outside_dir);
 }
+
+#[tokio::test]
+async fn mobile_history_round_trip_and_stale_restore_guard() {
+  let pool = new_doc_storage_pool();
+  let id = unique_id("history");
+  let doc = "page".to_string();
+  pool.connect(id.clone(), ":memory:".into()).await.unwrap();
+  let first = pool.push_update(id.clone(), doc.clone(), "AQI=".into()).await.unwrap();
+  let second = pool.push_update(id.clone(), doc.clone(), "AwQ=".into()).await.unwrap();
+  pool
+    .create_doc_history(
+      id.clone(),
+      crate::DocRecord {
+        doc_id: doc.clone(),
+        timestamp: second,
+        bin: "AQIDBA==".into(),
+      },
+    )
+    .await
+    .unwrap();
+  let versions = pool
+    .list_doc_histories(id.clone(), doc.clone(), None, 50)
+    .await
+    .unwrap();
+  assert_eq!(versions[0].timestamp, second);
+  assert_eq!(
+    pool.get_doc_history(id.clone(), doc.clone(), second).await.unwrap(),
+    vec!["AQIDBA=="]
+  );
+  assert!(
+    pool
+      .push_update_for_rollback(id.clone(), doc.clone(), "BQY=".into(), first)
+      .await
+      .is_err()
+  );
+  pool
+    .push_update_for_rollback(id.clone(), doc.clone(), "BQY=".into(), second)
+    .await
+    .unwrap();
+  pool.delete_doc_history(id.clone(), doc.clone(), second).await.unwrap();
+  assert!(pool.get_doc_history(id.clone(), doc, second).await.unwrap().is_empty());
+  pool.disconnect(id).await.unwrap();
+}

@@ -3,6 +3,7 @@ import {
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '@nota/core/modules/workspace-engine';
+import { mobileHistory } from '@nota/mobile-shared/nbstore/history';
 import {
   decodePayload,
   MOBILE_BLOB_FILE_PREFIX,
@@ -18,13 +19,22 @@ import {
 } from '@nota/nbstore';
 import { type NativeDBApis } from '@nota/nbstore/sqlite';
 
-import type { NbStorePlugin } from './definitions';
+import type { NativeDocRecord, NbStorePlugin } from './definitions';
 
 export * from './definitions';
 
 export const NbStore = registerPlugin<NbStorePlugin>('NbStoreDocStorage');
 
+function decodeDoc({ bin, docId, timestamp }: NativeDocRecord): DocRecord {
+  return {
+    bin: base64ToUint8Array(bin),
+    docId,
+    timestamp: new Date(timestamp),
+  };
+}
+
 export const NbStoreNativeDBApis: NativeDBApis = {
+  ...mobileHistory(NbStore),
   connect: async function (id: string): Promise<void> {
     const { peer, type, id: spaceId } = parseUniversalId(id);
     return await NbStore.connect({ id, spaceId, spaceType: type, peer });
@@ -49,13 +59,7 @@ export const NbStoreNativeDBApis: NativeDBApis = {
     docId: string
   ): Promise<DocRecord | null> {
     const snapshot = await NbStore.getDocSnapshot({ id, docId });
-    return snapshot
-      ? {
-          bin: base64ToUint8Array(snapshot.bin),
-          docId: snapshot.docId,
-          timestamp: new Date(snapshot.timestamp),
-        }
-      : null;
+    return snapshot ? decodeDoc(snapshot) : null;
   },
   setDocSnapshot: async function (
     id: string,
@@ -74,11 +78,23 @@ export const NbStoreNativeDBApis: NativeDBApis = {
     docId: string
   ): Promise<DocRecord[]> {
     const { updates } = await NbStore.getDocUpdates({ id, docId });
-    return updates.map(update => ({
-      bin: base64ToUint8Array(update.bin),
-      docId: update.docId,
-      timestamp: new Date(update.timestamp),
-    }));
+    return updates.map(decodeDoc);
+  },
+  async getDocSnapshotAndUpdates(id, docId) {
+    const { updates, snapshot } = await NbStore.getDocUpdates({
+      id,
+      docId,
+      includeSnapshot: true,
+    });
+    // Older APKs ignore includeSnapshot. A new APK returns null for a missing note.
+    const record =
+      snapshot === undefined
+        ? await NbStore.getDocSnapshot({ id, docId })
+        : snapshot;
+    return {
+      snapshot: record ? decodeDoc(record) : undefined,
+      updates: updates.map(decodeDoc),
+    };
   },
   markUpdatesMerged: async function (
     id: string,
@@ -405,7 +421,8 @@ export const NbStoreNativeDBApis: NativeDBApis = {
       indexName,
       docId,
     });
-    return result.text;
+    // Android's JSONObject omits keys whose values are null.
+    return result.text ?? null;
   },
   ftsGetMatches: async function (
     id: string,

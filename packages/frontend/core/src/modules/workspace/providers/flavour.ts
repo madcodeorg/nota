@@ -7,8 +7,16 @@ import type { WorkspaceProfileInfo } from '../entities/profile';
 import type { Workspace } from '../entities/workspace';
 import type { WorkspaceMetadata } from '../metadata';
 
+export interface WorkspaceCreateOptions {
+  /** Only start an automatic copy if this account still has no workspaces. */
+  firstForAccount?: string;
+}
+
 export interface WorkspaceFlavourProvider {
   flavour: string;
+
+  /** Check the active account even when reusing an already-open workspace. */
+  assertWorkspaceAccess?(id: string): void;
 
   deleteWorkspace(id: string): Promise<void>;
 
@@ -17,7 +25,8 @@ export interface WorkspaceFlavourProvider {
       docCollection: BSWorkspace,
       blobStorage: BlobStorage,
       docStorage: DocStorage
-    ) => Promise<void>
+    ) => Promise<void>,
+    options?: WorkspaceCreateOptions
   ): Promise<WorkspaceMetadata>;
 
   workspaces$: LiveData<WorkspaceMetadata[]>;

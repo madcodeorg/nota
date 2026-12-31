@@ -21,7 +21,7 @@ import {
   type Transformer,
 } from '@blocksuite/store';
 import DOMPurify from 'dompurify';
-import pdfMake from 'pdfmake/build/pdfmake';
+import type pdfMakeType from 'pdfmake/build/pdfmake';
 import type {
   Content,
   ContentText,
@@ -51,7 +51,18 @@ import {
   textContentToString,
 } from './utils.js';
 
-pdfMake.fonts = PDF_FONTS;
+let pdfMakePromise: Promise<typeof pdfMakeType> | null = null;
+
+async function getPdfMake() {
+  if (!pdfMakePromise) {
+    pdfMakePromise = import('pdfmake/build/pdfmake').then(mod => {
+      const instance = mod.default ?? (mod as unknown as typeof pdfMakeType);
+      instance.fonts = PDF_FONTS;
+      return instance;
+    });
+  }
+  return pdfMakePromise;
+}
 
 export type PdfAdapterFile = {
   blob: Blob;
@@ -599,8 +610,7 @@ export class PdfAdapter extends BaseAdapter<PdfAdapterFile> {
 
   private _createDatabaseContent(props: Record<string, any>): Content[] {
     let titleText:
-      | string
-      | Array<string | { text: string; [key: string]: any }> = '';
+      string | Array<string | { text: string; [key: string]: any }> = '';
 
     if (props.title) {
       if (props.title.delta && Array.isArray(props.title.delta)) {
@@ -980,7 +990,10 @@ export class PdfAdapter extends BaseAdapter<PdfAdapterFile> {
   private async _createPdfBlob(
     docDefinition: TDocumentDefinitions
   ): Promise<Blob> {
-    const fonts = await loadBundledPdfFonts();
+    const [pdfMake, fonts] = await Promise.all([
+      getPdfMake(),
+      loadBundledPdfFonts(),
+    ]);
     return new Promise((resolve, reject) => {
       try {
         const pdfDocGenerator = pdfMake.createPdf(

@@ -8,7 +8,7 @@ import {
 } from '@nota/core/modules/workspace';
 import { useLiveData, useServiceOptional, useServices } from '@nota/infra';
 import { track } from '@nota/track';
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import { UserWithWorkspaceList } from './user-with-workspace-list';
 import { WorkspaceCard } from './workspace-card';
@@ -30,6 +30,8 @@ interface WorkspaceSelectorProps {
   className?: string;
   /** if true, will hide cloud/local, and scale the avatar */
   dense?: boolean;
+  avatarOnly?: boolean;
+  menuActions?: ReactNode;
 }
 
 export const WorkspaceSelector = ({
@@ -45,6 +47,8 @@ export const WorkspaceSelector = ({
   className,
   menuContentOptions,
   dense,
+  avatarOnly,
+  menuActions,
 }: WorkspaceSelectorProps) => {
   const { workspacesService, globalContextService } = useServices({
     GlobalContextService,
@@ -101,6 +105,7 @@ export const WorkspaceSelector = ({
       }}
       items={
         <UserWithWorkspaceList
+          menuActions={menuActions}
           onEventEnd={closeUserWorkspaceList}
           onClickWorkspace={onSelectWorkspace}
           onCreatedWorkspace={onCreatedWorkspace}
@@ -133,6 +138,7 @@ export const WorkspaceSelector = ({
           hideTeamWorkspaceIcon={true}
           data-testid="current-workspace-card"
           dense={dense}
+          avatarOnly={avatarOnly}
         />
       ) : (
         <span></span>
@@ -163,14 +169,14 @@ export const WorkspaceNavigator = ({
       if (document.startViewTransition) {
         document.startViewTransition(() => {
           closeInactiveViews();
-          jumpToPage(workspaceMetadata.id, 'all');
+          jumpToPage(workspaceMetadata.id, 'home');
           return new Promise(resolve =>
             setTimeout(resolve, 150)
           ); /* start transition after 150ms */
         });
       } else {
         closeInactiveViews();
-        jumpToPage(workspaceMetadata.id, 'all');
+        jumpToPage(workspaceMetadata.id, 'home');
       }
     },
     [jumpToPage, onSelectWorkspace, workbench]
@@ -183,7 +189,7 @@ export const WorkspaceNavigator = ({
           if (payload.defaultDocId) {
             jumpToPage(payload.metadata.id, payload.defaultDocId);
           } else {
-            jumpToPage(payload.metadata.id, 'all');
+            jumpToPage(payload.metadata.id, 'home');
           }
           return new Promise(resolve =>
             setTimeout(resolve, 150)
@@ -193,7 +199,7 @@ export const WorkspaceNavigator = ({
         if (payload.defaultDocId) {
           jumpToPage(payload.metadata.id, payload.defaultDocId);
         } else {
-          jumpToPage(payload.metadata.id, 'all');
+          jumpToPage(payload.metadata.id, 'home');
         }
       }
     },

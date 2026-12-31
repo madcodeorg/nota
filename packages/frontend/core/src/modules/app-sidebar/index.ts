@@ -1,6 +1,6 @@
 import { type Framework } from '@nota/infra';
 
-import { GlobalState } from '../storage';
+import { GlobalState } from '../storage/providers/global';
 import { AppSidebar } from './entities/app-sidebar';
 import { AppSidebarStateImpl } from './impls/storage';
 import { AppSidebarState } from './providers/storage';

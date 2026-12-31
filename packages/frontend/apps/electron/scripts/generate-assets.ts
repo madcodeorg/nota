@@ -64,6 +64,11 @@ if (releaseVersionEnv && electronPackageJson.version !== releaseVersionEnv) {
 if (!process.env.SKIP_WEB_BUILD) {
   runBuild('yarn', ['nota', '@nota/electron-renderer', 'build']);
   runBuild('yarn', ['nota', '@nota/electron', 'build']);
+  runBuild('node', [
+    'scripts/check-desktop-bundles.mjs',
+    'packages/frontend/apps/electron-renderer/dist',
+    'packages/frontend/apps/electron/dist',
+  ]);
 
   await fs.move(notaWebOutDir, publicNotaOutDir, { overwrite: true });
 }

@@ -115,6 +115,11 @@ export const WeekRowSwipe = ({ start }: WeekRowProps) => {
           setCursor(start);
         }
       },
+      onSwipeCancel() {
+        setSwiping(false);
+        setSwipingDeltaX(0);
+        setCursor(start);
+      },
       onSwipeEnd({ deltaX, speedX }) {
         setSwiping(false);
 

@@ -14,6 +14,25 @@ export const importModalContainer = style({
   gap: '12px',
 });
 
+export const mobileModal = style({
+  vars: { '--affine-v2-icon-primary': cssVarV2('text/primary') },
+});
+
+export const mobileImportContainer = style([
+  importModalContainer,
+  {
+    height: 'auto',
+    flexShrink: 0,
+    justifyContent: 'flex-start',
+    padding: '20px 16px',
+    color: cssVarV2('text/primary'),
+    vars: {
+      '--affine-text-primary-color': cssVarV2('text/primary'),
+      '--affine-text-secondary-color': cssVarV2('text/secondary'),
+    },
+  },
+]);
+
 export const importModalTitle = style({
   width: '100%',
   height: 'auto',
@@ -99,6 +118,9 @@ export const importItemLabel = style({
   fontWeight: '500',
   whiteSpace: 'nowrap',
   overflow: 'hidden',
+  selectors: {
+    [`${mobileImportContainer} &`]: { whiteSpace: 'normal' },
+  },
 });
 
 export const importItemPrefix = style({

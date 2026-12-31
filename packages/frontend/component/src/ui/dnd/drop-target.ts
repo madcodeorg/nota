@@ -66,8 +66,7 @@ export type DropTargetGetFeedback<D extends DNDData> = Parameters<
 };
 
 type DropTargetGet<T, D extends DNDData> =
-  | T
-  | ((data: DropTargetGetFeedback<D>) => T);
+  T | ((data: DropTargetGetFeedback<D>) => T);
 
 function dropTargetGet<T, D extends DNDData>(
   get: T,
@@ -194,9 +193,11 @@ export const useDropTarget = <D extends DNDData = DNDData>(
   const enableDropEffect = useRef(false);
 
   const dropTargetContext = useContext(DNDContext);
+  const getOptionsRef = useRef(getOptions);
+  getOptionsRef.current = getOptions;
 
   const options = useMemo(() => {
-    const opts = getOptions();
+    const opts = getOptionsRef.current();
     const allowExternal = opts.allowExternal ?? !!opts.fromExternalData;
     return {
       ...opts,
@@ -207,7 +208,7 @@ export const useDropTarget = <D extends DNDData = DNDData>(
         : undefined,
     };
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [...deps, getOptions, dropTargetContext.fromExternalData]);
+  }, [...deps, dropTargetContext.fromExternalData]);
 
   const getDropTargetOptions = useCallback(() => {
     const wrappedCanDrop = dropTargetGet(options.canDrop, options);

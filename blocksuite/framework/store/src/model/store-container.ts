@@ -12,6 +12,23 @@ export class StoreContainer {
 
   constructor(readonly doc: Doc) {}
 
+  getExistingStore = ({
+    readonly,
+    query,
+    id,
+  }: Pick<GetStoreOptions, 'readonly' | 'query' | 'id'> = {}) => {
+    let idOrOptions: string | { readonly?: boolean; query?: Query };
+    if (readonly || query) {
+      idOrOptions = { readonly, query };
+    } else if (!id) {
+      return undefined;
+    } else {
+      idOrOptions = id;
+    }
+    const key = this._getQueryKey(idOrOptions);
+    return this._storeMap.get(key);
+  };
+
   getStore = ({
     readonly,
     query,

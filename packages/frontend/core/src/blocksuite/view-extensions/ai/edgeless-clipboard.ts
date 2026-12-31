@@ -1,6 +1,6 @@
 import { EdgelessClipboardConfig } from '@blocksuite/affine/blocks/surface';
 import type { BlockSnapshot } from '@blocksuite/affine/store';
-import { AIChatBlockSchema } from '@nota/core/blocksuite/ai/blocks';
+import { AIChatBlockSchema } from '@nota/core/blocksuite/ai/blocks/ai-chat-block/model';
 
 export class EdgelessClipboardAIChatConfig extends EdgelessClipboardConfig {
   static override readonly key = AIChatBlockSchema.model.flavour;

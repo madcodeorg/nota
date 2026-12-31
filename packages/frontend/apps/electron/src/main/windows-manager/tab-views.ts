@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 
-import { I18n } from '@nota/i18n';
 import {
   app,
   BrowserWindow,
@@ -44,16 +43,44 @@ import { globalStateStorage } from '../shared-storage/storage';
 import { buildWebPreferences } from '../web-preferences';
 import { getMainWindow, MainWindowManager } from './main-window';
 
-async function getAdditionalArguments() {
-  const { getExposedMeta } = await import('../exposed');
-  const mainExposedMeta = getExposedMeta();
-  const helperProcessManager = await ensureHelperProcess();
-  const helperExposedMeta = await helperProcessManager.rpc?.getMeta();
-  return [
-    `--main-exposed-meta=` + JSON.stringify(mainExposedMeta),
-    `--helper-exposed-meta=` + JSON.stringify(helperExposedMeta),
-    `--window-name=main`,
-  ];
+let mainExposedMetaArgCache: string | null = null;
+let helperExposedMetaArgPromise: Promise<string> | null = null;
+
+async function getMainExposedMetaArg() {
+  if (mainExposedMetaArgCache === null) {
+    const { getExposedMeta } = await import('../exposed');
+    mainExposedMetaArgCache =
+      '--main-exposed-meta=' + JSON.stringify(getExposedMeta());
+  }
+  return mainExposedMetaArgCache;
+}
+
+async function getHelperExposedMetaArg() {
+  if (!helperExposedMetaArgPromise) {
+    helperExposedMetaArgPromise = ensureHelperProcess()
+      .then(helperProcessManager => helperProcessManager.rpc?.getMeta())
+      .then(
+        helperExposedMeta =>
+          '--helper-exposed-meta=' + JSON.stringify(helperExposedMeta)
+      )
+      .catch(error => {
+        helperExposedMetaArgPromise = null;
+        throw error;
+      });
+  }
+  return helperExposedMetaArgPromise;
+}
+
+async function getAdditionalArguments(includeHelper: boolean) {
+  if (!includeHelper) {
+    const mainArg = await getMainExposedMetaArg();
+    return [mainArg, '--window-name=main'];
+  }
+  const [mainArg, helperArg] = await Promise.all([
+    getMainExposedMetaArg(),
+    getHelperExposedMetaArg(),
+  ]);
+  return [mainArg, helperArg, '--window-name=main'];
 }
 
 const TabViewsMetaState = {
@@ -448,7 +475,7 @@ export class WebContentViewsManager {
       title: 'New Tab',
       path: option.basename?.startsWith('/workspace')
         ? {
-            pathname: '/all',
+            pathname: '/home',
           }
         : undefined,
     };
@@ -920,8 +947,9 @@ export class WebContentViewsManager {
 
     const start = performance.now();
 
-    const additionalArguments = await getAdditionalArguments();
-    const helperProcessManager = await ensureHelperProcess();
+    const additionalArguments = await getAdditionalArguments(type !== 'shell');
+    const helperProcessManager =
+      type !== 'shell' ? await ensureHelperProcess() : null;
     // will be added to appInfo
     additionalArguments.push(`--view-id=${viewId}`);
 
@@ -968,19 +996,16 @@ export class WebContentViewsManager {
       const menu = Menu.buildFromTemplate([
         {
           id: 'cut',
-          label: I18n['com.affine.context-menu.cut'](),
           role: 'cut',
           enabled: params.editFlags.canCut,
         },
         {
           id: 'copy',
-          label: I18n['com.affine.context-menu.copy'](),
           role: 'copy',
           enabled: params.editFlags.canCopy,
         },
         {
           id: 'paste',
-          label: I18n['com.affine.context-menu.paste'](),
           role: 'paste',
           enabled: params.editFlags.canPaste,
         },
@@ -1031,9 +1056,8 @@ export class WebContentViewsManager {
       );
       view.webContents.on('did-finish-load', () => {
         disconnectHelperProcess?.();
-        disconnectHelperProcess = helperProcessManager.connectRenderer(
-          view.webContents
-        );
+        disconnectHelperProcess =
+          helperProcessManager?.connectRenderer(view.webContents) ?? null;
         this.updateBackgroundThrottling();
       });
     } else {
@@ -1329,6 +1353,9 @@ export const pingAppLayoutReady = (wc: WebContents, ready: boolean) => {
   const viewId = manager.getWorkbenchIdFromWebContentsId(wc.id);
   if (viewId) {
     if (ready) {
+      if (manager.isActiveTab(viewId) && !manager.appTabsUIReady.has(viewId)) {
+        logger.info('active tab layout is ready');
+      }
       manager.setTabUIReady(viewId);
     } else {
       const isActive = manager.activeWorkbenchId === viewId;

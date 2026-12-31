@@ -8,8 +8,6 @@ import { property, query, state } from 'lit/decorators.js';
 import { choose } from 'lit/directives/choose.js';
 import { styleMap } from 'lit/directives/style-map.js';
 
-import { ensureTypstReady, getTypst } from './typst';
-
 const RENDER_DEBOUNCE_MS = 200;
 
 export const CodeBlockTypstPreview = CodeBlockPreviewExtension(
@@ -378,12 +376,18 @@ ${this.errorMessage}</pre
     }
 
     try {
-      await ensureTypstReady();
-      const typst = await getTypst();
-      const svg = await typst.svg({ mainContent: code });
-      this.svgContent = svg;
-      this.state = 'finish';
-      this._resetView();
+      if (BUILD_CONFIG.isMobileEdition) {
+        this.errorMessage = 'Typst preview is only available on Nota Desktop.';
+        this.state = 'error';
+      } else {
+        const { ensureTypstReady, getTypst } = await import('./typst');
+        await ensureTypstReady();
+        const typst = await getTypst();
+        const svg = await typst.svg({ mainContent: code });
+        this.svgContent = svg;
+        this.state = 'finish';
+        this._resetView();
+      }
     } catch (error) {
       console.error('Typst preview failed:', error);
       const message =

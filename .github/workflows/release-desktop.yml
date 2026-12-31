@@ -36,6 +36,7 @@ permissions:
   attestations: write
 
 env:
+  NOTA_USAGE_REPORT_URL: ${{ vars.NOTA_USAGE_REPORT_URL }}
   BUILD_TYPE: ${{ inputs.build-type }}
   RELEASE_VERSION: ${{ inputs.app-version }}
   GOOGLE_CLIENT_ID: ${{ secrets.NOTA_GOOGLE_DESKTOP_CLIENT_ID }}
@@ -47,6 +48,7 @@ env:
 jobs:
   before-make:
     if: ${{ inputs.desktop_macos || inputs.desktop_windows || inputs.desktop_linux }}
+    needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: ${{ inputs.build-type }}
@@ -74,9 +76,7 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  # Typecheck and unit tests run alongside the platform builds, so they cost no
-  # wall-clock time. Publishing waits for them: a commit that fails them is
-  # built but never released.
+  # All platforms consume the same renderer, prepared after these checks pass.
   checks:
     name: Checks
     if: ${{ inputs.desktop_macos || inputs.desktop_windows || inputs.desktop_linux }}
@@ -376,8 +376,8 @@ jobs:
   # unless MSSTORE_AUTO_COMMIT is 'true', so it can be installed and checked
   # first, like the GitHub draft release.
   publish-msstore:
-    if: ${{ !cancelled() && inputs.build-type == 'stable' && vars.MSSTORE_IDENTITY_NAME != '' && vars.MSSTORE_PRODUCT_ID != '' && needs.make-windows-installer.result == 'success' }}
-    needs: make-windows-installer
+    if: ${{ !cancelled() && inputs.build-type == 'stable' && vars.MSSTORE_IDENTITY_NAME != '' && vars.MSSTORE_PRODUCT_ID != '' && needs.release.result == 'success' }}
+    needs: release
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -450,15 +450,24 @@ jobs:
         with:
           name: nota-linux-x64-builds
           path: ./release
-      - uses: actions/setup-node@v6
+      - name: Set up the locked Electron blockmap generator
+        uses: ./.github/actions/setup-node
         with:
-          # Node 22 runs the TypeScript release-notes script directly.
-          node-version-file: '.nvmrc'
+          extra-flags: workspaces focus @nota/electron
+          electron-install: 'false'
+          enableScripts: 'false'
       - name: Copy Selfhost Release Files
         run: |
           cp ./.docker/selfhost/compose.yml ./release/docker-compose.yml
           cp ./.docker/selfhost/.env.example ./release/.env.example
           cp ./.docker/selfhost/schema.json ./release/config.schema.json
+      # Authenticode changes the installer bytes after make-nsis. Always map
+      # the final release files, including the ZIP of the signed macOS app.
+      - name: Generate differential update blockmaps
+        run: node ./scripts/generate-release-blockmaps.mjs
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ./release/*.blockmap
       - name: Validate all packages and generate update feeds
         run: node ./scripts/generate-release-yml.mjs --require-all
         env:

@@ -3,6 +3,7 @@ import type { Observable } from 'rxjs';
 import { v4 as uuid } from 'uuid';
 
 import { DummyConnection } from '../connection';
+import type { NotaSyncCredentials } from '../e2ee';
 import {
   AwarenessFrontend,
   BlobFrontend,
@@ -179,6 +180,13 @@ export class StoreClient {
   }
   googleDriveAuthRequired$(): Observable<void> {
     return this.client.ob$('sync.googleDriveAuthRequired');
+  }
+
+  setNotaSyncCredentials(creds: NotaSyncCredentials): Promise<void> {
+    return this.client.call('sync.setNotaSyncCredentials', creds);
+  }
+  notaSyncAuthRequired$(): Observable<void> {
+    return this.client.ob$('sync.notaSyncAuthRequired');
   }
 
   enableBatterySaveMode(): Promise<void> {

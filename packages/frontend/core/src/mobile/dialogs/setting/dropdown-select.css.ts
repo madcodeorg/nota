@@ -10,7 +10,7 @@ export const root = style({
 });
 export const label = style([
   bodyRegular,
-  { color: cssVarV2('text/placeholder') },
+  { color: cssVarV2('text/secondary') },
 ]);
 export const icon = style({
   fontSize: 24,

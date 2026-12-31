@@ -20,11 +20,18 @@ import {
 export const AFFINE_KEYBOARD_TOOLBAR_WIDGET = 'affine-keyboard-toolbar-widget';
 
 export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel> {
-  private readonly _show$ = signal(false);
+  private readonly _titleFocused$ = signal(false);
+
+  private get _show() {
+    return this.std.event.active$.value || this._titleFocused$.value;
+  }
 
   private _initialInputMode: string = '';
 
-  get keyboard(): VirtualKeyboardProviderWithAction & { fallback?: boolean } {
+  get keyboard(): VirtualKeyboardProviderWithAction & {
+    fallback?: boolean;
+    dismiss?: () => void;
+  } {
     const provider = this.std.get(VirtualKeyboardProvider);
     if (isVirtualKeyboardProviderWithAction(provider)) return provider;
 
@@ -41,6 +48,16 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
         const rootComponent = this.block?.rootComponent;
         if (rootComponent && rootComponent === document.activeElement) {
           rootComponent.inputMode = 'none';
+        }
+      },
+      dismiss: () => {
+        const active = document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          (this.block?.rootComponent?.contains(active) ||
+            this._docTitle?.contains(active))
+        ) {
+          active.blur();
         }
       },
       ...provider,
@@ -61,12 +78,6 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
   override connectedCallback(): void {
     super.connectedCallback();
 
-    this.disposables.add(
-      effect(() => {
-        this._show$.value = this.std.event.active$.value;
-      })
-    );
-
     const rootComponent = this.block?.rootComponent;
     if (rootComponent && this.keyboard.fallback) {
       this._initialInputMode = rootComponent.inputMode;
@@ -76,7 +87,7 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
       this.disposables.add(
         effect(() => {
           // recover input mode when keyboard toolbar is hidden
-          if (!this._show$.value) {
+          if (!this._show) {
             rootComponent.inputMode = this._initialInputMode;
           }
         })
@@ -85,11 +96,13 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
 
     if (this._docTitle) {
       const { inlineEditorContainer } = this._docTitle;
+      this._titleFocused$.value =
+        inlineEditorContainer === document.activeElement;
       this.disposables.addFromEvent(inlineEditorContainer, 'focus', () => {
-        this._show$.value = true;
+        this._titleFocused$.value = true;
       });
       this.disposables.addFromEvent(inlineEditorContainer, 'blur', () => {
-        this._show$.value = false;
+        this._titleFocused$.value = false;
       });
     }
   }
@@ -104,7 +117,7 @@ export class AffineKeyboardToolbarWidget extends WidgetComponent<RootBlockModel>
     )
       return nothing;
 
-    if (!this._show$.value) return nothing;
+    if (!this._show) return nothing;
 
     if (!this.block?.rootComponent) return nothing;
 

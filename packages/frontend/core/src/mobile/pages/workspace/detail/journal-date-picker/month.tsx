@@ -106,6 +106,11 @@ export const MonthView = ({ viewportHeight }: MonthViewProps) => {
           setCursor(selected);
         }
       },
+      onSwipeCancel() {
+        setSwiping(false);
+        setSwipingDeltaX(0);
+        setCursor(selected);
+      },
       onSwipeEnd: ({ deltaX, speedX }) => {
         setSwiping(false);
         if (Math.abs(deltaX) > HORIZONTAL_SWIPE_THRESHOLD || speedX > 100) {

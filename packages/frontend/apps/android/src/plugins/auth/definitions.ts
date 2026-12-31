@@ -1,4 +1,7 @@
 export interface AuthPlugin {
+  openGoogleSignIn(options: {
+    url: string;
+  }): Promise<{ url: string } | { cancelled: true }>;
   signInMagicLink(options: {
     endpoint: string;
     email: string;

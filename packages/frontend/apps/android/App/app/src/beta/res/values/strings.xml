@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nota Beta</string>
+    <string name="title_activity_main">Nota Beta</string>
+    <string name="package_name">app.nota.pro.beta</string>
+    <string name="custom_url_scheme">nota-beta</string>
+</resources>

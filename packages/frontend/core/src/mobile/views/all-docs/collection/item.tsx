@@ -5,14 +5,23 @@ import type { CollectionMeta } from '@nota/core/modules/collection';
 import { CompatibleFavoriteItemsAdapter } from '@nota/core/modules/favorite';
 import { WorkbenchLink } from '@nota/core/modules/workbench';
 import { useLiveData, useService } from '@nota/infra';
-import { type MouseEvent, useCallback } from 'react';
+import { memo, type MouseEvent, useCallback, useMemo } from 'react';
 
 import { item, name, prefixIcon, suffixIcon } from './styles.css';
 
-export const CollectionListItem = ({ meta }: { meta: CollectionMeta }) => {
+export const CollectionListItem = memo(function CollectionListItem({
+  meta,
+}: {
+  meta: CollectionMeta;
+}) {
   const favAdapter = useService(CompatibleFavoriteItemsAdapter);
 
-  const isFavorite = useLiveData(favAdapter.isFavorite$(meta.id, 'collection'));
+  const isFavorite = useLiveData(
+    useMemo(
+      () => favAdapter.isFavorite$(meta.id, 'collection'),
+      [favAdapter, meta.id]
+    )
+  );
 
   const toggle = useCallback(
     (e: MouseEvent) => {
@@ -35,4 +44,4 @@ export const CollectionListItem = ({ meta }: { meta: CollectionMeta }) => {
       />
     </WorkbenchLink>
   );
-};
+});

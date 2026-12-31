@@ -169,10 +169,7 @@ type MeetingAiBackendSettings = {
           | 'unsupported';
       };
       transcriptMode?:
-        | 'native-streaming'
-        | 'planned-streaming'
-        | 'unavailable'
-        | 'vad-chunk';
+        'native-streaming' | 'planned-streaming' | 'unavailable' | 'vad-chunk';
       unavailableReason?: string;
     }>;
     transcriptionAvailable: boolean;
@@ -1016,17 +1013,13 @@ const MeetingsSettingsMain = () => {
   const languageDescription =
     languageSelection.mode === 'preferred'
       ? meetingSttProviderId === 'apple-speechanalyzer'
-        ? 'Choose a language supported by your Mac. Download its speech pack for offline transcription.'
-        : 'Choose Auto or a preferred language for new meetings. Existing meetings keep their language setting.'
+        ? 'Offline transcription requires a speech pack.'
+        : 'Applies to new meetings.'
       : languageSelection.mode === 'follow-model'
-        ? 'Language follows the model selected by Auto. Choose a model to set a supported language preference.'
-        : languageSelection.mode === 'system'
-          ? 'Apple Speech currently uses your Mac’s system locale. Apple manages the available speech language packs.'
-          : languageSelection.mode === 'fixed'
-            ? 'This model supports a fixed language. Choose a multilingual model for other languages.'
-            : languageSelection.mode === 'automatic'
-              ? 'This model detects the spoken language automatically. No language selection is needed.'
-              : 'Language support will appear when model information is available.';
+        ? 'Choose a model to set a preferred language.'
+        : languageSelection.mode === 'fixed'
+          ? 'Choose a multilingual model for other languages.'
+          : undefined;
   const selectedRuntimeReady =
     sttRuntime?.transcriptAvailable &&
     (meetingSttProviderId === 'auto' ||
@@ -1508,10 +1501,7 @@ const MeetingsSettingsMain = () => {
 
   return (
     <div className={styles.meetingWrapper}>
-      <SettingHeader
-        title={t['com.affine.settings.meetings']()}
-        subtitle="Transcription, calendars, and recording"
-      />
+      <SettingHeader title={t['com.affine.settings.meetings']()} />
 
       <section
         className={styles.transcriptionSection}
@@ -1558,7 +1548,6 @@ const MeetingsSettingsMain = () => {
           <div className={styles.transcriptionControls}>
             <SettingRow
               name="Transcription model"
-              desc="Choose a local model for new meetings."
               spreadCol={false}
               className={styles.transcriptionControl}
             >
@@ -1766,10 +1755,8 @@ const MeetingsSettingsMain = () => {
           name="Google Calendar"
           desc={
             googleStatus === 'connected'
-              ? `Showing upcoming meetings from ${
-                  googleUser?.email ?? 'your Google account'
-                }.`
-              : 'Show upcoming meetings from Google Calendar. Uses the same Google sign-in as Drive — no extra system permission needed.'
+              ? googleUser?.email
+              : 'Show upcoming meetings. Uses the same Google account as Drive.'
           }
         >
           {googleStatus === 'connected' ? (
@@ -1830,23 +1817,17 @@ const MeetingsSettingsMain = () => {
           >
             <SettingRow
               name={t['com.affine.settings.meetings.record.recording-mode']()}
-              desc={t[
-                'com.affine.settings.meetings.record.recording-mode.description'
-              ]()}
             >
               <RecordingModeMenu />
             </SettingRow>
             <SettingRow
               name={t['com.affine.settings.meetings.record.save-mode']()}
-              desc="After recording stops, Nota automatically saves the finalized transcript here."
+              desc="Includes the final transcript."
             >
               <RecordingSaveModeMenu />
             </SettingRow>
             <SettingRow
               name={t['com.affine.settings.meetings.record.open-saved-file']()}
-              desc={t[
-                'com.affine.settings.meetings.record.open-saved-file.description'
-              ]()}
             >
               <IconButton
                 aria-label={t[
@@ -1897,8 +1878,8 @@ const MeetingsSettingsMain = () => {
                       ? (permissions.runtime.reason ??
                         'System audio capture is unavailable in this build.')
                       : environment.isLinux
-                        ? 'Captures sound played through your default output device with PipeWire or PulseAudio. Access is checked when recording starts.'
-                        : 'Captures sound played through your default Windows output device. Access is checked when recording starts.'
+                        ? 'Records the default audio output via PipeWire or PulseAudio.'
+                        : 'Records the default Windows audio output.'
                   }
                 >
                   <span role="status" className={styles.permissionGranted}>

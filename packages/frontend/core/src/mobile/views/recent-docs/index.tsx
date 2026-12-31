@@ -1,44 +1,36 @@
-import { useBlockSuiteDocMeta } from '@nota/core/components/hooks/use-block-suite-page-meta';
-import { WorkspaceService } from '@nota/core/modules/workspace';
+import { HomeRecent, useRecentNotes } from '@nota/core/components/home-recent';
+import { DocsService } from '@nota/core/modules/doc';
 import { useService } from '@nota/infra';
-import { useMemo } from 'react';
+import { useEffect } from 'react';
 
-import { DocCard } from '../../components/doc-card';
-import { CollapsibleSection } from '../../components/navigation';
-import * as styles from './styles.css';
+import {
+  preloadMobileDetailPage,
+  useDocTouchStart,
+} from '../../utils/preload-doc';
 
-export const RecentDocs = ({ max = 5 }: { max?: number }) => {
-  const workspace = useService(WorkspaceService).workspace;
-  const allPageMetas = useBlockSuiteDocMeta(workspace.docCollection);
+export const RecentDocs = ({ max = 4 }: { max?: number }) => {
+  const docsService = useService(DocsService);
+  const cardMetas = useRecentNotes(max);
+  const onTouchStart = useDocTouchStart();
+  const first = cardMetas[0]?.id;
+  const second = cardMetas[1]?.id;
+  useEffect(() => {
+    if (!first) return;
+    const warm = () => {
+      if (document.visibilityState !== 'visible') return;
+      // Native chunks are local. Wait for touch intent on the web before
+      // downloading the editor.
+      if (BUILD_CONFIG.isNative) preloadMobileDetailPage();
+      docsService.preloadDoc(first);
+      if (second) docsService.preloadDoc(second);
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const handle = requestIdleCallback(warm);
+      return () => cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(warm, 500);
+    return () => clearTimeout(timer);
+  }, [docsService, first, second]);
 
-  const cardMetas = useMemo(() => {
-    return [...allPageMetas]
-      .filter(meta => !meta.trash)
-      .sort((a, b) => (b.updatedDate ?? 0) - (a.updatedDate ?? 0))
-      .slice(0, max);
-  }, [allPageMetas, max]);
-
-  if (!cardMetas.length) {
-    return null;
-  }
-
-  return (
-    <CollapsibleSection
-      path={['recent']}
-      title="Recent"
-      headerClassName={styles.header}
-      className={styles.recentSection}
-      testId="recent-docs"
-    >
-      <div className={styles.scroll} data-testid="recent-docs-list">
-        <ul className={styles.list}>
-          {cardMetas.map(doc => (
-            <li key={doc.id} className={styles.cardWrapper}>
-              <DocCard meta={doc} />
-            </li>
-          ))}
-        </ul>
-      </div>
-    </CollapsibleSection>
-  );
+  return <HomeRecent notes={cardMetas} mobile onTouchStart={onTouchStart} />;
 };

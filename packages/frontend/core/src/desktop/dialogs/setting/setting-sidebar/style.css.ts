@@ -4,7 +4,8 @@ import { globalStyle, style } from '@vanilla-extract/css';
 export const settingSlideBar = style({
   position: 'relative',
   isolation: 'isolate',
-  overflow: 'hidden',
+  // Only the navigation list should scroll when an item receives focus.
+  overflow: 'clip',
   width: '27%',
   maxWidth: '264px',
   minWidth: '220px',
@@ -36,27 +37,19 @@ export const settingSlideBar = style({
 export const brandHeader = style({
   display: 'flex',
   alignItems: 'center',
-  gap: '10px',
-  padding: '2px 8px 4px',
-});
-export const brandLogo = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: '34px',
-  height: '34px',
-  flexShrink: 0,
-  borderRadius: '10px',
-  fontSize: '18px',
-  color: cssVar('primaryColor'),
-  background: cssVar('hoverColorFilled'),
+  gap: '12px',
+  margin: 0,
+  paddingInlineStart: '10px',
 });
 export const sidebarTitle = style({
-  fontSize: cssVar('fontH5'),
-  fontWeight: 600,
-  lineHeight: '28px',
+  paddingInlineStart: '12px',
+  borderInlineStart: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  fontSize: cssVar('fontBase'),
+  fontWeight: 500,
+  lineHeight: '20px',
   letterSpacing: '-0.01em',
-  color: cssVarV2('text/primary'),
+  color: cssVarV2('text/secondary'),
+  overflowWrap: 'break-word',
 });
 export const navScroll = style({
   flex: 1,
@@ -242,7 +235,7 @@ export const accountButton = style({
     },
   },
 });
-globalStyle(`${accountButton} .avatar`, {
+export const signInAvatar = style({
   width: '32px',
   height: '32px',
   borderRadius: '50%',
@@ -251,11 +244,13 @@ globalStyle(`${accountButton} .avatar`, {
   justifyContent: 'center',
   alignItems: 'center',
   flexShrink: 0,
-});
-globalStyle(`${accountButton} .avatar.not-sign`, {
-  color: cssVar('primaryColor'),
+  color: cssVarV2('icon/primary'),
   background: cssVar('hoverColorFilled'),
-  paddingBottom: '2px',
+});
+export const accountArrow = style({
+  marginInlineStart: 'auto',
+  fontSize: '16px',
+  color: cssVarV2('icon/secondary'),
 });
 globalStyle(`${accountButton} .content`, {
   flexGrow: '1',
@@ -276,7 +271,7 @@ globalStyle(`${accountButton} .name`, {
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  height: '22px',
+  lineHeight: '22px',
 });
 globalStyle(`${accountButton} .email`, {
   fontSize: cssVar('fontXs'),

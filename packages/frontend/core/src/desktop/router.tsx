@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { createBrowserRouter, redirect, useNavigate } from 'react-router-dom';
 
@@ -15,18 +14,11 @@ import {
 
 export function RootRouter() {
   const navigate = useNavigate();
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    // a hack to make sure router is ready
-    setReady(true);
-  }, []);
 
   return (
-    ready && (
-      <NavigateContext.Provider value={navigate}>
-        <RootWrapper />
-      </NavigateContext.Provider>
-    )
+    <NavigateContext.Provider value={navigate}>
+      <RootWrapper />
+    </NavigateContext.Provider>
   );
 }
 

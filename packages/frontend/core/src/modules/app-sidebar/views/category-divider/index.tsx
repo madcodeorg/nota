@@ -5,7 +5,7 @@ import {
   type PropsWithChildren,
   type ReactNode,
 } from 'react';
-import { RiArrowRightSLine } from 'react-icons/ri';
+import { LuChevronRight } from 'react-icons/lu';
 
 import * as styles from './index.css';
 
@@ -40,26 +40,29 @@ export const CategoryDivider = forwardRef(
       <div
         className={clsx(styles.root, className)}
         ref={ref}
-        role="switch"
-        onClick={() => setCollapsed?.(!collapsed)}
         data-collapsed={collapsed}
         data-collapsible={collapsible}
         {...otherProps}
       >
-        <div className={styles.label}>
-          {icon ? <span className={styles.icon}>{icon}</span> : null}
-          <span>{label}</span>
-          {collapsible ? (
-            <RiArrowRightSLine
+        <button
+          type="button"
+          className={styles.label}
+          disabled={!collapsible}
+          aria-expanded={collapsible ? !collapsed : undefined}
+          onClick={() => setCollapsed?.(!collapsed)}
+        >
+          {collapsible && (
+            <LuChevronRight
               size={14}
+              aria-hidden
               data-testid="category-divider-collapse-button"
               className={styles.collapseIcon}
             />
-          ) : null}
-        </div>
-        <div className={styles.actions} onClick={e => e.stopPropagation()}>
-          {children}
-        </div>
+          )}
+          {icon && <span className={styles.icon}>{icon}</span>}
+          <span>{label}</span>
+        </button>
+        {children && <div className={styles.actions}>{children}</div>}
       </div>
     );
   }

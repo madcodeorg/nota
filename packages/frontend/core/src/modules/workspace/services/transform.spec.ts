@@ -188,4 +188,21 @@ describe('safe user-owned workspace copies', () => {
     expect(media.get('image')?.data).toEqual(new Uint8Array([1, 2, 3]));
     expect(destroy.deleteWorkspace).not.toHaveBeenCalled();
   });
+
+  test('copies local workspace to nota-sync and back without deleting original', async () => {
+    const { service, source, destroy, destination, media } = setup();
+    expect(
+      await service.transformLocalToCloud(source, null, 'nota-sync')
+    ).toEqual({ id: 'destination', flavour: 'nota-sync' });
+    expect([...destination.keys()]).toEqual(['destination', 'page']);
+    expect(media.get('image')?.data).toEqual(new Uint8Array([1, 2, 3]));
+    expect(destroy.deleteWorkspace).not.toHaveBeenCalled();
+
+    Object.defineProperty(source, 'flavour', { value: 'nota-sync' });
+    expect(await service.transformNotaSyncToLocal(source)).toEqual({
+      id: 'destination',
+      flavour: 'local',
+    });
+    expect(destroy.deleteWorkspace).not.toHaveBeenCalled();
+  });
 });

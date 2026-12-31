@@ -3,6 +3,7 @@ import { LockIcon } from '@blocksuite/icons/rc';
 import {
   Divider,
   DragHandle,
+  IconButton,
   type InlineEditHandle,
   observeResize,
   Tooltip,
@@ -26,7 +27,11 @@ import { JournalService } from '@nota/core/modules/journal';
 import { DocReminderIndicator } from '@nota/core/modules/reminders/views/reminder-menu';
 import { SharePageButton } from '@nota/core/modules/share-menu';
 import { TemplateDocService } from '@nota/core/modules/template-doc';
-import { ViewIcon, ViewTitle } from '@nota/core/modules/workbench';
+import {
+  ViewIcon,
+  ViewTitle,
+  WorkbenchService,
+} from '@nota/core/modules/workbench';
 import type { Workspace } from '@nota/core/modules/workspace';
 import type { AffineDNDData } from '@nota/core/types/dnd';
 import { useI18n } from '@nota/i18n';
@@ -42,6 +47,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { LuPanelLeft } from 'react-icons/lu';
 
 import * as styles from './detail-page-header.css';
 import { PageBreadcrumbs } from './page-breadcrumbs';
@@ -105,6 +111,21 @@ const LockedMark = memo(function LockedMark() {
   );
 });
 
+const PageDetailsButton = () => {
+  const workbench = useService(WorkbenchService).workbench;
+  return (
+    <IconButton
+      size={18}
+      tooltip="Page details"
+      aria-label="Page details"
+      data-testid="sidebar-rail-page"
+      onClick={() => workbench.openSidebar()}
+    >
+      <LuPanelLeft aria-hidden />
+    </IconButton>
+  );
+};
+
 interface PageHeaderProps {
   page: Store;
   workspace: Workspace;
@@ -141,6 +162,7 @@ export function JournalPageHeader({ page, workspace }: PageHeaderProps) {
       <DocReminderIndicator docId={page.id} />
       {hideToday ? null : <JournalTodayButton />}
       <HeaderDivider />
+      <PageDetailsButton />
       <PageHeaderMenuButton
         isJournal
         page={page}
@@ -200,6 +222,7 @@ export function NormalPageHeader({ page, workspace }: PageHeaderProps) {
             <InfoButton docId={page.id} />
           </>
         )}
+        <PageDetailsButton />
         <PageHeaderMenuButton
           rename={onRename}
           page={page}

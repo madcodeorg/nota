@@ -1,5 +1,4 @@
 import { notify, useConfirmModal } from '@nota/component';
-import { GlobalDialogService } from '@nota/core/modules/dialogs';
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import type { Workspace } from '@nota/core/modules/workspace';
 import { WorkspacesService } from '@nota/core/modules/workspace';
@@ -21,66 +20,59 @@ interface ConfirmEnableCloudOptions {
   openPageId?: string;
   serverId?: string;
 }
-type ConfirmEnableArgs = [Workspace, ConfirmEnableCloudOptions | undefined];
 
 export const useEnableCloud = () => {
   const t = useI18n();
   const googleAuthService = useService(GoogleAuthService);
   const googleStatus = useLiveData(googleAuthService.session.status$);
-  const globalDialogService = useService(GlobalDialogService);
   const { openConfirmModal, closeConfirmModal } = useConfirmModal();
   const workspacesService = useService(WorkspacesService);
 
   const { jumpToPage } = useNavigateHelper();
 
-  const enableCloud = useCallback(
-    async (ws: Workspace | null, options?: ConfirmEnableCloudOptions) => {
-      try {
-        if (!ws) return;
-        const { id: newId } = await workspacesService.transformLocalToCloud(
-          ws,
-          null,
-          'google-drive'
-        );
-        jumpToPage(newId, options?.openPageId || 'all');
-        options?.onSuccess?.();
-      } catch (e) {
-        console.error(e);
-        notify.error({
-          title: 'Could not set up Google Drive backup',
-        });
-      }
-    },
-    [jumpToPage, workspacesService]
-  );
-
-  const openSignIn = useCallback(
-    () =>
-      globalDialogService.open('sign-in', {
-        step: 'signIn',
-      }),
-    [globalDialogService]
-  );
-
-  const signInOrEnableCloud = useCallback(
-    async (...args: ConfirmEnableArgs) => {
-      if (googleStatus !== 'connected') {
-        openSignIn();
-        return;
-      }
-
-      await enableCloud(...args);
-    },
-    [enableCloud, googleStatus, openSignIn]
-  );
-
   const confirmEnableCloud = useCallback(
     (ws: Workspace, options?: ConfirmEnableCloudOptions) => {
-      const { onSuccess, onFinished } = options ?? {};
+      let closed = false;
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        options?.onFinished?.();
+      };
 
-      const closeOnSuccess = () => {
-        closeConfirmModal();
-        onSuccess?.();
+      const backUpToDrive = async () => {
+        try {
+          const { session } = googleAuthService;
+          const connected = () =>
+            session.status$.value === 'connected' && !!session.userInfo$.value;
+          if (!connected()) await googleAuthService.connect();
+          if (closed) return;
+          if (!connected()) {
+            throw new Error(
+              'Connect Google Drive before backing up this workspace.'
+            );
+          }
+
+          const { id } = await workspacesService.transformLocalToCloud(
+            ws,
+            null,
+            'google-drive'
+          );
+          if (closed) return;
+          jumpToPage(id, options?.openPageId || 'all');
+          closeConfirmModal();
+          options?.onSuccess?.();
+          finish();
+        } catch (error) {
+          if (
+            closed ||
+            (error instanceof DOMException && error.name === 'AbortError')
+          )
+            return;
+          notify.error({
+            title: 'Could not set up Google Drive backup',
+            message: error instanceof Error ? error.message : undefined,
+          });
+        }
       };
 
       openConfirmModal(
@@ -97,13 +89,9 @@ export const useEnableCloud = () => {
             variant: 'primary',
             ['data-testid' as string]: 'confirm-google-drive-backup-button',
           },
-          onConfirm: async () =>
-            await signInOrEnableCloud(ws, {
-              ...options,
-              onSuccess: closeOnSuccess,
-            }),
+          onConfirm: backUpToDrive,
           onOpenChange: open => {
-            if (!open) onFinished?.();
+            if (!open) finish();
           },
         },
         {
@@ -111,7 +99,15 @@ export const useEnableCloud = () => {
         }
       );
     },
-    [closeConfirmModal, googleStatus, openConfirmModal, signInOrEnableCloud, t]
+    [
+      closeConfirmModal,
+      googleAuthService,
+      googleStatus,
+      jumpToPage,
+      openConfirmModal,
+      t,
+      workspacesService,
+    ]
   );
 
   return confirmEnableCloud;

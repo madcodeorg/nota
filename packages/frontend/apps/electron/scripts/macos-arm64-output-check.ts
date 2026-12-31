@@ -147,11 +147,15 @@ assert.deepEqual(
   'Local models or native helpers were duplicated inside app.asar'
 );
 
-const aiBackendEntry = asar.statFile(appAsarPath, 'dist/ai-server.js');
-assert.ok(
-  'size' in aiBackendEntry && aiBackendEntry.size > 0,
-  'Packaged AI backend bundle is missing or empty: dist/ai-server.js'
-);
+for (const name of ['main', 'helper', 'ai-server']) {
+  for (const file of [name + '.js', name + '.bundle.cjs']) {
+    const entry = asar.statFile(appAsarPath, 'dist/' + file);
+    assert.ok(
+      'size' in entry && entry.size > 0,
+      'Packaged Electron script is missing or empty: dist/' + file
+    );
+  }
+}
 
 const unpackedRoot = `${appAsarPath}.unpacked`;
 const transformersPackage = path.join(

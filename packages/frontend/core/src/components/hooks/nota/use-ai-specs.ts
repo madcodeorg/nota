@@ -1,5 +1,5 @@
 import { useConfirmModal, useLitPortalFactory } from '@nota/component';
-import { getViewManager } from '@nota/core/blocksuite/manager/view';
+import { createViewManager } from '@nota/core/blocksuite/manager/view';
 import { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import {
   isServerBackedWorkspaceFlavour,
@@ -9,6 +9,12 @@ import { useFramework, useLiveData, useServices } from '@nota/infra';
 import { useMemo } from 'react';
 
 import { useEnableAI } from './use-enable-ai';
+
+let aiSpecsViewManager: ReturnType<typeof createViewManager> | null = null;
+function getAISpecsViewManager() {
+  aiSpecsViewManager ??= createViewManager();
+  return aiSpecsViewManager;
+}
 
 export const useAISpecs = () => {
   const framework = useFramework();
@@ -30,9 +36,8 @@ export const useAISpecs = () => {
   );
 
   const specs = useMemo(() => {
-    const manager = getViewManager()
-      .config.init()
-      .foundation(framework)
+    const manager = getAISpecsViewManager()
+      .config.foundation(framework)
       .ai(enableAI, framework)
       .editorConfig(framework)
       .editorView({

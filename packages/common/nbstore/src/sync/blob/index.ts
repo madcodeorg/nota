@@ -12,6 +12,8 @@ import type { PeerStorageOptions } from '../types';
 import { BlobSyncPeer } from './peer';
 
 export interface BlobSyncState {
+  pendingUpload: number;
+  overSize: number;
   uploading: number;
   downloading: number;
   error: number;
@@ -53,7 +55,7 @@ export interface BlobSync {
    * @param signal - The abort signal
    * @returns A promise that resolves when the download is complete
    *
-   * @throws This method will never throw an error, but the promise will reject if the signal is aborted.
+   * @throws If the download is aborted or any listed attachment is unavailable.
    */
   fullDownload(peerId?: string, signal?: AbortSignal): Promise<void>;
 }
@@ -71,16 +73,23 @@ export class BlobSyncImpl implements BlobSync {
 
   readonly state$ = combineLatest(this.peers.map(peer => peer.peerState$)).pipe(
     // throttle the state to 1 second to avoid spamming the UI
-    throttleTime(1000),
+    throttleTime(1000, undefined, { leading: true, trailing: true }),
     map(allPeers =>
       allPeers.length === 0
         ? {
+            pendingUpload: 0,
+            overSize: 0,
             uploading: 0,
             downloading: 0,
             error: 0,
             overCapacity: false,
           }
         : {
+            pendingUpload: allPeers.reduce(
+              (acc, peer) => acc + peer.pendingUpload,
+              0
+            ),
+            overSize: allPeers.reduce((acc, peer) => acc + peer.overSize, 0),
             uploading: allPeers.reduce((acc, peer) => acc + peer.uploading, 0),
             downloading: allPeers.reduce(
               (acc, peer) => acc + peer.downloading,

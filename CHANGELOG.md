@@ -2,6 +2,34 @@
 
 All notable changes to Nota are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Installers and release notes are published on [GitHub Releases](https://github.com/madcodeorg/nota/releases).
 
+## 0.1.18
+
+- Sign in to Nota Sync with Apple, Google, or email to open your synced workspaces on another device. You can still use local notes offline.
+- Nota checks for missed edits after reconnecting and hides the previous account’s workspaces when you switch accounts.
+- Full Backup checks that all attachments are present before saving a workspace.
+- Organize notes with nested pages, breadcrumbs, and collapsible lists. Use Find and Replace to edit repeated text across a page.
+
+## 0.1.18-beta.12
+
+- Switching accounts now hides the previous account’s cached workspaces, including when you reopen a saved link.
+- Nota Cloud checks for edits from other devices after reconnecting. Full Backup checks that every attachment is present before saving.
+
+## 0.1.18-beta.11
+
+- Nota Cloud checks for missed notes after an interrupted sync. File uploads retry when cloud space becomes available.
+- Full Backup now checks for missing attachments before saving a workspace.
+- Choose whether to share feature counts in Settings → About Nota. Reporting is off by default and excludes note contents, account IDs and device IDs.
+
+## 0.1.18-beta.2
+
+- Android Beta now opens Google sign-in in a browser authentication tab and accepts the return link for both Nota and Google Drive. Closing the tab lets you retry right away.
+
+## 0.1.18-beta.1
+
+- Email and Google sign-in now share one Nota profile on desktop and mobile. Connect Google Drive separately from Backup & Sync.
+- Open your Nota Cloud workspaces from the mobile workspace picker.
+- Open notes, switch workspaces and search faster on desktop and mobile.
+
 ## 0.1.17
 
 - Nested sub-pages and breadcrumbs: add sub-pages from the sidebar or page menu, drag pages onto pages to nest them, and navigate with header breadcrumbs.

@@ -3,14 +3,18 @@ import { TagService } from '@nota/core/modules/tag';
 import { useLiveData, useService } from '@nota/infra';
 
 import { TagItem } from './item';
-import { list } from './styles.css';
+import { emptyWrap, list } from './styles.css';
 
 export const TagList = () => {
   const tagList = useService(TagService).tagList;
   const tags = useLiveData(tagList.tags$);
 
   if (!tags.length) {
-    return <EmptyTags absoluteCenter />;
+    return (
+      <div className={emptyWrap}>
+        <EmptyTags absoluteCenter />
+      </div>
+    );
   }
 
   return (

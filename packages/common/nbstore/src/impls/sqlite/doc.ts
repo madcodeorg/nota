@@ -133,6 +133,33 @@ export class SqliteDocStorage extends HistoricalDocStorage<SqliteNativeDBOptions
     return this.db.getDocClock(docId);
   }
 
+  protected override async getDocSnapshotAndUpdates(docId: string) {
+    if (this.db.getDocSnapshotAndUpdates && this.db.compactDoc) {
+      const result = await this.db.getDocSnapshotAndUpdates(docId);
+      return {
+        snapshot: result.snapshot ?? null,
+        updates: result.updates,
+      };
+    }
+    return super.getDocSnapshotAndUpdates(docId);
+  }
+
+  protected override async persistMergedSnapshot(
+    merged: DocRecord,
+    snapshot: DocRecord | null,
+    updates: DocRecord[]
+  ) {
+    if (this.db.compactDoc) {
+      // N-API expects an absent optional record to be omitted.
+      await this.db.compactDoc(
+        merged,
+        snapshot ? { snapshot, updates } : { updates }
+      );
+      return;
+    }
+    await super.persistMergedSnapshot(merged, snapshot, updates);
+  }
+
   protected override async getDocSnapshot(docId: string) {
     const snapshot = await this.db.getDocSnapshot(docId);
 

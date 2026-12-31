@@ -1,13 +1,12 @@
 // credits: tab overlay impl inspired by Figma desktop
-import { CloseIcon, PlusIcon } from '@blocksuite/icons/rc';
+import { IconButton } from '@nota/component/ui/button';
 import {
   type DropTargetDropEvent,
   type DropTargetOptions,
-  IconButton,
-  Loading,
   useDraggable,
   useDropTarget,
-} from '@nota/component';
+} from '@nota/component/ui/dnd';
+import { Loading } from '@nota/component/ui/loading';
 import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
 import { useCatchEventCallback } from '@nota/core/components/hooks/use-catch-event-hook';
 import type { AffineDNDData } from '@nota/core/types/dnd';
@@ -25,10 +24,11 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { RiAddLine, RiCloseLine } from 'react-icons/ri';
 
 import { AppSidebarService } from '../../app-sidebar';
 import { DesktopApiService } from '../../desktop-api';
-import { resolveLinkToDoc } from '../../navigation';
+import { resolveLinkToDoc } from '../../navigation/utils';
 import { iconNameToIcon } from '../../workbench/constants';
 import { DesktopStateSynchronizer } from '../../workbench/services/desktop-state-synchronizer';
 import {
@@ -338,7 +338,7 @@ const WorkbenchTab = ({
               className={styles.tabCloseButton}
               onClick={handleCloseTab}
             >
-              <CloseIcon />
+              <RiCloseLine />
             </button>
           ) : null}
         </div>
@@ -551,7 +551,7 @@ export const AppTabsHeader = ({
           tooltipShortcut={['$mod', 'T']}
           data-testid="add-tab-view-button"
           style={{ width: 32, height: 32 }}
-          icon={<PlusIcon />}
+          icon={<RiAddLine />}
         />
       </div>
       {right}

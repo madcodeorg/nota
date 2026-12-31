@@ -1,7 +1,12 @@
 import { DebugLogger } from '@nota/debug';
 import { nanoid } from 'nanoid';
 
-import { type Middleware, trackerState, type TrackProperties } from './state';
+import {
+  enableLegacyTracker,
+  type Middleware,
+  trackerState,
+  type TrackProperties,
+} from './state';
 import type { TelemetryEvent } from './telemetry';
 import { sendTelemetryEvent, setTelemetryContext } from './telemetry';
 
@@ -36,6 +41,7 @@ export const tracker = {
   },
 
   reset() {
+    if (!trackerState.enabled) return;
     trackerState.userId = undefined;
     trackerState.userProperties = {};
     startNewSession(Date.now(), sessionStorageSafe());
@@ -99,7 +105,7 @@ export const tracker = {
   },
 
   opt_in_tracking() {
-    trackerState.enabled = true;
+    enableLegacyTracker();
   },
 
   has_opted_in_tracking() {

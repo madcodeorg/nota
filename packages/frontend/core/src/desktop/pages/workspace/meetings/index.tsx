@@ -44,6 +44,7 @@ import {
   useService,
   useServiceOptional,
 } from '@nota/infra';
+import { countFeature } from '@nota/track';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -283,11 +284,7 @@ type RecordingHandlerWithStartOptions = {
 
 type MeetingPermissionType = 'microphone' | 'systemAudio';
 type MeetingMediaAccessStatus =
-  | 'denied'
-  | 'granted'
-  | 'not-determined'
-  | 'restricted'
-  | 'unknown';
+  'denied' | 'granted' | 'not-determined' | 'restricted' | 'unknown';
 type MeetingPermissionState = Record<MeetingPermissionType, boolean> & {
   checkedAt?: number;
   permissionClient?: {
@@ -356,12 +353,7 @@ type MeetingSttState = {
   providerId?: string;
   queuedSpeechChunks?: number;
   status?:
-    | 'error'
-    | 'finalizing'
-    | 'running'
-    | 'starting'
-    | 'stopped'
-    | 'unavailable';
+    'error' | 'finalizing' | 'running' | 'starting' | 'stopped' | 'unavailable';
 };
 
 type MeetingSessionResponse = {
@@ -1643,8 +1635,7 @@ export const Component = () => {
     try {
       const current =
         ((await recording.checkMeetingPermissions()) as
-          | MeetingPermissionState
-          | undefined) ?? meetingPermissions;
+          MeetingPermissionState | undefined) ?? meetingPermissions;
       const missing = current
         ? MEETING_PERMISSION_TYPES.filter(type => !current[type])
         : [...MEETING_PERMISSION_TYPES];
@@ -1661,8 +1652,7 @@ export const Component = () => {
       }
       const next =
         ((await recording.checkMeetingPermissions()) as
-          | MeetingPermissionState
-          | undefined) ?? null;
+          MeetingPermissionState | undefined) ?? null;
       setMeetingPermissions(next);
       const stillMissing = next
         ? MEETING_PERMISSION_TYPES.filter(type => !next[type])
@@ -2059,8 +2049,7 @@ export const Component = () => {
         throw error;
       }
       const appleRecording = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       if (!supportsMicAudioSpool(appleRecording)) {
         await disposePreparedMicAudioCapture(preparedMicCapture ?? null);
         throw new Error(
@@ -2332,8 +2321,7 @@ export const Component = () => {
   const reserveMeetingSession = useCallback(async () => {
     await (
       desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined
+        RecordingHandlerWithRuntimeStatus | undefined
     )?.setupAppleSpeechBridge?.();
     const data = await jsonRequest<MeetingSessionResponse>(
       '/v1/meetings/reserve',
@@ -2456,8 +2444,7 @@ export const Component = () => {
   const finalizePortableMicRecording = useCallback(
     async (targetMeetingId: string) => {
       const handler = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       if (!supportsMicAudioExport(handler)) {
         throw new Error(
           'This desktop build cannot create a portable microphone attachment.'
@@ -2547,8 +2534,7 @@ export const Component = () => {
       stoppedAt: number;
     }) => {
       const recordingHandler = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       const cursorDurationMs = input.recording
         ? audioCursorToMs(
             Math.max(input.recordingCursor, input.recording.archiveBytes ?? 0),
@@ -2675,8 +2661,7 @@ export const Component = () => {
         }
 
         const nextPermissions = (await recording.checkMeetingPermissions()) as
-          | MeetingPermissionState
-          | undefined;
+          MeetingPermissionState | undefined;
         setMeetingPermissions(nextPermissions ?? null);
         const missingPermissions = nextPermissions
           ? MEETING_PERMISSION_TYPES.filter(type =>
@@ -2788,8 +2773,7 @@ export const Component = () => {
       recording: NativeRecordingState;
     }) => {
       const handler = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       if (!handler?.startMeetingAudioForward) {
         return false;
       }
@@ -2822,8 +2806,7 @@ export const Component = () => {
       systemAudioForwardedRef.current = false;
       setSystemAudioForwarded(false);
       const handler = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       try {
         // Drains queued audio into the backend before returning, so the
         // meeting stop request sees the trailing frames.
@@ -3012,8 +2995,7 @@ export const Component = () => {
         }
         if (meeting.providerId === 'apple-speechanalyzer') {
           const recording = desktopApi?.handler.recording as
-            | RecordingHandlerWithRuntimeStatus
-            | undefined;
+            RecordingHandlerWithRuntimeStatus | undefined;
           await recording?.startAppleSpeechTranscription?.({
             channels: recordingState.numberOfChannels,
             meetingId: meeting.id,
@@ -3031,6 +3013,7 @@ export const Component = () => {
           recordingState,
           preparedCapture
         ).catch(console.error);
+        countFeature('meeting_started');
       } catch (error) {
         await disposePreparedMicAudioCapture(preparedMicCapture);
         setMeetingState('idle');
@@ -3447,8 +3430,7 @@ export const Component = () => {
       });
 
       const handler = desktopApi?.handler.recording as
-        | RecordingHandlerWithRuntimeStatus
-        | undefined;
+        RecordingHandlerWithRuntimeStatus | undefined;
       if (supportsMicAudioSpool(handler) && supportsMicAudioExport(handler)) {
         try {
           const status = await handler.getMicAudioSpoolStatus(targetMeetingId);
@@ -3615,8 +3597,7 @@ export const Component = () => {
               });
               if (meeting.providerId === 'apple-speechanalyzer' && desktopApi) {
                 const recording = desktopApi.handler.recording as
-                  | RecordingHandlerWithRuntimeStatus
-                  | undefined;
+                  RecordingHandlerWithRuntimeStatus | undefined;
                 await recording?.startAppleSpeechTranscription?.({
                   channels: current.numberOfChannels,
                   meetingId: meeting.id,
@@ -3874,9 +3855,7 @@ export const Component = () => {
       try {
         current =
           (await desktopApi?.handler.recording.getCurrentRecording()) as
-            | NativeRecordingStatus
-            | null
-            | undefined;
+            NativeRecordingStatus | null | undefined;
       } catch (error) {
         console.warn('Failed to check native meeting recovery journal', error);
       }

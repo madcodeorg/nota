@@ -26,6 +26,7 @@ export class DocsService extends Service {
   list = this.framework.createEntity(DocRecordList);
 
   pool = new ObjectPool<string, Doc>({
+    gcDelay: 30_000,
     onDelete(obj) {
       obj.scope.dispose();
     },
@@ -100,6 +101,29 @@ export class DocsService extends Service {
       return { doc: exists.obj, release: exists.release };
     }
     return null;
+  }
+
+  /**
+   * Warm a document's Yjs state from local storage ahead of a click (e.g. on
+   * sidebar hover/focus) without creating an Editor or changing active state.
+   */
+  preloadDoc(docId: string) {
+    if (!docId || this.pool.objects.has(docId)) {
+      return;
+    }
+    const docRecord = this.list.doc$(docId).value;
+    if (!docRecord || docRecord.trash$.value) {
+      return;
+    }
+    const blockSuiteDoc = this.store.getBlockSuiteDoc(docId);
+    if (!blockSuiteDoc || blockSuiteDoc.ready) {
+      return;
+    }
+    try {
+      blockSuiteDoc.load();
+    } catch {
+      // Ignore preload errors; regular open() handles reporting.
+    }
   }
 
   open(docId: string) {

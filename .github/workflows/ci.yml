@@ -54,8 +54,29 @@ jobs:
       - run: >-
           yarn vitest --run packages/frontend/apps/electron/test/main
           packages/frontend/core/src/modules/google-auth
+          packages/frontend/core/src/desktop/pages/workspace/chat/index.spec.ts
+          packages/frontend/core/src/__tests__/ai
           packages/frontend/core/src/desktop/components/app-container/header-update-button.spec.tsx
           packages/frontend/core/src/desktop/dialogs/setting/general-setting/about/updates.spec.tsx
+      - name: Sync, account recovery, attachments and backups
+        run: >-
+          yarn vitest --run
+          packages/common/nbstore/src/__tests__/sync.spec.ts
+          packages/common/nbstore/src/__tests__/frontend-persistence.spec.ts
+          packages/common/nbstore/src/e2ee
+          packages/common/nbstore/src/sync/blob
+          packages/common/nbstore/src/impls/google-drive/e2ee-sync.spec.ts
+          packages/frontend/core/src/components/over-capacity/index.spec.tsx
+          packages/frontend/core/src/components/sign-in/sync-workspace.spec.tsx
+          packages/frontend/core/src/modules/nota-sync
+          packages/frontend/core/src/modules/workspace/services/transform.spec.ts
+          packages/frontend/core/src/modules/workspace-engine/impls
+          packages/frontend/core/src/desktop/dialogs/setting/account-setting
+          packages/frontend/core/src/desktop/dialogs/setting/workspace-setting/storage
+          packages/frontend/core/src/desktop/dialogs/data-tools
+          packages/frontend/core/src/desktop/pages/workspace/local-backup-side-effect.spec.tsx
+          packages/frontend/apps/electron/test/workspace/local-backup.spec.ts
+          packages/frontend/apps/electron/test/workspace/database-backup.spec.ts
       - name: Site and release workflow regression tests
         run: node --test scripts/tests/*.test.mjs
 
@@ -81,6 +102,7 @@ jobs:
       - uses: ./.github/actions/rspack-cache
       - run: yarn nota @nota/i18n build
       - run: yarn nota @nota/electron-renderer build
+      - run: node scripts/check-desktop-bundles.mjs packages/frontend/apps/electron-renderer/dist
 
   ci-passed:
     name: CI passed

@@ -4,6 +4,7 @@ import { BlobManagementService } from '@nota/core/modules/blob-management/servic
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import { WorkspaceService } from '@nota/core/modules/workspace';
 import { getGoogleDriveWorkspaceOwner } from '@nota/core/modules/workspace-engine/impls/google-drive';
+import { encryptedDriveId } from '@nota/core/modules/workspace-engine/impls/google-drive-keys';
 import { withGoogleDrive } from '@nota/core/modules/workspace-engine/impls/google-drive-maintenance';
 import { useLiveData, useService } from '@nota/infra';
 import {
@@ -100,28 +101,41 @@ export const GoogleDriveMaintenancePanel = () => {
         name="Google Drive usage"
         desc={
           usage
-            ? `This workspace uses ${formatBytes(usage.syncBytes)} in ${usage.syncFiles} sync files and ${formatBytes(usage.backupBytes)} in ${usage.backupFiles} backup copies. Your Google account uses ${formatBytes(usage.accountUsage)}${usage.accountLimit ? ` of ${formatBytes(usage.accountLimit)}` : ''}. Old page edits are combined automatically.`
-            : 'See how much space this workspace uses in your Google Drive.'
+            ? `${formatBytes(usage.syncBytes)} in ${usage.syncFiles} sync files and ${formatBytes(usage.backupBytes)} in ${usage.backupFiles} backups. Google account total · ${formatBytes(usage.accountUsage)}${usage.accountLimit ? ` of ${formatBytes(usage.accountLimit)}` : ''}`
+            : undefined
         }
       >
         <Button
           disabled={busy || !canUseDrive}
-          onClick={() => void checkUsage()}
+          onClick={() =>
+            void checkUsage().catch(() =>
+              setError('Could not check storage usage.')
+            )
+          }
         >
           Check usage
         </Button>
       </SettingRow>
-      <SettingRow
-        name="Clean up unused attachments"
-        desc={
-          cleanup ??
-          'Marks attachments no page uses, and deletes them from Google Drive only if they are still unused 30 days later. Copies on this device are kept.'
-        }
-      >
-        <Button disabled={busy || !canUseDrive} onClick={() => void cleanUp()}>
-          Clean up
-        </Button>
-      </SettingRow>
+      {!encryptedDriveId.test(workspace.id) ? (
+        <SettingRow
+          name="Clean up unused attachments"
+          desc={
+            cleanup ??
+            'Removes marked files from Drive only if still unused after 30 days. Local copies stay on this device.'
+          }
+        >
+          <Button
+            disabled={busy || !canUseDrive}
+            onClick={() =>
+              void cleanUp().catch(() =>
+                setError('Could not clean up attachments.')
+              )
+            }
+          >
+            Clean up
+          </Button>
+        </SettingRow>
+      ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </>
   );

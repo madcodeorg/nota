@@ -1,10 +1,7 @@
-import { notify } from '@nota/component';
 import { I18n } from '@nota/i18n';
 import { OnEvent, Service } from '@nota/infra';
 import type { To } from 'history';
-import { debounce } from 'lodash-es';
 
-import { AuthService, DefaultServerService, ServersService } from '../../cloud';
 import { ApplicationStarted } from '../../lifecycle';
 import type { DesktopApi } from '../entities/electron-api';
 
@@ -98,11 +95,18 @@ export class DesktopApiService extends Service {
         })
         .catch(console.error);
 
-      const handleResize = debounce(() => {
-        if (isActive) {
-          this.api.handler.ui.handleWindowResize().catch(console.error);
+      let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+      const handleResize = () => {
+        if (resizeTimer) {
+          clearTimeout(resizeTimer);
         }
-      }, 50);
+        resizeTimer = setTimeout(() => {
+          resizeTimer = undefined;
+          if (isActive) {
+            this.api.handler.ui.handleWindowResize().catch(console.error);
+          }
+        }, 50);
+      };
       window.addEventListener('resize', handleResize);
       window.addEventListener('dragstart', () => {
         document.documentElement.dataset.dragging = 'true';
@@ -119,6 +123,11 @@ export class DesktopApiService extends Service {
         if (!(await this.api.handler.ui.isActiveTab())) {
           return;
         }
+
+        // Load cloud auth modules on demand so shell/popup bundles never pull
+        // cloud, GraphQL, or nbstore code on startup.
+        const { AuthService, DefaultServerService, ServersService } =
+          await import('../../cloud');
 
         // Dynamically get these services to avoid circular dependencies
         const serversService = this.framework.get(ServersService);
@@ -155,7 +164,8 @@ export class DesktopApiService extends Service {
             break;
           }
         }
-      })().catch(e => {
+      })().catch(async e => {
+        const { notify } = await import('@nota/component/ui/notification');
         notify.error({
           title: I18n['com.affine.auth.toast.title.failed'](),
           message: (e as any).message,

@@ -95,6 +95,8 @@ export declare class DocStoragePool {
   pushUpdateForRollback(universalId: string, docId: string, update: Uint8Array, expectedTimestamp: Date): Promise<Date>
   setDocSnapshot(universalId: string, snapshot: DocRecord): Promise<boolean>
   getDocUpdates(universalId: string, docId: string): Promise<Array<DocUpdate>>
+  getDocSnapshotAndUpdates(universalId: string, docId: string): Promise<DocSnapshotAndUpdates>
+  compactDoc(universalId: string, merged: DocRecord, observed: DocSnapshotAndUpdates): Promise<boolean>
   markUpdatesMerged(universalId: string, docId: string, updates: Array<Date>): Promise<number>
   deleteDoc(universalId: string, docId: string): Promise<void>
   getDocClocks(universalId: string, after?: Date | undefined | null): Promise<Array<DocClock>>
@@ -120,9 +122,12 @@ export declare class DocStoragePool {
   setBlobUploadedAt(universalId: string, peer: string, blobId: string, uploadedAt?: Date | undefined | null): Promise<void>
   getBlobUploadedAt(universalId: string, peer: string, blobId: string): Promise<Date | null>
   ftsAddDocument(id: string, indexName: string, docId: string, text: string, index: boolean): Promise<void>
+  ftsAddDocuments(id: string, docs: Array<NativeFtsDocument>): Promise<void>
+  ftsReplaceDocBlocks(id: string, owner: string, blockFields: Array<string>, docs: Array<NativeFtsDocument>): Promise<void>
   ftsFlushIndex(id: string): Promise<void>
   ftsIndexVersion(): Promise<number>
   ftsDeleteDocument(id: string, indexName: string, docId: string): Promise<void>
+  ftsDeleteDocuments(id: string, targets: Array<NativeFtsDeleteTarget>): Promise<void>
   ftsGetDocument(id: string, indexName: string, docId: string): Promise<string | null>
   ftsSearch(id: string, indexName: string, query: string): Promise<Array<NativeSearchHit>>
   ftsGetMatches(id: string, indexName: string, docId: string, query: string): Promise<Array<NativeMatch>>
@@ -159,6 +164,11 @@ export interface DocRecord {
   timestamp: Date
 }
 
+export interface DocSnapshotAndUpdates {
+  snapshot?: DocRecord
+  updates: Array<DocUpdate>
+}
+
 export interface DocUpdate {
   docId: string
   timestamp: Date
@@ -175,6 +185,18 @@ export interface ListedBlob {
 export interface NativeMatch {
   start: number
   end: number
+}
+
+export interface NativeFtsDocument {
+  indexName: string
+  docId: string
+  text: string
+  index: boolean
+}
+
+export interface NativeFtsDeleteTarget {
+  indexName: string
+  docId: string
 }
 
 export interface NativeSearchHit {

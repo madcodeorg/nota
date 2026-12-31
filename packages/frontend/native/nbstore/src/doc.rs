@@ -1,10 +1,10 @@
 use std::ops::Deref;
 
 use chrono::{DateTime, NaiveDateTime};
-use sqlx::{QueryBuilder, Row};
+use sqlx::{QueryBuilder, Row, SqliteConnection};
 
 use super::{
-  DocClock, DocRecord, DocUpdate,
+  DocClock, DocRecord, DocSnapshotAndUpdates, DocUpdate,
   error::{Error, Result},
   storage::SqliteDocStorage,
 };
@@ -146,12 +146,16 @@ impl SqliteDocStorage {
   }
 
   pub async fn get_doc_snapshot(&self, doc_id: String) -> Result<Option<DocRecord>> {
+    Self::read_snapshot(&mut *self.pool.acquire().await?, &doc_id).await
+  }
+
+  async fn read_snapshot(conn: &mut SqliteConnection, doc_id: &str) -> Result<Option<DocRecord>> {
     let result = sqlx::query_as!(
       DocRecord,
       "SELECT doc_id, data as bin, updated_at as timestamp FROM snapshots WHERE doc_id = ?",
       doc_id
     )
-    .fetch_optional(&self.pool)
+    .fetch_optional(conn)
     .await?;
 
     Ok(result)
@@ -176,15 +180,82 @@ impl SqliteDocStorage {
   }
 
   pub async fn get_doc_updates(&self, doc_id: String) -> Result<Vec<DocUpdate>> {
+    Self::read_updates(&mut *self.pool.acquire().await?, &doc_id).await
+  }
+
+  async fn read_updates(conn: &mut SqliteConnection, doc_id: &str) -> Result<Vec<DocUpdate>> {
     let result = sqlx::query_as!(
       DocUpdate,
       "SELECT doc_id, created_at as timestamp, data as bin FROM updates WHERE doc_id = ? ORDER BY created_at",
       doc_id
     )
-    .fetch_all(&self.pool)
+    .fetch_all(conn)
     .await?;
 
     Ok(result)
+  }
+
+  pub async fn get_doc_snapshot_and_updates(&self, doc_id: String) -> Result<DocSnapshotAndUpdates> {
+    let mut tx = self.pool.begin().await?;
+    let snapshot = Self::read_snapshot(&mut tx, &doc_id).await?;
+    let updates = Self::read_updates(&mut tx, &doc_id).await?;
+    tx.commit().await?;
+    Ok(DocSnapshotAndUpdates { snapshot, updates })
+  }
+
+  pub async fn compact_doc(&self, merged: DocRecord, observed: DocSnapshotAndUpdates) -> Result<bool> {
+    let doc_id = &merged.doc_id;
+    if observed.updates.last().map(|u| u.timestamp) != Some(merged.timestamp)
+      || observed
+        .updates
+        .iter()
+        .any(|u| &u.doc_id != doc_id || u.timestamp > merged.timestamp)
+    {
+      return Ok(false);
+    }
+
+    // The merge ran outside SQLite. A delete followed by a new page can reuse
+    // a millisecond clock, so compare the input bytes as well as timestamps.
+    let mut tx = self.pool.begin().await?;
+    let written = if let Some(previous) = observed.snapshot {
+      if &previous.doc_id != doc_id || previous.timestamp > merged.timestamp {
+        return Ok(false);
+      }
+      sqlx::query("UPDATE snapshots SET data = ?, updated_at = ? WHERE doc_id = ? AND updated_at = ? AND data = ?")
+        .bind(merged.bin.deref())
+        .bind(merged.timestamp)
+        .bind(doc_id)
+        .bind(previous.timestamp)
+        .bind(previous.bin.deref())
+        .execute(&mut *tx)
+        .await?
+    } else {
+      sqlx::query("INSERT INTO snapshots (doc_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(doc_id) DO NOTHING")
+        .bind(doc_id)
+        .bind(merged.bin.deref())
+        .bind(merged.timestamp)
+        .execute(&mut *tx)
+        .await?
+    };
+    if written.rows_affected() != 1 {
+      return Ok(false);
+    }
+
+    // Keep each statement below SQLite's legacy 999-variable limit. A missing
+    // input rolls back the entire merge, including earlier chunks.
+    for chunk in observed.updates.chunks(400) {
+      let mut query = QueryBuilder::new("DELETE FROM updates WHERE doc_id = ");
+      query.push_bind(doc_id).push(" AND (created_at, data) IN (");
+      query.push_values(chunk, |mut row, update| {
+        row.push_bind(update.timestamp).push_bind(update.bin.deref());
+      });
+      query.push(")");
+      if query.build().execute(&mut *tx).await?.rows_affected() != chunk.len() as u64 {
+        return Ok(false);
+      }
+    }
+    tx.commit().await?;
+    Ok(true)
   }
 
   pub async fn mark_updates_merged(&self, doc_id: String, updates: Vec<NaiveDateTime>) -> Result<u32> {
@@ -486,5 +557,83 @@ mod tests {
     let updates = storage.get_doc_updates("test".to_string()).await.unwrap();
 
     assert_eq!(updates.len(), 1);
+  }
+
+  #[tokio::test]
+  async fn compact_doc_keeps_appends_and_rejects_deleted_or_replaced_inputs() {
+    let storage = get_storage().await;
+    let read = || storage.get_doc_snapshot_and_updates("page".into());
+    let merged = |timestamp| DocRecord {
+      doc_id: "page".into(),
+      bin: vec![0, 0].into(),
+      timestamp,
+    };
+    let first = storage.push_update("page".into(), [0, 0]).await.unwrap();
+    let inputs = read().await.unwrap();
+    let stale = read().await.unwrap();
+    let second = storage.push_update("page".into(), [0, 0]).await.unwrap();
+    assert!(storage.compact_doc(merged(first), inputs).await.unwrap());
+    assert!(!storage.compact_doc(merged(first), stale).await.unwrap());
+    let inputs = read().await.unwrap();
+    assert_eq!(inputs.snapshot.as_ref().unwrap().timestamp, first);
+    assert_eq!(inputs.updates.len(), 1);
+    assert_eq!(inputs.updates[0].timestamp, second);
+    assert!(storage.compact_doc(merged(second), inputs).await.unwrap());
+    assert!(read().await.unwrap().updates.is_empty());
+
+    storage.delete_doc("page".into()).await.unwrap();
+    let ts = storage.push_update("page".into(), [0, 0]).await.unwrap();
+    let inputs = read().await.unwrap();
+    storage.delete_doc("page".into()).await.unwrap();
+    assert!(!storage.compact_doc(merged(ts), inputs).await.unwrap());
+    assert!(read().await.unwrap().snapshot.is_none());
+  }
+
+  #[tokio::test]
+  async fn compact_doc_rolls_back_prior_chunks_when_the_last_input_changed() {
+    let storage = get_storage().await;
+    for _ in 0..401 {
+      storage.push_update("page".into(), [0, 0]).await.unwrap();
+    }
+    let mut inputs = storage.get_doc_snapshot_and_updates("page".into()).await.unwrap();
+    inputs.updates[400].bin = vec![1, 2].into();
+    let merged = DocRecord {
+      doc_id: "page".into(),
+      bin: vec![0, 0].into(),
+      timestamp: inputs.updates[400].timestamp,
+    };
+    assert!(!storage.compact_doc(merged, inputs).await.unwrap());
+    let current = storage.get_doc_snapshot_and_updates("page".into()).await.unwrap();
+    assert!(current.snapshot.is_none());
+    assert_eq!(current.updates.len(), 401);
+  }
+
+  #[tokio::test]
+  async fn get_doc_snapshot_and_updates_returns_both_in_one_call() {
+    let storage = get_storage().await;
+
+    let empty = storage
+      .get_doc_snapshot_and_updates("missing".to_string())
+      .await
+      .unwrap();
+    assert!(empty.snapshot.is_none());
+    assert!(empty.updates.is_empty());
+
+    storage
+      .set_doc_snapshot(DocRecord {
+        doc_id: "doc1".to_string(),
+        bin: Into::<Data>::into(vec![1, 2, 3]),
+        timestamp: Utc::now().naive_utc(),
+      })
+      .await
+      .unwrap();
+    storage.push_update("doc1".to_string(), vec![4, 5]).await.unwrap();
+    storage.push_update("doc1".to_string(), vec![6, 7]).await.unwrap();
+
+    let combined = storage.get_doc_snapshot_and_updates("doc1".to_string()).await.unwrap();
+    assert_eq!(combined.snapshot.unwrap().bin.to_vec(), vec![1, 2, 3]);
+    assert_eq!(combined.updates.len(), 2);
+    assert_eq!(combined.updates[0].bin.to_vec(), vec![4, 5]);
+    assert_eq!(combined.updates[1].bin.to_vec(), vec![6, 7]);
   }
 }

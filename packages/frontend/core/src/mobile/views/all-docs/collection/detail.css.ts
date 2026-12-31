@@ -2,9 +2,9 @@ import { bodyEmphasized } from '@toeverything/theme/typography';
 import { style } from '@vanilla-extract/css';
 
 export const header = style({
-  background:
-    'linear-gradient(180deg, rgba(23, 25, 20, 0.98), rgba(16, 17, 15, 0.94))',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
+  borderBottom: '1px solid var(--affine-border-color)',
 });
 
 export const headerContent = style([
@@ -13,11 +13,11 @@ export const headerContent = style([
     display: 'flex',
     alignItems: 'center',
     gap: 8,
-    color: '#ebe4d5',
+    color: 'var(--affine-text-primary-color)',
   },
 ]);
 
 export const headerIcon = style({
   fontSize: 24,
-  color: 'rgba(235, 228, 213, 0.72)',
+  color: 'var(--affine-icon-color)',
 });

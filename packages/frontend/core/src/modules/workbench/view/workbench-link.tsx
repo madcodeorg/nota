@@ -1,10 +1,18 @@
 import { useDraggable } from '@nota/component';
 import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
+import { DocsService } from '@nota/core/modules/doc';
 import type { AffineDNDData, AffineDNDEntity } from '@nota/core/types/dnd';
 import { inferOpenMode as inferOpenAt } from '@nota/core/utils';
-import { useLiveData, useServices } from '@nota/infra';
+import { useLiveData, useServiceOptional, useServices } from '@nota/infra';
 import { type To } from 'history';
-import { forwardRef, type MouseEvent } from 'react';
+import {
+  forwardRef,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 
 import { resolveRouteLinkMeta } from '../../navigation/utils';
 import { WorkbenchService } from '../services/workbench';
@@ -46,19 +54,80 @@ function resolveToEntity(
   return undefined;
 }
 
+const PRELOAD_HOVER_DELAY_MS = 35;
+
 export const WorkbenchLink = forwardRef<HTMLAnchorElement, WorkbenchLinkProps>(
   function WorkbenchLink(
-    { to, onClick, draggable = true, replaceHistory, ...other },
+    {
+      to,
+      onClick,
+      onPointerEnter,
+      onPointerLeave,
+      onFocus,
+      draggable = true,
+      replaceHistory,
+      ...other
+    },
     ref
   ) {
     const { workbenchService } = useServices({
       WorkbenchService,
     });
+    const docsService = useServiceOptional(DocsService);
     const workbench = workbenchService.workbench;
     const basename = useLiveData(workbench.basename$);
     const stringTo =
       typeof to === 'string' ? to : `${to.pathname}${to.search}${to.hash}`;
     const link = basename + stringTo;
+    const entity = useMemo(() => resolveToEntity(to, basename), [to, basename]);
+    const preloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const cancelPreload = useCallback(() => {
+      if (preloadTimerRef.current !== null) {
+        clearTimeout(preloadTimerRef.current);
+        preloadTimerRef.current = null;
+      }
+    }, []);
+
+    useEffect(() => cancelPreload, [cancelPreload]);
+
+    const schedulePreload = useCallback(() => {
+      if (!docsService || entity?.type !== 'doc') {
+        return;
+      }
+      cancelPreload();
+      preloadTimerRef.current = setTimeout(() => {
+        preloadTimerRef.current = null;
+        docsService.preloadDoc(entity.id);
+      }, PRELOAD_HOVER_DELAY_MS);
+    }, [cancelPreload, docsService, entity]);
+
+    const handlePointerEnter = useCallback(
+      (event: React.PointerEvent<HTMLAnchorElement>) => {
+        schedulePreload();
+        onPointerEnter?.(event);
+      },
+      [onPointerEnter, schedulePreload]
+    );
+
+    const handlePointerLeave = useCallback(
+      (event: React.PointerEvent<HTMLAnchorElement>) => {
+        cancelPreload();
+        onPointerLeave?.(event);
+      },
+      [cancelPreload, onPointerLeave]
+    );
+
+    const handleFocus = useCallback(
+      (event: React.FocusEvent<HTMLAnchorElement>) => {
+        if (docsService && entity?.type === 'doc') {
+          docsService.preloadDoc(entity.id);
+        }
+        onFocus?.(event);
+      },
+      [docsService, entity, onFocus]
+    );
+
     const handleClick = useAsyncCallback(
       async (event: React.MouseEvent<HTMLAnchorElement>) => {
         // a trick to prevent click from modal overlay propagation
@@ -66,6 +135,7 @@ export const WorkbenchLink = forwardRef<HTMLAnchorElement, WorkbenchLinkProps>(
           return;
         }
 
+        cancelPreload();
         onClick?.(event);
         if (event.defaultPrevented) {
           return;
@@ -78,13 +148,13 @@ export const WorkbenchLink = forwardRef<HTMLAnchorElement, WorkbenchLinkProps>(
         event.preventDefault();
         event.stopPropagation();
       },
-      [onClick, replaceHistory, to, workbench]
+      [cancelPreload, onClick, replaceHistory, to, workbench]
     );
 
     const { dragRef } = useDraggable<AffineDNDData>(() => {
       return {
         data: {
-          entity: resolveToEntity(to, basename),
+          entity,
           from: {
             at: 'workbench:link',
             to: stringTo,
@@ -93,7 +163,7 @@ export const WorkbenchLink = forwardRef<HTMLAnchorElement, WorkbenchLinkProps>(
         canDrag:
           typeof draggable === 'boolean' ? draggable : draggable === 'true',
       };
-    }, [to, basename, stringTo, draggable]);
+    }, [entity, stringTo, draggable]);
 
     return (
       <a
@@ -107,6 +177,9 @@ export const WorkbenchLink = forwardRef<HTMLAnchorElement, WorkbenchLinkProps>(
           }
         }}
         href={link}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        onFocus={handleFocus}
         onClick={handleClick}
         onAuxClick={handleClick}
       />

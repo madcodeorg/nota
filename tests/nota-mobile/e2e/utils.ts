@@ -1,24 +1,14 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export async function expandCollapsibleSection(page: Page, name: string) {
-  const divider = page.locator(`[data-collapsible]:has-text("${name}")`);
-  // oxlint-disable-next-line prefer-dom-node-dataset
-  if ((await divider.getAttribute('data-collapsed')) === 'true') {
-    await divider.click();
-  }
-  await expect(divider).toHaveAttribute('data-collapsed', 'false');
-  const section = divider.locator(
-    '~ [data-testid="collapsible-section-content"]'
-  );
-  await expect(section).toBeVisible();
-  return section;
-}
-
-/**
- * Click header "<" button
- */
-export async function pageBack(page: Page) {
-  await page.getByTestId('page-header-back').tap();
+export async function openHomeSection(
+  page: Page,
+  name: 'folders' | 'favorites' | 'tags'
+) {
+  const hub = page.getByTestId('home-workspace-hub');
+  const tab = hub.getByTestId(`home-tab-${name}`);
+  await tab.tap();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  return hub;
 }
 
 export async function getAttrOfActiveElement(
@@ -44,13 +34,15 @@ export async function openNavigationPanelNodeMenu(page: Page, node: Locator) {
 
 export async function openTab(
   page: Page,
-  name: 'home' | 'all' | 'Journal' | 'New Page'
+  name: 'Home' | 'Library' | 'Journal' | 'New note' | 'Nota AI'
 ) {
   const tab = page.locator('#app-tabs').getByRole('tab', { name });
   await expect(tab).toBeVisible();
   await tab.click();
 
-  // oxlint-disable-next-line prefer-dom-node-dataset
-  const isActive = await tab.getAttribute('data-active');
-  expect(isActive).toBe('true');
+  if (name === 'New note') {
+    await expect(page.locator('.affine-page-viewport')).toBeVisible();
+  } else {
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  }
 }

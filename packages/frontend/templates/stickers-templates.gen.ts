@@ -1810,7 +1810,7 @@ const templates = {
         name: "Nota",
         cover: stickerCover210,
         content: stickerContent210,
-        hash: "i3piAMnoD4STQnEjTrAe_ZRdwHcD34n-sJZY8IN1blg=",
+        hash: "YfSJtjsPHab51iVlUIM0mmm_b5fQ3eP334E4pf9Wl3k=",
       }),
      buildStickerTemplate({
         name: "Notice",

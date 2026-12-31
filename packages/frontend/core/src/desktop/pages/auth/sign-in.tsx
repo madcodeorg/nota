@@ -66,6 +66,8 @@ export const SignIn = ({
     <SignInPageContainer>
       <div style={{ maxWidth: '400px', width: '100%', zIndex: 1 }}>
         <SignInPanel
+          standalone
+          redirect={!!redirectUrl}
           onSkip={handleClose}
           onAuthenticated={handleAuthenticated}
           initStep={initStep}

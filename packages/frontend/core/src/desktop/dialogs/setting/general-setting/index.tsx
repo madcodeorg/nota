@@ -41,12 +41,6 @@ export const useGeneralSettingList = (): GeneralSettingList => {
   return useMemo(() => {
     const settings: GeneralSettingList = [
       {
-        key: 'setup',
-        title: 'Set up Nota',
-        icon: <PenIcon />,
-        testId: 'setup-panel-trigger',
-      },
-      {
         key: 'appearance',
         title: t['com.affine.settings.appearance'](),
         icon: <AppearanceIcon />,
@@ -66,8 +60,7 @@ export const useGeneralSettingList = (): GeneralSettingList => {
       },
     ];
     if (enableEditorSettings) {
-      // add editor settings to second position
-      settings.splice(1, 0, {
+      settings.unshift({
         key: 'editor',
         title: t['com.affine.settings.editorSettings'](),
         icon: <PenIcon />,
@@ -139,7 +132,11 @@ export const GeneralSetting = ({
     case 'meetings':
       return <MeetingsSettings />;
     case 'about':
-      return <AboutAffine />;
+      return (
+        <AboutAffine
+          onOpenSetup={() => onChangeSettingState({ activeTab: 'setup' })}
+        />
+      );
     case 'backup':
       return <BackupSettingPanel />;
     default:

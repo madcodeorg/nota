@@ -1,18 +1,12 @@
 package app.nota.pro.utils.logger
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
-import app.nota.pro.BuildConfig
-import app.nota.pro.service.CookieStore
-import com.google.firebase.ktx.Firebase
-import com.google.firebase.storage.ktx.storage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
@@ -23,59 +17,21 @@ import java.util.Locale
 
 class FileTree(context: Context) : Timber.Tree() {
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val logDirectory: File = File(context.filesDir, "logs")
-    private val currentLogFile: File
+    private val timestampFormat by lazy {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    }
 
-    init {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    private val currentLogFile by lazy {
+        val logDirectory = File(context.filesDir, "logs")
         if (!logDirectory.exists()) {
             logDirectory.mkdirs()
         }
-        val today = dateFormat.format(Date())
-        currentLogFile = File(logDirectory, "$today.log")
-        if (!currentLogFile.exists()) {
-            try {
-                currentLogFile.createNewFile()
-            } catch (e: IOException) {
-                Timber.e(e, "Create log file fail.")
-            }
-        }
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        File(logDirectory, "$today.log")
     }
-
-    suspend fun checkAndUploadOldLogs(server: HttpUrl) {
-        val today = dateFormat.format(Date())
-        logDirectory.listFiles()?.forEach { file ->
-            val fileName = file.name
-            if (fileName.endsWith(".log") && !fileName.startsWith(today)) {
-                uploadLogToFirebase(server, file)
-            }
-        }
-    }
-
-    private suspend fun uploadLogToFirebase(server: HttpUrl, file: File) =
-        suspendCancellableCoroutine { continuation ->
-            val user = CookieStore.getCookie(server, CookieStore.AFFINE_USER_ID)
-                ?: return@suspendCancellableCoroutine
-            val storageRef = Firebase.storage.reference
-            val logFileRef = storageRef.child("android_log/$user/${file.name}")
-
-            val uploadTask = logFileRef.putFile(Uri.fromFile(file))
-            uploadTask.addOnSuccessListener {
-                if (file.delete()) {
-                    if (continuation.isActive) continuation.resume(true) { _, _, _ -> }
-                } else {
-                    if (continuation.isActive) continuation.resume(false) { _, _, _ -> }
-                }
-            }.addOnFailureListener { e ->
-                if (continuation.isActive) continuation.resume(false) {}
-            }
-
-            continuation.invokeOnCancellation {
-                if (uploadTask.isInProgress) {
-                    uploadTask.cancel()
-                }
-            }
-        }
 
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
         if (priority < Log.INFO) {
@@ -93,25 +49,22 @@ class FileTree(context: Context) : Timber.Tree() {
             .append(" ")
             .append(message)
             .toString()
+        val now = Date()
 
-        MainScope().launch {
+        ioScope.launch {
             try {
-                val timestamp =
-                    SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date())
+                val timestamp = timestampFormat.format(now)
                 val logMessage = "[$timestamp] $log\n"
-                withContext(Dispatchers.IO) {
-                    FileOutputStream(currentLogFile, true).use {
-                        it.write(logMessage.toByteArray())
-                        t?.stackTraceToString()?.let { stacktrace ->
-                            it.write(stacktrace.toByteArray())
-                        }
+                FileOutputStream(currentLogFile, true).use {
+                    it.write(logMessage.toByteArray())
+                    t?.stackTraceToString()?.let { stacktrace ->
+                        it.write(stacktrace.toByteArray())
                     }
                 }
             } catch (e: IOException) {
-                Timber.e(e, "Failed to write to log file")
+                Log.e("FileTree", "Failed to write to log file", e)
             }
         }
-
     }
 
     companion object {

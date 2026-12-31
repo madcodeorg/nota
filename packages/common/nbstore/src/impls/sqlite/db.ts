@@ -17,8 +17,17 @@ export interface SqliteNativeDBOptions {
   readonly id: string;
 }
 
+export interface NativeFtsDocument {
+  indexName: string;
+  docId: string;
+  text: string;
+  index: boolean;
+}
+
 export interface NativeDBApis {
-  connect: (id: string) => Promise<void>;
+  // Desktop returns a reference that must be released on disconnect. Legacy
+  // bridges keep the connection for the lifetime of the native process.
+  connect: (id: string) => Promise<true | void>;
   disconnect: (id: string) => Promise<void>;
   pushUpdate: (id: string, docId: string, update: Uint8Array) => Promise<Date>;
   // Older mobile bridges can keep using canonical storage without exposing history.
@@ -54,6 +63,15 @@ export interface NativeDBApis {
   getDocSnapshot: (id: string, docId: string) => Promise<DocRecord | null>;
   setDocSnapshot: (id: string, snapshot: DocRecord) => Promise<boolean>;
   getDocUpdates: (id: string, docId: string) => Promise<DocRecord[]>;
+  getDocSnapshotAndUpdates?: (
+    id: string,
+    docId: string
+  ) => Promise<{ snapshot?: DocRecord; updates: DocRecord[] }>;
+  compactDoc?: (
+    id: string,
+    merged: DocRecord,
+    observed: { snapshot?: DocRecord; updates: DocRecord[] }
+  ) => Promise<boolean>;
   markUpdatesMerged: (
     id: string,
     docId: string,
@@ -134,10 +152,21 @@ export interface NativeDBApis {
     text: string,
     index: boolean
   ) => Promise<void>;
+  ftsAddDocuments?: (id: string, docs: NativeFtsDocument[]) => Promise<void>;
+  ftsReplaceDocBlocks?: (
+    id: string,
+    owner: string,
+    blockFields: string[],
+    docs: NativeFtsDocument[]
+  ) => Promise<void>;
   ftsDeleteDocument: (
     id: string,
     indexName: string,
     docId: string
+  ) => Promise<void>;
+  ftsDeleteDocuments?: (
+    id: string,
+    targets: Array<{ indexName: string; docId: string }>
   ) => Promise<void>;
   ftsSearch: (
     id: string,
@@ -175,7 +204,7 @@ export function bindNativeDBApis(a: NativeDBApis) {
   apis = a;
 }
 
-export class NativeDBConnection extends AutoReconnectConnection<void> {
+export class NativeDBConnection extends AutoReconnectConnection<true | void> {
   readonly apis: NativeDBApisWrapper;
 
   readonly flavour = this.options.flavour;
@@ -206,6 +235,18 @@ export class NativeDBConnection extends AutoReconnectConnection<void> {
       {},
       {
         get: (_target, key: keyof NativeDBApisWrapper) => {
+          // AsyncCall synthesizes a callable for arbitrary properties. Only
+          // use optional batch operations explicitly advertised by the bridge.
+          if (
+            (key === 'getDocSnapshotAndUpdates' ||
+              key === 'compactDoc' ||
+              key === 'ftsAddDocuments' ||
+              key === 'ftsReplaceDocBlocks' ||
+              key === 'ftsDeleteDocuments') &&
+            !Object.hasOwn(originalApis, key)
+          ) {
+            return undefined;
+          }
           const v = originalApis[key];
           if (!v) return undefined;
 
@@ -223,7 +264,7 @@ export class NativeDBConnection extends AutoReconnectConnection<void> {
   }
 
   override async doConnect() {
-    await this.apis.connect();
+    return this.apis.connect();
   }
 
   override doDisconnect() {

@@ -23,7 +23,7 @@
 @font-face {
   font-family: 'Inter';
   font-display: swap;
-  src: url(../fonts/inter/Inter-VariableFont_slnt,wght.ttf);
+  src: url(../fonts/inter/Inter-VariableFont_slnt,wght.woff2) format('woff2');
   font-weight: 1 999;
 }
 
@@ -34,14 +34,16 @@
   font-family: 'Source Code Pro';
   font-style: normal;
   font-display: swap;
-  src: url(../fonts/source-code-pro/SourceCodePro-VariableFont_wght.ttf);
+  src: url(../fonts/source-code-pro/SourceCodePro-VariableFont_wght.woff2)
+    format('woff2');
 }
 
 @font-face {
   font-family: 'Source Code Pro';
   font-style: italic;
   font-display: swap;
-  src: url(../fonts/source-code-pro/SourceCodePro-Italic-VariableFont_wght.ttf);
+  src: url(../fonts/source-code-pro/SourceCodePro-Italic-VariableFont_wght.woff2)
+    format('woff2');
 }
 
 /*
@@ -52,7 +54,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url(../fonts/kalam/Kalam-Regular.ttf);
+  src: url(../../../core/public/fonts/Kalam-Regular.woff2) format('woff2');
 }
 
 @font-face {
@@ -60,7 +62,7 @@
   font-style: normal;
   font-weight: 300;
   font-display: swap;
-  src: url(../fonts/kalam/Kalam-Light.ttf);
+  src: url(../../../core/public/fonts/Kalam-Light.woff2) format('woff2');
 }
 
 @font-face {
@@ -68,7 +70,7 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url(../fonts/kalam/Kalam-Bold.ttf);
+  src: url(../../../core/public/fonts/Kalam-Bold.woff2) format('woff2');
 }
 
 /*
@@ -95,7 +97,7 @@
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url(../fonts/source-serif-4/SourceSerif4-Medium.ttf);
+  src: url(../fonts/source-serif-4/SourceSerif4-Medium.woff2) format('woff2');
 }
 
 @font-face {
@@ -103,7 +105,8 @@
   font-style: italic;
   font-weight: 500;
   font-display: swap;
-  src: url(../fonts/source-serif-4/SourceSerif4-MediumItalic.ttf);
+  src: url(../fonts/source-serif-4/SourceSerif4-MediumItalic.woff2)
+    format('woff2');
 }
 
 @font-face {
@@ -111,7 +114,7 @@
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url(../fonts/source-serif-4/SourceSerif4-SemiBold.ttf);
+  src: url(../fonts/source-serif-4/SourceSerif4-SemiBold.woff2) format('woff2');
 }
 
 @font-face {
@@ -119,7 +122,8 @@
   font-style: italic;
   font-weight: 600;
   font-display: swap;
-  src: url(../fonts/source-serif-4/SourceSerif4-SemiBoldItalic.ttf);
+  src: url(../fonts/source-serif-4/SourceSerif4-SemiBoldItalic.woff2)
+    format('woff2');
 }
 
 @font-face {
@@ -146,7 +150,7 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url(../fonts/space-mono/SpaceMono-Regular.ttf);
+  src: url(../fonts/space-mono/SpaceMono-Regular.woff2) format('woff2');
 }
 
 @font-face {
@@ -154,7 +158,7 @@
   font-style: italic;
   font-weight: 400;
   font-display: swap;
-  src: url(../fonts/space-mono/SpaceMono-Italic.ttf);
+  src: url(../fonts/space-mono/SpaceMono-Italic.woff2) format('woff2');
 }
 
 @font-face {
@@ -162,7 +166,7 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url(../fonts/space-mono/SpaceMono-Bold.ttf);
+  src: url(../fonts/space-mono/SpaceMono-Bold.woff2) format('woff2');
 }
 
 @font-face {
@@ -170,7 +174,7 @@
   font-style: italic;
   font-weight: 700;
   font-display: swap;
-  src: url(../fonts/space-mono/SpaceMono-BoldItalic.ttf);
+  src: url(../fonts/space-mono/SpaceMono-BoldItalic.woff2) format('woff2');
 }
 
 /*
@@ -189,7 +193,7 @@
   font-style: italic;
   font-weight: 400;
   font-display: swap;
-  src: url(../fonts/ibm-plex-mono/IBMPlexMono-Italic.ttf);
+  src: url(../fonts/ibm-plex-mono/IBMPlexMono-Italic.woff2) format('woff2');
 }
 
 @font-face {
@@ -197,7 +201,7 @@
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url(../fonts/ibm-plex-mono/IBMPlexMono-Bold.ttf);
+  src: url(../fonts/ibm-plex-mono/IBMPlexMono-Bold.woff2) format('woff2');
 }
 
 @font-face {
@@ -205,5 +209,5 @@
   font-style: italic;
   font-weight: 700;
   font-display: swap;
-  src: url(../fonts/ibm-plex-mono/IBMPlexMono-BoldItalic.ttf);
+  src: url(../fonts/ibm-plex-mono/IBMPlexMono-BoldItalic.woff2) format('woff2');
 }

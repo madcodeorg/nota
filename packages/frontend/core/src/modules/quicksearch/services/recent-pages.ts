@@ -27,9 +27,8 @@ export class RecentDocsService extends Service {
   }
 
   getRecentDocs() {
-    const docs = this.docsService.list.docs$.value;
     return this.getRecentDocIds()
-      .map(id => docs.find(doc => doc.id === id))
+      .map(id => this.docsService.list.doc$(id).value)
       .filter((d): d is DocRecord => !!d);
   }
 

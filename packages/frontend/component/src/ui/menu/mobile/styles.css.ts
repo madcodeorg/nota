@@ -18,6 +18,12 @@ export const mobileMenuModal = style({
       minHeight: 0,
       padding: 0,
       overflow: 'hidden',
+      '@media': {
+        '(min-width: 768px)': {
+          maxWidth: 460,
+          borderRadius: 18,
+        },
+      },
     },
   },
 });

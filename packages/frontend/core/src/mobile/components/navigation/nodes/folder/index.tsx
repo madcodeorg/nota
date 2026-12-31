@@ -30,8 +30,7 @@ import { WorkspaceService } from '@nota/core/modules/workspace';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServices } from '@nota/infra';
 import track from '@nota/track';
-import { difference } from 'lodash-es';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 
 import { AddItemPlaceholder } from '../../layouts/add-item-placeholder';
 import { NavigationPanelTreeNode } from '../../tree/node';
@@ -41,76 +40,82 @@ import { NavigationPanelTagNode } from '../tag';
 import { FolderCreateTip, FolderRenameSubMenu } from './dialog';
 import { FavoriteFolderOperation } from './operations';
 
-export const NavigationPanelFolderNode = ({
-  nodeId,
-  operations,
-  parentPath,
-}: {
-  nodeId: string;
-  operations?:
-    | NodeOperation[]
-    | ((type: string, node: FolderNode) => NodeOperation[]);
-  parentPath: string[];
-}) => {
-  const { organizeService } = useServices({
-    OrganizeService,
-  });
-  const node = useLiveData(organizeService.folderTree.folderNode$(nodeId));
-  const type = useLiveData(node?.type$);
-  const data = useLiveData(node?.data$);
+export const NavigationPanelFolderNode = memo(
+  function NavigationPanelFolderNode({
+    nodeId,
+    operations,
+    parentPath,
+  }: {
+    nodeId: string;
+    operations?:
+      NodeOperation[] | ((type: string, node: FolderNode) => NodeOperation[]);
+    parentPath: string[];
+  }) {
+    const { organizeService } = useServices({
+      OrganizeService,
+    });
+    const node = useLiveData(
+      useMemo(
+        () => organizeService.folderTree.folderNode$(nodeId),
+        [nodeId, organizeService.folderTree]
+      )
+    );
+    const type = useLiveData(node?.type$);
+    const data = useLiveData(node?.data$);
 
-  const additionalOperations = useMemo(() => {
-    if (!type || !node) {
+    const additionalOperations = useMemo(() => {
+      if (!type || !node) {
+        return;
+      }
+      if (typeof operations === 'function') {
+        return operations(type, node);
+      }
+      return operations;
+    }, [node, operations, type]);
+
+    if (!node) {
       return;
     }
-    if (typeof operations === 'function') {
-      return operations(type, node);
-    }
-    return operations;
-  }, [node, operations, type]);
 
-  if (!node) {
+    if (type === 'folder') {
+      return (
+        <NavigationPanelFolderNodeFolder
+          node={node}
+          operations={additionalOperations}
+          parentPath={parentPath}
+        />
+      );
+    }
+    if (!data) return null;
+    if (type === 'doc') {
+      return (
+        <NavigationPanelDocNode
+          docId={data}
+          operations={additionalOperations}
+          parentPath={parentPath}
+        />
+      );
+    } else if (type === 'collection') {
+      return (
+        <NavigationPanelCollectionNode
+          collectionId={data}
+          operations={additionalOperations}
+          parentPath={parentPath}
+        />
+      );
+    } else if (type === 'tag') {
+      return (
+        <NavigationPanelTagNode
+          tagId={data}
+          operations={additionalOperations}
+          parentPath={parentPath}
+        />
+      );
+    }
+
     return;
   }
-
-  if (type === 'folder') {
-    return (
-      <NavigationPanelFolderNodeFolder
-        node={node}
-        operations={additionalOperations}
-        parentPath={parentPath}
-      />
-    );
-  }
-  if (!data) return null;
-  if (type === 'doc') {
-    return (
-      <NavigationPanelDocNode
-        docId={data}
-        operations={additionalOperations}
-        parentPath={parentPath}
-      />
-    );
-  } else if (type === 'collection') {
-    return (
-      <NavigationPanelCollectionNode
-        collectionId={data}
-        operations={additionalOperations}
-        parentPath={parentPath}
-      />
-    );
-  } else if (type === 'tag') {
-    return (
-      <NavigationPanelTagNode
-        tagId={data}
-        operations={additionalOperations}
-        parentPath={parentPath}
-      />
-    );
-  }
-
-  return;
-};
+);
 
 const NavigationPanelFolderIcon: NavigationPanelTreeNodeIcon = ({
   collapsed,
@@ -152,7 +157,12 @@ const NavigationPanelFolderNodeFolder = ({
     () => [...parentPath, `folder-${node.id}`],
     [parentPath, node.id]
   );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    useMemo(
+      () => navigationPanelService.collapsed$(path),
+      [navigationPanelService, path]
+    )
+  );
   const setCollapsed = useCallback(
     (value: boolean) => {
       navigationPanelService.setCollapsed(path, value);
@@ -176,7 +186,7 @@ const NavigationPanelFolderNodeFolder = ({
     });
   }, [name, node, t]);
 
-  const children = useLiveData(node.sortedChildren$);
+  const children = useLiveData(collapsed ? null : node.sortedChildren$);
 
   const handleRename = useCallback(
     (newName: string) => {
@@ -207,9 +217,10 @@ const NavigationPanelFolderNodeFolder = ({
 
   const handleAddToFolder = useCallback(
     (type: 'doc' | 'collection' | 'tag') => {
-      const initialIds = children
-        .filter(node => node.type$.value === type)
-        .map(node => node.data$.value)
+      const currentChildren = node.sortedChildren$.value;
+      const initialIds = currentChildren
+        .filter(child => child.type$.value === type)
+        .map(child => child.data$.value)
         .filter(Boolean) as string[];
       const selector =
         type === 'doc'
@@ -226,17 +237,21 @@ const NavigationPanelFolderNodeFolder = ({
           if (selectedIds === undefined) {
             return;
           }
-          const newItemIds = difference(selectedIds, initialIds);
-          const removedItemIds = difference(initialIds, selectedIds);
-          const removedItems = children.filter(
-            node =>
-              !!node.data$.value && removedItemIds.includes(node.data$.value)
+          const initialSet = new Set(initialIds);
+          const selectedSet = new Set(selectedIds);
+          const newItemIds = selectedIds.filter(id => !initialSet.has(id));
+          const removedItemIds = new Set(
+            initialIds.filter(id => !selectedSet.has(id))
+          );
+          const removedItems = currentChildren.filter(
+            child =>
+              !!child.data$.value && removedItemIds.has(child.data$.value)
           );
 
           newItemIds.forEach(id => {
             node.createLink(type, id, node.indexAt('after'));
           });
-          removedItems.forEach(node => node.delete());
+          removedItems.forEach(child => child.delete());
           const updated = newItemIds.length + removedItems.length;
           updated && setCollapsed(false);
         }
@@ -246,7 +261,7 @@ const NavigationPanelFolderNodeFolder = ({
         target: type,
       });
     },
-    [children, node, setCollapsed, workspaceDialogService]
+    [node, setCollapsed, workspaceDialogService]
   );
 
   const createSubTipRenderer = useCallback(
@@ -434,7 +449,7 @@ const NavigationPanelFolderNodeFolder = ({
       aria-label={name}
       data-role="navigation-panel-folder"
     >
-      {children.map(child => (
+      {(children ?? []).map(child => (
         <NavigationPanelFolderNode
           key={child.id}
           nodeId={child.id as string}

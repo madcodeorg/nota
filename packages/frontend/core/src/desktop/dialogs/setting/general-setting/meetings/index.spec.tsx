@@ -257,10 +257,7 @@ const missingModelDiagnostic =
 
 function model(
   downloadStatus:
-    | 'not_started'
-    | 'queued'
-    | 'downloading'
-    | 'downloaded' = 'not_started',
+    'not_started' | 'queued' | 'downloading' | 'downloaded' = 'not_started',
   progress = 0,
   languageDetection: 'automatic' | 'fixed' | 'selectable' = 'automatic'
 ) {
@@ -615,9 +612,7 @@ describe('meeting permission settings', () => {
     const row = heading.parentElement!;
     expect(within(row).getByText('Checked on start')).toBeTruthy();
     expect(
-      within(row).getByText(
-        'Captures sound played through your default Windows output device. Access is checked when recording starts.'
-      )
+      within(row).getByText('Records the default Windows audio output.')
     ).toBeTruthy();
     expect(within(row).queryByRole('button')).toBeNull();
     expect(mocks.meeting.askForMeetingPermission).not.toHaveBeenCalled();
@@ -1078,9 +1073,7 @@ describe('meeting transcription settings', () => {
       screen.queryByRole('button', { name: 'Transcription language' })
     ).toBeNull();
     expect(
-      screen.getByText(
-        'This model supports a fixed language. Choose a multilingual model for other languages.'
-      )
+      screen.getByText('Choose a multilingual model for other languages.')
     ).toBeTruthy();
     expect(requests('/api/ai/settings')).toHaveLength(1);
   });

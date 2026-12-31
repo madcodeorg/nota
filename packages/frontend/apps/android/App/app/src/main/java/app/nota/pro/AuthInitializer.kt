@@ -1,11 +1,12 @@
 package app.nota.pro
 
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import app.nota.pro.service.CookieStore
 import app.nota.pro.utils.dataStore
 import app.nota.pro.utils.get
 import app.nota.pro.utils.getCurrentServerBaseUrl
-import app.nota.pro.utils.logger.FileTree
 import com.getcapacitor.Bridge
 import com.getcapacitor.WebViewListener
 import kotlinx.coroutines.Dispatchers
@@ -14,13 +15,23 @@ import kotlinx.coroutines.launch
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 
 object AuthInitializer {
 
     fun initialize(bridge: Bridge) {
+        val initialized = AtomicBoolean(false)
         bridge.addWebViewListener(object : WebViewListener() {
             override fun onPageLoaded(webView: WebView?) {
-                bridge.removeWebViewListener(this)
+                if (!initialized.compareAndSet(false, true)) {
+                    return
+                }
+                // Defer listener removal until after BridgeWebViewClient.onPageFinished finishes
+                // iterating bridge.webViewListeners (avoids ConcurrentModificationException in Capacitor 8).
+                val listener = this
+                Handler(Looper.getMainLooper()).post {
+                    bridge.removeWebViewListener(listener)
+                }
                 MainScope().launch(Dispatchers.IO) {
                     try {
                         val server = bridge.getCurrentServerBaseUrl().toHttpUrl()
@@ -44,7 +55,6 @@ object AuthInitializer {
                                 ?: error("Parse csrf token cookie fail:[ cookie = $csrfCookieStr ]"),
                         )
                         CookieStore.saveCookies(server.host, cookies)
-                        FileTree.get()?.checkAndUploadOldLogs(server)
                     } catch (e: Exception) {
                         Timber.w(e, "[init] load persistent cookies fail.")
                     }

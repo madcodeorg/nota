@@ -1,7 +1,7 @@
 {
   "name": "@nota/nbstore",
   "type": "module",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "private": true,
   "sideEffects": false,
   "exports": {
@@ -12,6 +12,7 @@
     "./broadcast-channel": "./src/impls/broadcast-channel/index.ts",
     "./idb/v1": "./src/impls/idb/v1/index.ts",
     "./cloud": "./src/impls/cloud/index.ts",
+    "./e2ee": "./src/e2ee/index.ts",
     "./google-drive": "./src/impls/google-drive/index.ts",
     "./sqlite": "./src/impls/sqlite/index.ts",
     "./sqlite/v1": "./src/impls/sqlite/v1/index.ts",
@@ -23,7 +24,7 @@
     "@nota/reader": "workspace:*",
     "eventemitter2": "^6.4.9",
     "graphemer": "^1.4.0",
-    "lib0": "^0.2.119",
+    "lib0": "^0.2.121",
     "lodash-es": "^4.18.1",
     "nanoid": "^5.1.16",
     "rxjs": "^7.8.2",
@@ -35,7 +36,7 @@
     "@blocksuite/affine": "workspace:*",
     "@nota/error": "workspace:*",
     "@nota/graphql": "workspace:*",
-    "fake-indexeddb": "^6.2.7",
+    "fake-indexeddb": "^6.2.9",
     "idb": "^8.0.4",
     "socket.io-client": "^4.8.4",
     "vitest": "^4.1.12"

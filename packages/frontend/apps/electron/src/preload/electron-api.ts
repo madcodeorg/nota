@@ -4,8 +4,6 @@ import type { MessagePort } from 'node:worker_threads';
 import type { EventBasedChannel } from 'async-call-rpc';
 import { AsyncCall } from 'async-call-rpc';
 import { ipcRenderer } from 'electron';
-import { Subject } from 'rxjs';
-import { z } from 'zod';
 
 import {
   type ExposedMeta,
@@ -17,16 +15,14 @@ import {
 } from '../shared/type';
 
 type Schema =
-  | 'nota'
-  | 'nota-canary'
-  | 'nota-beta'
-  | 'nota-internal'
-  | 'nota-dev';
+  'nota' | 'nota-canary' | 'nota-beta' | 'nota-internal' | 'nota-dev';
 
-// todo: remove duplicated codes
-const ReleaseTypeSchema = z.enum(['stable', 'beta', 'canary', 'internal']);
+const VALID_BUILD_TYPES = new Set(['stable', 'beta', 'canary', 'internal']);
 const envBuildType = (process.env.BUILD_TYPE || 'canary').trim().toLowerCase();
-const buildType = ReleaseTypeSchema.parse(envBuildType);
+if (!VALID_BUILD_TYPES.has(envBuildType)) {
+  throw new Error(`Invalid BUILD_TYPE: ${envBuildType}`);
+}
+const buildType = envBuildType as 'stable' | 'beta' | 'canary' | 'internal';
 const isDev = process.env.NODE_ENV === 'development';
 let scheme =
   buildType === 'stable' ? 'nota' : (`nota-${envBuildType}` as Schema);
@@ -190,7 +186,7 @@ const createMessagePortChannel = (port: MessagePort): EventBasedChannel => {
 };
 
 function getHelperAPIs() {
-  const events$ = new Subject<{ channel: string; args: any[] }>();
+  const eventListeners = new Map<string, Set<(...args: any[]) => void>>();
   const meta: ExposedMeta | null = (() => {
     const val = process.argv
       .find(arg => arg.startsWith('--helper-exposed-meta='))
@@ -201,7 +197,12 @@ function getHelperAPIs() {
 
   const rendererToHelperServer: RendererToHelper = {
     postEvent: (channel, ...args) => {
-      events$.next({ channel, args });
+      const listeners = eventListeners.get(channel);
+      if (listeners) {
+        for (const listener of listeners) {
+          listener(...args);
+        }
+      }
     },
   };
 
@@ -217,14 +218,19 @@ function getHelperAPIs() {
   };
 
   const toHelperEventSubscriber = (namespace: string, name: string) => {
+    const channel = `${namespace}:${name}`;
     return (callback: (...args: any[]) => void) => {
-      const subscription = events$.subscribe(({ channel, args }) => {
-        if (channel === `${namespace}:${name}`) {
-          callback(...args);
-        }
-      });
+      let listeners = eventListeners.get(channel);
+      if (!listeners) {
+        listeners = new Set();
+        eventListeners.set(channel, listeners);
+      }
+      listeners.add(callback);
       return () => {
-        subscription.unsubscribe();
+        listeners?.delete(callback);
+        if (listeners?.size === 0) {
+          eventListeners.delete(channel);
+        }
       };
     };
   };

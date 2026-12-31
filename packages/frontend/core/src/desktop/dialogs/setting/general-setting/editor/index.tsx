@@ -10,10 +10,7 @@ export const EditorSettings = () => {
 
   return (
     <>
-      <SettingHeader
-        title={t['com.affine.settings.editorSettings.title']()}
-        subtitle={t['com.affine.settings.editorSettings.subtitle']()}
-      />
+      <SettingHeader title={t['com.affine.settings.editorSettings.title']()} />
       <General />
       <Page />
       <Edgeless />

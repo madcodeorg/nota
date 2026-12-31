@@ -35,7 +35,19 @@ beforeEach(() => {
   resetTrackerState();
 });
 
+test('starting and resetting Nota creates no tracking identifiers', () => {
+  tracker.init();
+  tracker.reset();
+  tracker.track('test_event');
+  expect(tracker.has_opted_out_tracking()).toBe(true);
+  expect(sendTelemetryEvent).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+  expect(sessionStorage.length).toBe(0);
+});
+
 describe('tracker session signals', () => {
+  beforeEach(() => tracker.opt_in_tracking());
+
   test('sends first_visit and session_start on first event', () => {
     tracker.track('test_event');
 

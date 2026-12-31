@@ -1,11 +1,10 @@
 package app.nota.pro.service
 
+import app.nota.pro.BuildConfig
 import app.nota.pro.NotaApp
 import app.nota.pro.CapacitorConfig
 import app.nota.pro.utils.dataStore
 import app.nota.pro.utils.set
-import com.google.firebase.crashlytics.ktx.crashlytics
-import com.google.firebase.ktx.Firebase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -44,7 +43,11 @@ object OkHttp {
         .addInterceptor(HttpLoggingInterceptor { msg ->
             Timber.d(msg)
         }.apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
         })
         .build()
 
@@ -67,7 +70,6 @@ object CookieStore {
             cookies.find { it.name == AFFINE_USER_ID }?.let {
                 Timber.d("Update user id [${it.value}]")
                 NotaApp.context().dataStore.set(host + AFFINE_USER_ID, it.toString())
-                Firebase.crashlytics.setUserId(it.value)
             }
             cookies.find { it.name == AFFINE_CSRF_TOKEN }?.let {
                 NotaApp.context().dataStore.set(host + AFFINE_CSRF_TOKEN, it.toString())

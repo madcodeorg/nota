@@ -32,7 +32,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Nota requires access to the camera to capture images and insert them into your documents"
+            "value" : "Nota uses the camera to scan pairing QR codes and take photos for your notes."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Privacy - Microphone Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nota uses your microphone to record voice notes and meetings when you tap Start recording."
           }
         }
       }
@@ -49,14 +61,14 @@
         }
       }
     },
-    "NSUserTrackingUsageDescription" : {
-      "comment" : "Privacy - Tracking Usage Description",
-      "extractionState" : "manual",
+    "NSSpeechRecognitionUsageDescription" : {
+      "comment" : "Privacy - Speech Recognition Usage Description",
+      "extractionState" : "extracted_with_value",
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rest assured, enabling this permission won't access your private info on other sites. It's only used to identify your device and improve security and product experience."
+            "state" : "new",
+            "value" : "Nota uses speech recognition to show live captions while you record voice notes and meetings."
           }
         }
       }

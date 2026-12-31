@@ -1,91 +1,54 @@
-import { ArrowRightSmallIcon } from '@blocksuite/icons/rc';
-import { Avatar } from '@nota/component';
-import {
-  type AccountDisplayInfo,
-  useAccountDisplay,
-} from '@nota/core/components/hooks/use-account-display';
-import { GlobalDialogService } from '@nota/core/modules/dialogs';
-import { GoogleAuthService } from '@nota/core/modules/google-auth';
-import { useService } from '@nota/infra';
-import { type ReactNode } from 'react';
+import { AccountIcon, ArrowRightSmallIcon } from '@blocksuite/icons/rc';
+import { Avatar } from '@nota/component/ui/avatar';
+import { useAccountDisplay } from '@nota/core/components/hooks/use-account-display';
+import { NotaProfile } from '@nota/core/desktop/dialogs/setting/account-setting';
+import { useState } from 'react';
 
 import { SettingGroup } from '../group';
+import * as settings from '../style.css';
+import { SwipeDialog } from '../swipe-dialog';
 import * as styles from './style.css';
 
-export const UserProfile = () => {
+export const UserProfile = ({
+  initiallyOpen = false,
+}: {
+  initiallyOpen?: boolean;
+}) => {
   const account = useAccountDisplay();
+  const [open, setOpen] = useState(initiallyOpen);
 
-  return account ? (
-    <AuthorizedUserProfile account={account} />
-  ) : (
-    <UnauthorizedUserProfile />
-  );
-};
-
-const BaseLayout = ({
-  avatar,
-  title,
-  caption,
-  onClick,
-}: {
-  avatar: ReactNode;
-  title: ReactNode;
-  caption: ReactNode;
-  onClick?: () => void;
-}) => {
   return (
-    <SettingGroup contentStyle={{ padding: '10px 8px 10px 10px' }}>
-      <div className={styles.profile} onClick={onClick}>
-        <div className={styles.avatarWrapper}>{avatar}</div>
-        <div className={styles.content}>
-          <div className={styles.title}>{title}</div>
-          <div className={styles.caption}>{caption}</div>
+    <>
+      <SettingGroup>
+        <button
+          type="button"
+          className={styles.profile}
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          {account ? (
+            <Avatar size={44} name={account.name} url={account.avatar} />
+          ) : (
+            <span className={styles.signInAvatar} aria-hidden="true">
+              <AccountIcon />
+            </span>
+          )}
+          <span className={styles.content}>
+            <span className={styles.title}>
+              {account?.name ?? 'Sign in to Nota'}
+            </span>
+            {account ? (
+              <span className={styles.caption}>{account.email}</span>
+            ) : null}
+          </span>
+          <ArrowRightSmallIcon className={styles.suffixIcon} aria-hidden />
+        </button>
+      </SettingGroup>
+      <SwipeDialog title="Nota account" open={open} onOpenChange={setOpen}>
+        <div className={settings.root}>
+          <NotaProfile />
         </div>
-        <ArrowRightSmallIcon className={styles.suffixIcon} />
-      </div>
-    </SettingGroup>
-  );
-};
-
-const AuthorizedUserProfile = ({
-  account,
-}: {
-  account: AccountDisplayInfo;
-}) => {
-  const googleAuthService = useService(GoogleAuthService);
-
-  return (
-    <BaseLayout
-      avatar={
-        <Avatar
-          size={48}
-          rounded={4}
-          url={account?.avatar}
-          name={account?.name}
-        />
-      }
-      caption={<span className={styles.emailInfo}>{account.email ?? ''}</span>}
-      title={
-        <div className={styles.nameWithTag}>
-          <span className={styles.name}>{account.name}</span>
-        </div>
-      }
-      onClick={() => {
-        googleAuthService.disconnect().catch(console.error);
-      }}
-    />
-  );
-};
-
-const UnauthorizedUserProfile = () => {
-  const globalDialogService = useService(GlobalDialogService);
-
-  return (
-    <BaseLayout
-      onClick={() => globalDialogService.open('sign-in', {})}
-      avatar={<Avatar size={48} rounded={4} />}
-      title="Sign in with Google"
-      caption="Connect Drive and Calendar"
-    />
+      </SwipeDialog>
+    </>
   );
 };

@@ -50,23 +50,11 @@ export class AffineBlockDiffWidgetForBlock extends WidgetComponent {
     }
   `;
   private _setDeletedStyle(blockId: string) {
-    const deleted = document.querySelector<HTMLDivElement>(
-      `[data-block-id="${blockId}"]`
-    );
-    if (!deleted) {
-      return;
-    }
-    deleted.classList.add('ai-block-diff-deleted');
+    this.std.view.getBlock(blockId)?.classList.add('ai-block-diff-deleted');
   }
 
   private _clearDeletedStyle(blockId: string) {
-    const block = document.querySelector<HTMLDivElement>(
-      `[data-block-id="${blockId}"]`
-    );
-    if (!block) {
-      return;
-    }
-    block.classList.remove('ai-block-diff-deleted');
+    this.std.view.getBlock(blockId)?.classList.remove('ai-block-diff-deleted');
   }
 
   private _renderDelete(blockId: string) {

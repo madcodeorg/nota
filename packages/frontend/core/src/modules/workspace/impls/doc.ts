@@ -137,6 +137,15 @@ export class DocImpl implements Doc {
     extensions,
     id,
   }: GetStoreOptions = {}) {
+    const existing = this._storeContainer.getExistingStore({
+      id,
+      readonly,
+      query,
+    });
+    if (existing) {
+      return existing;
+    }
+
     const storeExtensions = getStoreManager()
       .config.init()
       .featureFlag(this.workspace.featureFlagService)

@@ -14,6 +14,8 @@ export const NODE_MAJOR_VERSION = 22;
 export const mode = (process.env.NODE_ENV =
   process.env.NODE_ENV || 'development');
 
+const isProduction = mode === 'production';
+
 export const aiBackendConfig = (): BuildOptions => ({
   entryPoints: [resolve(rootDir, 'packages/backend/ai/src/index.ts')],
   outfile: resolve(electronDir, './dist/ai-server.js'),
@@ -21,7 +23,8 @@ export const aiBackendConfig = (): BuildOptions => ({
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  sourcemap: 'linked',
+  minify: isProduction,
+  sourcemap: isProduction ? false : 'linked',
   // CJS has no `import.meta`; the backend uses it to derive a standalone
   // workspace root. Map it to a filename-based URL for packaged/dev bundles.
   banner: {
@@ -118,7 +121,8 @@ export const config = (): BuildOptions => {
     ),
     assetNames: '[name]',
     treeShaking: true,
-    sourcemap: 'linked',
+    minify: isProduction,
+    sourcemap: isProduction ? false : 'linked',
     plugins,
   };
 };

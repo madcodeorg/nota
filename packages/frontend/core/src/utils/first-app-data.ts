@@ -1,7 +1,3 @@
-// the following import is used to ensure the block suite editor effects are run
-import '../blocksuite/block-suite-editor';
-
-import { ZipTransformer } from '@blocksuite/affine/widgets/linked-doc';
 import { DebugLogger } from '@nota/debug';
 import { DEFAULT_WORKSPACE_NAME } from '@nota/env/constant';
 import onboardingUrl from '@nota/templates/onboarding.zip';
@@ -21,7 +17,10 @@ export async function buildShowcaseWorkspace(
   const meta = await workspacesService.create(flavour, async docCollection => {
     docCollection.meta.initialize();
     docCollection.doc.getMap('meta').set('name', workspaceName);
-    const blob = await (await fetch(onboardingUrl)).blob();
+    const [{ ZipTransformer }, blob] = await Promise.all([
+      import('@blocksuite/affine/widgets/linked-doc'),
+      fetch(onboardingUrl).then(res => res.blob()),
+    ]);
 
     await ZipTransformer.importDocs(
       docCollection,

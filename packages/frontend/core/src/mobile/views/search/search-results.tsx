@@ -10,6 +10,7 @@ import * as styles from './style.css';
 export interface SearchResultsProps {
   title: string;
   docs?: DocCardProps['meta'][];
+  onDocOpen?: () => void;
   collections?: UniversalSearchResultItemProps['item'][];
   tags?: UniversalSearchResultItemProps['item'][];
   error?: any;
@@ -25,6 +26,7 @@ const Empty = () => {
 export const SearchResults = ({
   title,
   docs,
+  onDocOpen,
   collections,
   tags,
   error,
@@ -46,7 +48,12 @@ export const SearchResults = ({
           <div className={styles.resBlockScrollContent}>
             <div className={styles.scrollDocsContent}>
               {docs.map(doc => (
-                <DocCard meta={doc} key={doc.id} className={styles.docCard} />
+                <DocCard
+                  meta={doc}
+                  key={doc.id}
+                  className={styles.docCard}
+                  onClick={onDocOpen}
+                />
               ))}
             </div>
           </div>

@@ -1,19 +1,12 @@
-import { Container } from '@blocksuite/affine/global/di';
-import {
-  docLinkBaseURLMiddleware,
-  MarkdownAdapter,
-  titleMiddleware,
-} from '@blocksuite/affine/shared/adapters';
-import { MarkdownTransformer } from '@blocksuite/affine/widgets/linked-doc';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Haptics } from '@capacitor/haptics';
 import { Keyboard, KeyboardStyle } from '@capacitor/keyboard';
-import { getStoreManager } from '@nota/core/blocksuite/manager/store';
 import { AffineContext } from '@nota/core/components/context';
 import { AppFallback } from '@nota/core/mobile/components/app-fallback';
 import { configureMobileModules } from '@nota/core/mobile/modules';
 import { HapticProvider } from '@nota/core/mobile/modules/haptics';
+import { MobileAppContext } from '@nota/core/mobile/modules/native-app';
 import { NavigationGestureProvider } from '@nota/core/mobile/modules/navigation-gesture';
 import { VirtualKeyboardProvider } from '@nota/core/mobile/modules/virtual-keyboard';
 import { router } from '@nota/core/mobile/router';
@@ -25,14 +18,17 @@ import {
   ServerScope,
   ServerService,
   ServersService,
-  SubscriptionService,
 } from '@nota/core/modules/cloud';
 import { DocsService } from '@nota/core/modules/doc';
 import { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import { GlobalContextService } from '@nota/core/modules/global-context';
+import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import { I18nProvider } from '@nota/core/modules/i18n';
 import { LifecycleService } from '@nota/core/modules/lifecycle';
-import { NativePaywallProvider } from '@nota/core/modules/paywall';
+import {
+  AppleSignInProvider,
+  NotaSyncService,
+} from '@nota/core/modules/nota-sync';
 import {
   configureLocalStorageStateStorageImpls,
   NbstoreProvider,
@@ -48,29 +44,37 @@ import {
   WorkspacesService,
 } from '@nota/core/modules/workspace';
 import { configureBrowserWorkspaceFlavours } from '@nota/core/modules/workspace-engine';
-import { getWorkerUrl } from '@nota/env/worker';
-import {
-  refreshSubscriptionMutation,
-  requestApplySubscriptionMutation,
-} from '@nota/graphql';
 import { I18n } from '@nota/i18n';
 import { Framework, FrameworkRoot, getCurrentStore } from '@nota/infra';
 import { OpClient } from '@nota/infra/op';
+import { collectTransferables } from '@nota/mobile-shared/nbstore/rpc';
+import { installMobileSecureApis } from '@nota/mobile-shared/secure-storage';
+import { createMobileUpdates } from '@nota/mobile-shared/updates';
+import { bindNativeDBApis } from '@nota/nbstore/sqlite';
 import { StoreManagerClient } from '@nota/nbstore/worker/client';
 import { setTelemetryTransport } from '@nota/track';
 import { AsyncCall } from 'async-call-rpc';
-import { AppTrackingTransparency } from 'capacitor-plugin-app-tracking-transparency';
 import { useTheme } from 'next-themes';
 import { Suspense, useEffect } from 'react';
 import { RouterProvider } from 'react-router-dom';
 
 import { BlocksuiteMenuConfigProvider } from './bs-menu-config';
 import { ModalConfigProvider } from './modal-config';
+import { getOrCreateNbstoreWorker } from './nbstore-worker-boot';
 import { Auth } from './plugins/auth';
 import { NbStoreNativeDBApis } from './plugins/nbstore';
-import { PayWall } from './plugins/paywall';
-import { writeEndpointToken } from './proxy';
+import { rawFetch, writeEndpointToken } from './proxy';
 import { enableNavigationGesture$ } from './web-navigation-control';
+
+bindNativeDBApis(NbStoreNativeDBApis);
+installMobileSecureApis();
+const mobileApp = {
+  getInfo: CapacitorApp.getInfo,
+  updates:
+    BUILD_CONFIG.mobileUpdateChannel === 'stable'
+      ? createMobileUpdates(rawFetch)
+      : null,
+};
 
 const storeManagerClient = createStoreManagerClient();
 setTelemetryTransport(storeManagerClient.telemetry);
@@ -199,10 +203,8 @@ framework.scope(ServerScope).override(AuthProvider, resolver => {
     },
   };
 });
-framework.impl(NativePaywallProvider, {
-  showPaywall: async (type: 'Pro' | 'AI') => {
-    await PayWall.showPayWall({ type });
-  },
+framework.impl(AppleSignInProvider, {
+  signInWithApple: options => Auth.signInWithApple(options),
 });
 
 const frameworkProvider = framework.provider();
@@ -266,6 +268,15 @@ const frameworkProvider = framework.provider();
   const { doc, release: disposeDoc } = docRef;
 
   try {
+    const [
+      { Container },
+      { docLinkBaseURLMiddleware, MarkdownAdapter, titleMiddleware },
+      { getStoreManager },
+    ] = await Promise.all([
+      import('@blocksuite/affine/global/di'),
+      import('@blocksuite/affine/shared/adapters'),
+      import('@nota/core/blocksuite/manager/store'),
+    ]);
     const blockSuiteDoc = doc.blockSuiteDoc;
 
     const transformer = blockSuiteDoc.getTransformer([
@@ -318,6 +329,13 @@ const frameworkProvider = framework.provider();
 
     const workbench = workspace.scope.get(WorkbenchService).workbench;
     await workspace.engine.doc.waitForDocReady(workspace.id); // wait for root doc ready
+    const [{ MarkdownTransformer }, { getStoreManager }] = await Promise.all([
+      import(
+        /* webpackExports: ["MarkdownTransformer"] */
+        '@blocksuite/affine/widgets/linked-doc'
+      ),
+      import('@nota/core/blocksuite/manager/store'),
+    ]);
     const docId = await MarkdownTransformer.importMarkdownToDoc({
       collection: workspace.docCollection,
       schema: getAFFiNEWorkspaceSchema(),
@@ -338,54 +356,6 @@ const frameworkProvider = framework.provider();
     workspaceRef?.dispose();
   }
 };
-(window as any).getSubscriptionState = async () => {
-  const globalContextService = frameworkProvider.get(GlobalContextService);
-  const currentServerId = globalContextService.globalContext.serverId.get();
-  const serversService = frameworkProvider.get(ServersService);
-  const defaultServerService = frameworkProvider.get(DefaultServerService);
-  const currentServer =
-    (currentServerId ? serversService.server$(currentServerId).value : null) ??
-    defaultServerService.server;
-  const subscriptionService = currentServer.scope.get(SubscriptionService);
-  await subscriptionService.subscription.waitForRevalidation();
-  return {
-    pro: subscriptionService.subscription.pro$.value,
-    ai: subscriptionService.subscription.ai$.value,
-  };
-};
-(window as any).updateSubscriptionState = async () => {
-  const globalContextService = frameworkProvider.get(GlobalContextService);
-  const currentServerId = globalContextService.globalContext.serverId.get();
-  const serversService = frameworkProvider.get(ServersService);
-  const defaultServerService = frameworkProvider.get(DefaultServerService);
-  const currentServer =
-    (currentServerId ? serversService.server$(currentServerId).value : null) ??
-    defaultServerService.server;
-  await currentServer
-    .gql({
-      query: refreshSubscriptionMutation,
-    })
-    .catch(console.error);
-  const subscriptionService = currentServer.scope.get(SubscriptionService);
-  subscriptionService.subscription.revalidate();
-};
-(window as any).requestApplySubscription = async (transactionId: string) => {
-  const globalContextService = frameworkProvider.get(GlobalContextService);
-  const currentServerId = globalContextService.globalContext.serverId.get();
-  const serversService = frameworkProvider.get(ServersService);
-  const defaultServerService = frameworkProvider.get(DefaultServerService);
-  const currentServer =
-    (currentServerId ? serversService.server$(currentServerId).value : null) ??
-    defaultServerService.server;
-  await currentServer
-    .gql({
-      query: requestApplySubscriptionMutation,
-      variables: { transactionId },
-    })
-    .catch(console.error);
-  const subscriptionService = currentServer.scope.get(SubscriptionService);
-  subscriptionService.subscription.revalidate();
-};
 
 // setup application lifecycle events, and emit application start event
 window.addEventListener('focus', () => {
@@ -393,9 +363,16 @@ window.addEventListener('focus', () => {
 });
 frameworkProvider.get(LifecycleService).applicationStart();
 
-CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+function handleOpenAppUrl(url: string) {
   // try to close browser if it's open
   Browser.close().catch(e => console.error('Failed to close browser', e));
+
+  if (
+    frameworkProvider.get(NotaSyncService).handleMobileCallback(url) ||
+    frameworkProvider.get(GoogleAuthService).handleCallbackUrl(url)
+  ) {
+    return;
+  }
 
   const urlObj = new URL(url);
 
@@ -435,13 +412,23 @@ CapacitorApp.addListener('appUrlOpen', ({ url }) => {
         .catch(console.error);
     }
   }
+}
+
+CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+  handleOpenAppUrl(url);
 }).catch(e => {
   console.error(e);
 });
 
-AppTrackingTransparency.requestPermission().catch(e => {
-  console.error('Failed to request app tracking transparency permission', e);
-});
+CapacitorApp.getLaunchUrl()
+  .then(result => {
+    if (result?.url) {
+      handleOpenAppUrl(result.url);
+    }
+  })
+  .catch(e => {
+    console.error(e);
+  });
 
 const KeyboardThemeProvider = () => {
   const { resolvedTheme } = useTheme();
@@ -464,29 +451,31 @@ const KeyboardThemeProvider = () => {
 
 export function App() {
   return (
-    <Suspense>
-      <FrameworkRoot framework={frameworkProvider}>
-        <I18nProvider>
-          <AffineContext store={getCurrentStore()}>
-            <KeyboardThemeProvider />
-            <ModalConfigProvider>
-              <BlocksuiteMenuConfigProvider>
-                <RouterProvider
-                  fallbackElement={<AppFallback />}
-                  router={router}
-                  future={future}
-                />
-              </BlocksuiteMenuConfigProvider>
-            </ModalConfigProvider>
-          </AffineContext>
-        </I18nProvider>
-      </FrameworkRoot>
-    </Suspense>
+    <MobileAppContext.Provider value={mobileApp}>
+      <Suspense>
+        <FrameworkRoot framework={frameworkProvider}>
+          <I18nProvider>
+            <AffineContext store={getCurrentStore()}>
+              <KeyboardThemeProvider />
+              <ModalConfigProvider>
+                <BlocksuiteMenuConfigProvider>
+                  <RouterProvider
+                    fallbackElement={<AppFallback />}
+                    router={router}
+                    future={future}
+                  />
+                </BlocksuiteMenuConfigProvider>
+              </ModalConfigProvider>
+            </AffineContext>
+          </I18nProvider>
+        </FrameworkRoot>
+      </Suspense>
+    </MobileAppContext.Provider>
   );
 }
 
 function createStoreManagerClient() {
-  const worker = new Worker(getWorkerUrl('nbstore'));
+  const worker = getOrCreateNbstoreWorker();
   const { port1: nativeDBApiChannelServer, port2: nativeDBApiChannelClient } =
     new MessageChannel();
   AsyncCall<typeof NbStoreNativeDBApis>(NbStoreNativeDBApis, {
@@ -501,7 +490,12 @@ function createStoreManagerClient() {
         };
       },
       send(data) {
-        nativeDBApiChannelServer.postMessage(data);
+        const transfers = collectTransferables(data);
+        if (transfers.length > 0) {
+          nativeDBApiChannelServer.postMessage(data, transfers);
+        } else {
+          nativeDBApiChannelServer.postMessage(data);
+        }
       },
     },
     log: false,
@@ -510,6 +504,7 @@ function createStoreManagerClient() {
   worker.postMessage(
     {
       type: 'native-db-api-channel',
+      methods: Object.keys(NbStoreNativeDBApis),
       port: nativeDBApiChannelClient,
     },
     [nativeDBApiChannelClient]

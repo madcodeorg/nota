@@ -1,12 +1,18 @@
 package app.nota.pro.plugin
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import androidx.activity.result.ActivityResult
+import androidx.browser.auth.AuthTabIntent
+import androidx.lifecycle.withResumed
 import app.nota.pro.service.CookieStore
 import app.nota.pro.service.OkHttp
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,6 +27,50 @@ import timber.log.Timber
 @OptIn(ExperimentalCoroutinesApi::class)
 @CapacitorPlugin(name = "Auth")
 class AuthPlugin : Plugin() {
+
+    @PluginMethod
+    fun openGoogleSignIn(call: PluginCall) {
+        val url = Uri.parse(call.getString("url").orEmpty())
+        if (url.scheme != "https" || url.host.isNullOrEmpty()) {
+            call.reject("Google sign-in requires an HTTPS URL.")
+            return
+        }
+        // Browsers with Auth Tab support deliver the result straight to the
+        // calling app, even when Nota and Nota Beta are installed together.
+        val intent = AuthTabIntent.Builder().build().intent
+            .setData(url)
+            .putExtra(AuthTabIntent.EXTRA_REDIRECT_SCHEME, "nota")
+        activity.runOnUiThread {
+            try {
+                startActivityForResult(call, intent, "googleSignInResult")
+            } catch (e: ActivityNotFoundException) {
+                call.reject("No browser is available.")
+            } catch (e: SecurityException) {
+                call.reject("Browser launch was blocked.")
+            }
+        }
+    }
+
+    @ActivityCallback
+    private fun googleSignInResult(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        when (result.resultCode) {
+            AuthTabIntent.RESULT_OK -> {
+                val url = result.data?.dataString
+                if (url == null) call.reject("Missing sign-in result.")
+                else call.resolve(JSObject().put("url", url))
+            }
+            // A fallback Custom Tab may finish as cancelled while its deep
+            // link is being delivered. Android dispatches onNewIntent before
+            // resuming the activity, so let appUrlOpen settle that flow first.
+            AuthTabIntent.RESULT_CANCELED -> launch {
+                activity.withResumed {
+                    call.resolve(JSObject().put("cancelled", true))
+                }
+            }
+            else -> call.reject("Google sign-in failed.")
+        }
+    }
 
     @PluginMethod
     fun signInMagicLink(call: PluginCall) {

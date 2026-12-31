@@ -55,6 +55,16 @@ export interface IndexerStorage extends Storage {
     document: IndexerDocument<T>
   ): Promise<void>;
 
+  insertBatch?<T extends keyof IndexerSchema>(
+    table: T,
+    documents: IndexerDocument<T>[]
+  ): Promise<void>;
+
+  replaceDocBlocks?(
+    doc: IndexerDocument<'doc'>,
+    blocks: IndexerDocument<'block'>[]
+  ): Promise<void>;
+
   delete<T extends keyof IndexerSchema>(table: T, id: string): Promise<void>;
 
   update<T extends keyof IndexerSchema>(

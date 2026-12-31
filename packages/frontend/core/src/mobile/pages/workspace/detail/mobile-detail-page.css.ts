@@ -1,43 +1,43 @@
 import { cssVar } from '@toeverything/theme';
 import { bodyEmphasized } from '@toeverything/theme/typography';
-import { globalStyle, style } from '@vanilla-extract/css';
+import { fallbackVar, globalStyle, style } from '@vanilla-extract/css';
 
-const mobileEditorThemeVars = {
-  '--affine-background-primary-color': '#151613',
-  '--affine-background-secondary-color': '#20211d',
-  '--affine-background-tertiary-color': '#292a24',
-  '--affine-background-overlay-panel-color': '#1b1c18',
-  '--affine-background-kanban-card-color': '#1d1e1a',
-  '--affine-hover-color': 'rgba(235, 228, 213, 0.08)',
-  '--affine-divider-color': 'rgba(207, 197, 169, 0.16)',
-  '--affine-border-color': 'rgba(207, 197, 169, 0.16)',
-  '--affine-icon-color': 'rgba(235, 228, 213, 0.72)',
-  '--affine-text-primary-color': '#ebe4d5',
-  '--affine-text-secondary-color': 'rgba(235, 228, 213, 0.66)',
-  '--affine-text-disable-color': 'rgba(235, 228, 213, 0.38)',
-  '--affine-white': '#1d1e1a',
-  '--affine-white-10': 'rgba(235, 228, 213, 0.08)',
-  '--affine-v2-layer-insideBorder-border': 'rgba(207, 197, 169, 0.16)',
-  '--affine-v2-layer-insideBorder-primaryBorder': 'rgba(212, 206, 119, 0.34)',
-  '--affine-v2-icon-primary': 'rgba(235, 228, 213, 0.72)',
-  '--affine-v2-database-textSecondary': 'rgba(235, 228, 213, 0.56)',
-};
+import { globalVars } from '../../../styles/variables.css';
 
 export const root = style({
-  background: 'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
   minHeight: '100dvh',
   display: 'flex',
   flexDirection: 'column',
+  selectors: {
+    '&:has([data-keyboard-scroll-container])': {
+      height: `calc(100dvh - ${fallbackVar(globalVars.editorKeyboardInset, '0px')})`,
+      minHeight: 0,
+    },
+  },
 });
 
 export const header = style({
-  background:
-    'linear-gradient(180deg, rgba(23, 25, 20, 0.98), rgba(16, 17, 15, 0.94))',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
+  borderBottom: '1px solid var(--affine-border-color)',
   position: 'fixed',
   top: 0,
-  zIndex: 1,
+  zIndex: 10,
+});
+
+export const headerTablet = style({
+  position: 'sticky',
+  top: 0,
+});
+
+export const noteSafeArea = style({
+  position: 'sticky',
+  top: 0,
+  zIndex: 10,
+  flexShrink: 0,
+  backgroundColor: 'var(--affine-background-primary-color)',
 });
 
 export const headerContent = style({
@@ -52,7 +52,7 @@ export const headerTitle = style([
 
     opacity: 0,
     transition: 'opacity 0.23s ease',
-    color: '#ebe4d5',
+    color: 'var(--affine-text-primary-color)',
     selectors: {
       '&[data-show="true"]': {
         opacity: 1,
@@ -88,14 +88,18 @@ export const editorContainer = style({
 });
 // brings styles of .affine-page-viewport from blocksuite
 export const affineDocViewport = style({
-  vars: mobileEditorThemeVars,
   display: 'flex',
   flexDirection: 'column',
   containerName: 'viewport',
   containerType: 'inline-size',
-  background: 'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
   selectors: {
+    '&[data-keyboard-scroll-container]': {
+      minHeight: 0,
+      overflowY: 'auto',
+      overscrollBehaviorY: 'contain',
+    },
     '&[data-mode="edgeless"]': {
       position: 'absolute',
       top: 0,
@@ -146,30 +150,46 @@ export const journalIconButton = style({
 });
 
 export const journalDatePicker = style({
-  background: '#10110f',
+  background: 'var(--affine-background-primary-color)',
 });
 
 globalStyle(`${affineDocViewport} .affine-page-root-block-container`, {
-  vars: mobileEditorThemeVars,
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
 });
 
 globalStyle(`${affineDocViewport} .affine-paragraph`, {
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
 });
 
 globalStyle(`${affineDocViewport} .affine-divider`, {
-  borderColor: 'rgba(207, 197, 169, 0.16)',
+  borderColor: 'var(--affine-divider-color)',
 });
 
-globalStyle(
-  `${affineDocViewport} :is(.page-editor-container, editor-host, affine-page-root, affine-note, .affine-note-block-container, .affine-block-children-container, affine-database, affine-data-view)`,
-  {
-    vars: mobileEditorThemeVars,
-  }
-);
-
 globalStyle(`${affineDocViewport} :is(affine-database, affine-data-view)`, {
-  backgroundColor: '#151613',
-  color: '#ebe4d5',
+  backgroundColor: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
+});
+
+export const notFoundState = style({
+  flex: 1,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 10,
+  padding: '64px 24px',
+  textAlign: 'center',
+});
+
+export const notFoundTitle = style({
+  fontSize: 18,
+  fontWeight: 600,
+  color: 'var(--affine-text-primary-color)',
+});
+
+export const notFoundDescription = style({
+  fontSize: 14,
+  lineHeight: '20px',
+  color: 'var(--affine-text-secondary-color)',
+  marginBottom: 6,
 });

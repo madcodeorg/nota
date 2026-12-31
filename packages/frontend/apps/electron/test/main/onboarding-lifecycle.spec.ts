@@ -1,6 +1,11 @@
+import { EventEmitter } from 'node:events';
+import { setImmediate } from 'node:timers/promises';
+
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  config: { isDev: false, startHidden: false },
+  focusedWindow: vi.fn(),
   windows: [] as Array<{
     options: Record<string, unknown>;
     show: ReturnType<typeof vi.fn>;
@@ -23,11 +28,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
+  app: Object.assign(new EventEmitter(), { isActive: () => true }),
   screen: {
     getCursorScreenPoint: () => mocks.cursor,
     getDisplayNearestPoint: mocks.nearestDisplay,
   },
   BrowserWindow: class {
+    static getFocusedWindow = mocks.focusedWindow;
     listeners = new Map<string, () => void>();
     destroyed = false;
     show = vi.fn();
@@ -58,7 +65,7 @@ vi.mock('electron', () => ({
     }
   },
 }));
-vi.mock('../../src/main/config', () => ({ isDev: false }));
+vi.mock('../../src/main/config', () => mocks.config);
 vi.mock('../../src/main/constants', () => ({
   onboardingViewUrl: 'assets://./onboarding',
 }));
@@ -86,6 +93,7 @@ vi.mock('../../src/main/windows-manager/tab-views', () => ({
 beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
+  mocks.config.startHidden = false;
   mocks.windows.length = 0;
   mocks.stage.value = 'onboarding';
   mocks.nearestDisplay.mockReturnValue({ workArea: mocks.workArea });
@@ -101,6 +109,48 @@ afterEach(() => {
 });
 
 describe('native first-launch presentation', () => {
+  test('a Quick Note activation leaves the hidden workspace ready for Cmd-Tab', async () => {
+    mocks.config.startHidden = true;
+    const { app } = await import('electron');
+    const { setupActivation } =
+      await import('../../src/main/windows-manager/launcher');
+    const activate = vi.fn();
+    setupActivation(activate);
+    app.emit('activate');
+    expect(activate).not.toHaveBeenCalled();
+    app.emit('did-become-active');
+    mocks.focusedWindow.mockReturnValue({});
+    await setImmediate();
+    expect(activate).not.toHaveBeenCalled();
+    mocks.focusedWindow.mockReturnValue(null);
+    app.emit('did-become-active');
+    await setImmediate();
+    expect(activate).toHaveBeenCalledOnce();
+    app.emit('activate');
+    expect(activate).toHaveBeenCalledTimes(2);
+    app.off('activate', activate);
+  });
+
+  test('a hidden launch waits for activation before showing onboarding', async () => {
+    const { launch } = await import('../../src/main/windows-manager/launcher');
+    await launch({ hidden: true });
+    expect(mocks.windows).toHaveLength(0);
+    expect(mocks.getMain).not.toHaveBeenCalled();
+    await launch();
+    expect(mocks.windows[0].show).toHaveBeenCalledOnce();
+  });
+
+  test('a hidden launch warms the workspace without requesting focus', async () => {
+    mocks.stage.value = 'main';
+    const { launch } = await import('../../src/main/windows-manager/launcher');
+    await launch({ hidden: true });
+    expect(mocks.getMain).toHaveBeenCalledOnce();
+    expect(mocks.initMain).not.toHaveBeenCalled();
+    expect(mocks.main.show).not.toHaveBeenCalled();
+    await launch();
+    expect(mocks.initMain).toHaveBeenCalledOnce();
+  });
+
   test('opens a transparent desktop overlay on macOS', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { launch } = await import('../../src/main/windows-manager/launcher');

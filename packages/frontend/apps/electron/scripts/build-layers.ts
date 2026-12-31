@@ -74,16 +74,63 @@ async function buildMain() {
   }
 }
 
+async function cleanStaleProductionMaps() {
+  if (mode !== 'production') {
+    return;
+  }
+  const distDir = path.join(electronDir, 'dist');
+  let entries: string[] = [];
+  try {
+    entries = await fs.readdir(distDir);
+  } catch {
+    return;
+  }
+  await Promise.all(
+    entries
+      .filter(name => name.endsWith('.js.map'))
+      .map(name => fs.rm(path.join(distDir, name), { force: true }))
+  );
+}
+
+// A banner in the bundle runs after V8 has already compiled it. Keep the
+// public entry paths and load their payloads only after enabling the cache.
+// Sandboxed preloads cannot load sibling files and must stay self-contained.
+async function writeCachedEntry(name: string) {
+  const entry = path.join(electronDir, 'dist', name + '.js');
+  const payload = name + '.bundle.cjs';
+  await fs.rename(entry, path.join(electronDir, 'dist', payload));
+  await fs.writeFile(
+    entry,
+    `const cache = require('node:module');
+if (!process.env.APPIMAGE && cache.enableCompileCache) {
+  const os = require('node:os');
+  const path = require('node:path');
+  const root = process.platform === 'linux'
+    ? process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache')
+    : os.tmpdir();
+  cache.enableCompileCache(path.join(root, 'nota', 'compile-cache'));
+  // Electron can terminate utility processes without running Node exit hooks.
+  setTimeout(() => cache.flushCompileCache?.(), 3000).unref();
+}
+require('./${payload}');
+`
+  );
+}
+
 // The native helpers (cmake/swift, minutes on a cold CI runner) and the two
 // esbuild bundles (seconds) do not depend on each other, so run them
 // concurrently and fail the build if any of them fails.
 async function buildLayers() {
+  await cleanStaleProductionMaps();
   await Promise.all([
     buildNativeHelpers(),
     buildLocalAsr(),
     buildAiBackend(),
     buildMain(),
   ]);
+  if (mode === 'production') {
+    await Promise.all(['main', 'helper', 'ai-server'].map(writeCachedEntry));
+  }
 }
 
 await buildLayers();

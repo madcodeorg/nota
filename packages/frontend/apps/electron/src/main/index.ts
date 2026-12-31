@@ -8,11 +8,12 @@ import { resourcesPath } from '../shared/utils';
 import { startAiBackendSafely } from './ai-backend';
 import { createApplicationMenu } from './application-menu/create';
 import { startLoopbackServer } from './auth/loopback-server';
-import { buildType, isDev, overrideSession } from './config';
+import { buildType, isDev, overrideSession, startHidden } from './config';
 import { persistentConfig } from './config-storage/persist';
 import { setupDeepLink } from './deep-link';
 import { registerEvents } from './events';
 import { registerHandlers } from './handlers';
+import { ensureHelperProcess } from './helper-process';
 import { logger } from './logger';
 import { registerProtocol } from './protocol';
 import { setupQuickCapture } from './quick-capture';
@@ -22,7 +23,7 @@ import { registerSecurityRestrictions } from './security-restrictions';
 import { setupSmokeTest } from './smoke-test';
 import { setupTrayState } from './tray';
 import { registerUpdater } from './updater';
-import { launch } from './windows-manager/launcher';
+import { launch, setupActivation } from './windows-manager/launcher';
 import { setupMeetingPopup } from './windows-manager/popup';
 import { launchStage } from './windows-manager/stage';
 
@@ -96,10 +97,13 @@ if (!isSingleInstance) {
 }
 
 /**
- * Shout down background process if all windows was closed
+ * Shut down background process if all windows were closed on non-macOS platforms.
+ * On macOS apps stay alive in the dock without needing a hidden BrowserWindow.
  */
 app.on('window-all-closed', () => {
-  app.quit();
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
 });
 
 let applicationInitialization: Promise<unknown>;
@@ -107,13 +111,15 @@ let applicationInitialization: Promise<unknown>;
 /**
  * @see https://www.electronjs.org/docs/latest/api/app#event-activate-macos Event: 'activate'
  */
-app.on('activate', () => {
+function activate() {
   if (app.isReady()) {
     applicationInitialization
       .then(() => launch())
       .catch(e => console.error('Failed launch:', e));
   }
-});
+}
+
+setupActivation(activate);
 
 function setMacDockIcon() {
   if (process.platform !== 'darwin') {
@@ -142,8 +148,12 @@ registerSecurityRestrictions();
 applicationInitialization = app
   .whenReady()
   .then(() => {
-    // Neither the backend nor the loopback server gates the window: Nota works
-    // as a plain notes app, and API requests wait for the backend on demand.
+    // Start helper, AI backend, and loopback server in parallel as early as
+    // possible so helper.js (native SQLite pool) is already warm before window
+    // creation and views never wait on cold utility-process boot.
+    ensureHelperProcess().catch(error => {
+      logger.error('Failed to pre-warm helper process:', error);
+    });
     startAiBackendSafely().catch(() => {});
     startLoopbackServer().catch(error => {
       // Nota can still launch when another process owns the loopback port.
@@ -156,16 +166,33 @@ applicationInitialization = app
   .then(registerProtocol)
   .then(registerHandlers)
   .then(registerEvents)
-  .then(launch)
+  .then(() => launch({ hidden: startHidden }))
   .then(createApplicationMenu)
   .then(registerUpdater)
-  .then(setupRecordingFeature)
-  .then(setupAppleSpeechBridge)
   .then(setupTrayState)
   .then(setupQuickCapture)
-  .then(setupMeetingPopup);
+  .then(setupMeetingPopup)
+  .then(() => {
+    // Defer native recording dylib dlopen / OS app enumeration and Apple
+    // Speech bridge registration off the critical first-paint window so main
+    // stays free to serve renderer assets immediately.
+    const deferredTimer = setTimeout(() => {
+      try {
+        setupRecordingFeature();
+      } catch (error) {
+        logger.error('Deferred recording feature setup failed:', error);
+      }
+      void setupAppleSpeechBridge().catch(error => {
+        logger.error('Deferred Apple Speech bridge setup failed:', error);
+      });
+    }, 1200);
+    deferredTimer.unref?.();
+  });
 
-setupDeepLink(app, () => applicationInitialization);
+// Disposable smoke-test builds must never take over the installed URL handler.
+if (!process.env.NOTA_SMOKE_TEST) {
+  setupDeepLink(app, () => applicationInitialization);
+}
 applicationInitialization.catch(e => console.error('Failed create window:', e));
 
 protocol.registerSchemesAsPrivileged([
@@ -177,6 +204,7 @@ protocol.registerSchemesAsPrivileged([
       supportFetchAPI: true,
       standard: true,
       stream: true,
+      codeCache: true,
     },
   },
 ]);

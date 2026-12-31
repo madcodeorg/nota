@@ -107,8 +107,7 @@ const getTextDeltasFromCellValue = (
         return delta
           .toArray()
           .map(entry => (entry instanceof YMap ? entry.toJSON() : entry)) as
-          | DeltaInsert<AffineTextAttributes>[]
-          | null;
+          DeltaInsert<AffineTextAttributes>[] | null;
       }
       if (Array.isArray(delta)) {
         return delta as DeltaInsert<AffineTextAttributes>[];
@@ -781,12 +780,10 @@ export async function readAllBlocksFromDoc({
       const texts = [];
 
       const elementsObj = block.get('prop:elements');
-      if (
-        !(
-          elementsObj instanceof YMap &&
-          elementsObj.get('type') === '$blocksuite:internal:native$'
-        )
-      ) {
+      if (!(
+        elementsObj instanceof YMap &&
+        elementsObj.get('type') === '$blocksuite:internal:native$'
+      )) {
         continue;
       }
       const elements = elementsObj.get('value') as YMap<any>;
@@ -940,16 +937,12 @@ export async function readAllBlocksFromDoc({
       );
       let followIndex = previousIndex;
 
-      while (
-        !(
-          (
-            previewText.length > TARGET_PREVIEW_CHARACTER || // stop if preview text reaches the limit
-            ((previousBlock >= TARGET_PREVIOUS_BLOCK || previousIndex < 0) &&
-              (followBlock >= TARGET_FOLLOW_BLOCK ||
-                followIndex >= sameNoteBlocks.length))
-          ) // stop if no more blocks, or preview block reaches the limit
-        )
-      ) {
+      while (!(
+        previewText.length > TARGET_PREVIEW_CHARACTER || // stop if preview text reaches the limit
+        ((previousBlock >= TARGET_PREVIOUS_BLOCK || previousIndex < 0) &&
+          (followBlock >= TARGET_FOLLOW_BLOCK ||
+            followIndex >= sameNoteBlocks.length)) // stop if no more blocks, or preview block reaches the limit
+      )) {
         if (previousBlock < TARGET_PREVIOUS_BLOCK) {
           previousIndex--;
           const block =
@@ -993,67 +986,3 @@ export async function readAllBlocksFromDoc({
     summary,
   };
 }
-
-/**
- * Get all docs from the root doc
- */
-export function readAllDocsFromRootDoc(
-  rootDoc: YDoc,
-  options?: {
-    includeTrash?: boolean;
-  }
-) {
-  const docs = rootDoc.getMap('meta').get('pages') as
-    | YArray<YMap<any>>
-    | undefined;
-  const availableDocs = new Map<string, { title: string | undefined }>();
-
-  if (docs) {
-    for (const page of docs) {
-      const docId = page.get('id');
-
-      if (typeof docId !== 'string') {
-        continue;
-      }
-
-      const inTrash = page.get('trash') ?? false;
-      const title = page.get('title');
-
-      if (!options?.includeTrash && inTrash) {
-        continue;
-      }
-
-      availableDocs.set(docId, { title });
-    }
-  }
-
-  return availableDocs;
-}
-
-export function readAllDocIdsFromRootDoc(
-  rootDoc: YDoc,
-  options?: {
-    includeTrash?: boolean;
-  }
-) {
-  const docs = rootDoc.getMap('meta').get('pages') as
-    | YArray<YMap<any>>
-    | undefined;
-  const docIds = new Set<string>();
-  if (docs) {
-    for (const page of docs) {
-      const docId = page.get('id');
-      if (typeof docId !== 'string') {
-        continue;
-      }
-      const inTrash = page.get('trash') ?? false;
-      if (!options?.includeTrash && inTrash) {
-        continue;
-      }
-      docIds.add(docId);
-    }
-  }
-  return Array.from(docIds);
-}
-
-export { parseBlock, parseBlockToMd, parsePageDoc } from './doc-parser/parser';

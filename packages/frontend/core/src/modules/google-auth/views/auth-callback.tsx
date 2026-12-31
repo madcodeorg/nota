@@ -24,6 +24,16 @@ function createCallbackPayload(params: URLSearchParams) {
   };
 }
 
+function storeCallback(payload: ReturnType<typeof createCallbackPayload>) {
+  const value = JSON.stringify(payload);
+  localStorage.setItem(CODE_STORAGE_KEY, value);
+  setTimeout(() => {
+    if (localStorage.getItem(CODE_STORAGE_KEY) === value) {
+      localStorage.removeItem(CODE_STORAGE_KEY);
+    }
+  }, CODE_STORAGE_TIMEOUT);
+}
+
 const GoogleAuthCallbackInner = () => {
   const [status, setStatus] = useState<'processing' | 'done' | 'error'>(
     'processing'
@@ -39,7 +49,9 @@ const GoogleAuthCallbackInner = () => {
       setStatus('error');
       setErrorMsg(payload.error);
       if (window.opener) {
-        window.opener.postMessage(payload, '*');
+        window.opener.postMessage(payload, window.location.origin);
+      } else if (payload.flowId) {
+        storeCallback(payload);
       }
       return;
     }
@@ -68,17 +80,14 @@ const GoogleAuthCallbackInner = () => {
       return;
     }
 
-    // Not a popup — save code to localStorage so the main tab can pick it up
-    localStorage.setItem(CODE_STORAGE_KEY, JSON.stringify(payload));
-    // Remove after timeout to avoid stale codes
-    setTimeout(() => {
-      localStorage.removeItem(CODE_STORAGE_KEY);
-    }, CODE_STORAGE_TIMEOUT);
+    // The original tab polls for its own flow when there is no popup opener.
+    storeCallback(payload);
 
     setStatus('done');
   }, []);
 
   if (status === 'error') {
+    const needsConsent = errorMsg === 'privacy_policy_required';
     return (
       <div
         style={{
@@ -88,10 +97,12 @@ const GoogleAuthCallbackInner = () => {
           height: '100vh',
           fontFamily: 'system-ui, sans-serif',
           fontSize: 16,
-          color: '#c62828',
+          color: needsConsent ? '#333' : '#c62828',
         }}
       >
-        Authentication failed: {errorMsg}
+        {needsConsent
+          ? 'Return to Nota and try Google sign-in again.'
+          : `Authentication failed: ${errorMsg}`}
       </div>
     );
   }
@@ -112,9 +123,9 @@ const GoogleAuthCallbackInner = () => {
         }}
       >
         <div style={{ fontSize: 24, color: '#34A853' }}>&#10003;</div>
-        <div>Google approved Nota.</div>
+        <div>Signed in to Nota.</div>
         <div style={{ fontSize: 13, color: '#666' }}>
-          Return to Nota to finish connecting Google Drive and Calendar.
+          You can close this tab and return to Nota.
         </div>
       </div>
     );

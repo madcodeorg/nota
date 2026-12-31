@@ -1,9 +1,18 @@
-import { OpConsumer } from '@nota/infra/op';
+import { OpConsumer, transfer } from '@nota/infra/op';
 import { Observable } from 'rxjs';
 
+import {
+  NotaSyncBlobStorage,
+  type NotaSyncConnection,
+  NotaSyncDocStorage,
+} from '../e2ee';
 import { type StorageConstructor } from '../impls';
-import { GoogleDriveConnection } from '../impls/google-drive';
-import { SpaceStorage } from '../storage';
+import {
+  GoogleDriveBlobStorage,
+  GoogleDriveConnection,
+  GoogleDriveDocStorage,
+} from '../impls/google-drive';
+import { type DocRecord, SpaceStorage } from '../storage';
 import type { AwarenessRecord } from '../storage/awareness';
 import { Sync } from '../sync';
 import type { PeerStorageOptions } from '../sync/types';
@@ -16,6 +25,9 @@ export type { WorkerManagerOps };
 class StoreConsumer {
   private readonly storages: PeerStorageOptions<SpaceStorage>;
   private readonly sync: Sync;
+  private readonly docInflight = new Map<string, Promise<DocRecord | null>>();
+  private unsubscribeDocUpdate: (() => void) | null = null;
+  private destroyed = false;
 
   get ensureLocal() {
     if (!this.storages) {
@@ -119,7 +131,41 @@ class StoreConsumer {
     for (const remote of Object.values(this.storages.remotes)) {
       remote.connect();
     }
+    void this.docStorage.connection
+      .waitForConnected()
+      .then(() => {
+        if (this.destroyed) return;
+        this.unsubscribeDocUpdate = this.docStorage.subscribeDocUpdate(
+          update => {
+            this.docInflight.delete(update.docId);
+          }
+        );
+      })
+      .catch(() => {
+        // Storage disconnected before cache subscription attached; stay uncached.
+      });
     this.sync.start();
+  }
+
+  private async getDocForTransfer(docId: string): Promise<DocRecord | null> {
+    // Other windows can write or delete without notifying this worker. Only
+    // share outstanding reads, and stop sharing as soon as a local write starts.
+    let pending = this.docInflight.get(docId);
+    if (!pending) {
+      pending = this.docStorage.getDoc(docId).finally(() => {
+        if (this.docInflight.get(docId) === pending) {
+          this.docInflight.delete(docId);
+        }
+      });
+      this.docInflight.set(docId, pending);
+    }
+
+    const record = await pending;
+    if (!record) return null;
+    // Buffer.slice() can alias the original. Each transferable needs its own
+    // ArrayBuffer, even if the native result is a view into a pooled buffer.
+    const bin = new Uint8Array(record.bin);
+    return transfer({ ...record, bin }, [bin.buffer]);
   }
 
   bindConsumer(consumer: OpConsumer<WorkerOps>) {
@@ -127,6 +173,10 @@ class StoreConsumer {
   }
 
   async destroy() {
+    this.destroyed = true;
+    this.unsubscribeDocUpdate?.();
+    this.unsubscribeDocUpdate = null;
+    this.docInflight.clear();
     this.sync?.stop();
     this.storages?.local.disconnect();
     await this.storages?.local.destroy();
@@ -191,6 +241,34 @@ class StoreConsumer {
     ];
   }
 
+  private notaSyncStorages(): Array<NotaSyncDocStorage | NotaSyncBlobStorage> {
+    return Object.values(this.storages.remotes).flatMap(remote => {
+      return [remote.get('doc'), remote.get('blob')].filter(
+        (storage): storage is NotaSyncDocStorage | NotaSyncBlobStorage =>
+          storage instanceof NotaSyncDocStorage ||
+          storage instanceof NotaSyncBlobStorage
+      );
+    });
+  }
+
+  private notaSyncConnections(): NotaSyncConnection[] {
+    return [
+      ...new Set(this.notaSyncStorages().map(storage => storage.connection)),
+    ];
+  }
+
+  private driveKeyedStorages(): Array<
+    GoogleDriveDocStorage | GoogleDriveBlobStorage
+  > {
+    return Object.values(this.storages.remotes).flatMap(remote => {
+      return [remote.get('doc'), remote.get('blob')].filter(
+        (storage): storage is GoogleDriveDocStorage | GoogleDriveBlobStorage =>
+          storage instanceof GoogleDriveDocStorage ||
+          storage instanceof GoogleDriveBlobStorage
+      );
+    });
+  }
+
   private registerHandlers(consumer: OpConsumer<WorkerOps>) {
     const collectJobs = new Map<
       string,
@@ -198,17 +276,25 @@ class StoreConsumer {
     >();
     let collectId = 0;
     consumer.registerAll({
-      'docStorage.getDoc': (docId: string) => this.docStorage.getDoc(docId),
+      'docStorage.getDoc': (docId: string) => this.getDocForTransfer(docId),
       'docStorage.getDocDiff': ({ docId, state }) =>
         this.docStorage.getDocDiff(docId, state),
-      'docStorage.pushDocUpdate': ({ update, origin }) =>
-        this.docStorage.pushDocUpdate(update, origin),
+      'docStorage.pushDocUpdate': ({ update, origin }) => {
+        this.docInflight.delete(update.docId);
+        return this.docStorage
+          .pushDocUpdate(update, origin)
+          .finally(() => this.docInflight.delete(update.docId));
+      },
       'docStorage.getDocTimestamps': after =>
         this.docStorage.getDocTimestamps(after ?? undefined),
       'docStorage.getDocTimestamp': docId =>
         this.docStorage.getDocTimestamp(docId),
-      'docStorage.deleteDoc': (docId: string) =>
-        this.docStorage.deleteDoc(docId),
+      'docStorage.deleteDoc': (docId: string) => {
+        this.docInflight.delete(docId);
+        return this.docStorage
+          .deleteDoc(docId)
+          .finally(() => this.docInflight.delete(docId));
+      },
       'docStorage.isHistorySupported': () =>
         this.docStorage.isHistorySupported?.() ?? false,
       'docStorage.getHistoryStorageUsage': () => {
@@ -249,12 +335,10 @@ class StoreConsumer {
       }) => {
         if (!this.docStorage.rollbackDoc)
           throw new Error('Local history is unavailable.');
-        return this.docStorage.rollbackDoc(
-          docId,
-          timestamp,
-          editor,
-          expectedCurrent
-        );
+        this.docInflight.delete(docId);
+        return this.docStorage
+          .rollbackDoc(docId, timestamp, editor, expectedCurrent)
+          .finally(() => this.docInflight.delete(docId));
       },
       'docStorage.subscribeDocUpdate': () =>
         new Observable(subscriber => {
@@ -406,6 +490,21 @@ class StoreConsumer {
       'sync.googleDriveAuthRequired': () =>
         new Observable<void>(subscriber => {
           const off = this.driveConnections().map(connection =>
+            connection.onAuthRequired(() => subscriber.next())
+          );
+          return () => off.forEach(dispose => dispose());
+        }),
+      'sync.setNotaSyncCredentials': creds => {
+        for (const storage of this.notaSyncStorages()) {
+          storage.setCredentials(creds);
+        }
+        for (const driveStorage of this.driveKeyedStorages()) {
+          driveStorage.setWorkspaceKey(creds.workspaceKey);
+        }
+      },
+      'sync.notaSyncAuthRequired': () =>
+        new Observable<void>(subscriber => {
+          const off = this.notaSyncConnections().map(connection =>
             connection.onAuthRequired(() => subscriber.next())
           );
           return () => off.forEach(dispose => dispose());

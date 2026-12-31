@@ -7,6 +7,9 @@ export const content = style({
   display: 'flex',
   flexDirection: 'column',
   gap: 16,
+  width: '100%',
+  maxWidth: 720,
+  margin: '0 auto',
 });
 
 // item

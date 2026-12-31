@@ -1,11 +1,11 @@
-import { tracker } from '@nota/track';
+import { startUsageReporting, tracker } from '@nota/track';
 import { useEffect } from 'react';
 
 export function Telemetry() {
   useEffect(() => {
-    // Nota has no telemetry service. Keep tracking disabled regardless of any
-    // enableTelemetry value persisted by older builds.
+    // An older enableTelemetry preference is never consent to feature counts.
     tracker.opt_out_tracking();
+    return startUsageReporting();
   }, []);
 
   return null;

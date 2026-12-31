@@ -4,19 +4,19 @@ import { style } from '@vanilla-extract/css';
 
 // content
 export const content = style({
-  paddingTop: 8,
+  paddingTop: 4,
 });
 
 // trigger
 export const triggerRoot = style({
   fontSize: cssVar('fontXs'),
-  height: 25,
+  height: 24,
   width: '100%',
   userSelect: 'none',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  padding: '0 16px',
+  padding: '0 4px',
   borderRadius: 4,
 });
 export const triggerLabel = style([
@@ -27,8 +27,8 @@ export const triggerLabel = style([
     gap: 2,
     alignItems: 'center',
     justifyContent: 'start',
-    color: 'rgba(235, 228, 213, 0.72)',
-    fontSize: 12,
+    color: 'var(--affine-text-secondary-color)',
+    fontSize: 11,
     fontWeight: 700,
     letterSpacing: '0.08em',
     textTransform: 'uppercase',
@@ -36,7 +36,7 @@ export const triggerLabel = style([
 ]);
 export const triggerCollapseIcon = style({
   vars: { '--y': '1px', '--r': '90deg' },
-  color: 'rgba(235, 228, 213, 0.42)',
+  color: 'var(--affine-icon-secondary)',
   transform: 'translateY(var(--y)) rotate(var(--r))',
   transition: 'transform 0.2s',
   selectors: {

@@ -3,6 +3,25 @@ import type { ExtensionType } from '@blocksuite/store';
 
 import type { BaseExtensionProvider, Context, Empty } from './base-provider';
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function shallowEqualOptions(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
 /**
  * A manager class that handles the registration and configuration of extensions
  * for different scopes. It manages extension providers and their instances,
@@ -94,8 +113,9 @@ export class ExtensionManager<Scope extends string> {
    * @throws {BlockSuiteError} If the scope is not found
    */
   get(scope: Scope) {
-    if (this._extensions.has(scope)) {
-      this._extensions.delete(scope);
+    const cached = this._extensions.get(scope);
+    if (cached) {
+      return Array.from(cached);
     }
     this._build(scope);
     const extensionSet = this._extensions.get(scope);
@@ -130,7 +150,7 @@ export class ExtensionManager<Scope extends string> {
       config = options;
     }
 
-    if (prev === config) {
+    if (shallowEqualOptions(prev, config)) {
       return;
     }
 
@@ -140,7 +160,8 @@ export class ExtensionManager<Scope extends string> {
       this._providerOptions.set(provider, config);
     }
 
-    // If the config is changed, we need to rebuild the extension
+    // If the config is changed, we need to rebuild the extension and invalidate cached scopes
     this._providerInstances.delete(provider);
+    this._extensions.clear();
   }
 }

@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -22,6 +23,50 @@ const temporary = t => {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
+
+void test('Drive refresh uses the same desktop OAuth client and mobile only gets the broker URL', () => {
+  const renderer = yaml('.github/workflows/release-desktop.yml');
+  const platform = yaml('.github/workflows/release-desktop-platform.yml');
+  const main = platform.jobs.build.steps.find(
+    step => step.name === 'Build Desktop Layers'
+  );
+  for (const name of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']) {
+    assert.ok(renderer.env[name]);
+    assert.equal(main.env[name], renderer.env[name]);
+  }
+  const mobile = yaml('.github/workflows/mobile-ci.yml');
+  assert.equal(
+    mobile.env.GOOGLE_AUTH_BROKER_URL,
+    '${{ vars.NOTA_GOOGLE_AUTH_BROKER_URL }}'
+  );
+  assert.doesNotMatch(
+    source('.github/workflows/mobile-ci.yml'),
+    /GOOGLE_CLIENT_SECRET/
+  );
+});
+
+void test('desktop and mobile packaging require passing checks and packaged launches', () => {
+  const desktop = yaml('.github/workflows/release-desktop.yml');
+  assert.equal(desktop.jobs['before-make'].needs, 'checks');
+  const store = desktop.jobs['publish-msstore'];
+  assert.equal(store.needs, 'release');
+  assert.match(store.if, /needs\.release\.result == 'success'/);
+  const platform = yaml('.github/workflows/release-desktop-platform.yml');
+  for (const os of ['macOS', 'Windows']) {
+    const smoke = platform.jobs.build.steps.find(
+      step => step.name === `Smoke-test packaged ${os} app`
+    );
+    assert.match(smoke.run, /smoke-desktop-app\.ts/);
+    assert.equal(smoke['continue-on-error'], undefined);
+  }
+  const mobile = yaml('.github/workflows/mobile-ci.yml');
+  assert.equal(mobile.jobs['android-build'].needs, 'mobile-web-bundles');
+  assert.equal(mobile.jobs['ios-build'].needs, 'mobile-web-bundles');
+  assert.equal(
+    mobile.jobs['android-build'].if,
+    mobile.jobs['mobile-web-bundles'].if
+  );
+});
 
 void test('tag and branch beta/stable releases always build and require all platforms', () => {
   const tag = yaml('.github/workflows/release-on-tag.yml');
@@ -49,11 +94,27 @@ void test('tag and branch beta/stable releases always build and require all plat
     release.jobs.release.if,
     /needs\.finalize-installer-windows\.result == 'success'/
   );
+  const steps = release.jobs.release.steps;
+  const maps = steps.findIndex(step =>
+    step.run?.includes('generate-release-blockmaps.mjs')
+  );
+  const feeds = steps.findIndex(step =>
+    step.run?.includes('generate-release-yml.mjs --require-all')
+  );
+  const downloads = steps.filter(step =>
+    step.uses?.startsWith('actions/download-artifact@')
+  );
+  assert.equal(downloads.length, 3);
+  assert.ok(downloads.every(step => steps.indexOf(step) < maps));
   assert.ok(
-    release.jobs.release.steps.some(step =>
-      step.run?.includes('generate-release-yml.mjs --require-all')
+    steps.some(
+      (step, index) =>
+        index > maps &&
+        step.uses?.startsWith('actions/attest-build-provenance@') &&
+        step.with['subject-path'] === './release/*.blockmap'
     )
   );
+  assert.ok(feeds > maps);
   assert.match(
     release.jobs.release.if,
     /needs\.make-distribution-linux\.result == 'success'/
@@ -63,6 +124,8 @@ void test('tag and branch beta/stable releases always build and require all plat
   );
   assert.equal(publish.with.target_commitish, '${{ github.sha }}');
   assert.equal(publish.with.draft, true);
+  assert.ok(steps.indexOf(publish) > feeds);
+  assert.equal(publish.with.files, './release/*');
   assert.equal(publish.id, 'release_upload');
   const verify = release.jobs.release.steps.find(
     step => step.name === 'Verify uploaded packages and feeds'
@@ -277,7 +340,20 @@ function feedFixture(t, corrupt = false, records = releases) {
   }
   writeFileSync(
     path.join(bin, 'gh'),
-    '#!/usr/bin/env node\nconst fs=require("node:fs"),path=require("node:path"); const args=process.argv.slice(2),tag=args[2],feed=args[args.indexOf("--pattern")+1],dir=args[args.indexOf("--dir")+1]; fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(path.join(dir,feed),JSON.parse(process.env.FIXTURE_FEEDS)[`${tag}/${feed}`]);\n',
+    `#!/usr/bin/env node
+const fs = require('node:fs'), path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === 'api') {
+  if (args[1] !== 'repos/madcodeorg/nota/releases' || !args.includes('--paginate')) process.exit(1);
+  const releases = JSON.parse(process.env.FIXTURE_RELEASES);
+  console.log(JSON.stringify(releases.slice(0, 2)));
+  console.log(JSON.stringify(releases.slice(2)));
+} else {
+  const tag = args[2], feed = args[args.indexOf('--pattern') + 1], dir = args[args.indexOf('--dir') + 1];
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, feed), JSON.parse(process.env.FIXTURE_FEEDS)[tag + '/' + feed]);
+}
+`,
     { mode: 0o755 }
   );
   return {
@@ -287,10 +363,101 @@ function feedFixture(t, corrupt = false, records = releases) {
       PATH: `${bin}:${process.env.PATH}`,
       RUNNER_TEMP: runner,
       GITHUB_REPOSITORY: 'madcodeorg/nota',
+      FIXTURE_RELEASES: JSON.stringify(records),
       FIXTURE_FEEDS: JSON.stringify(feeds),
     },
   };
 }
+
+void test('public site build packages both channels and keeps draft releases private', t => {
+  const draft = {
+    ...release('9.9.9', false, '2026-11-10', [mac, win, linux]),
+    draft: true,
+  };
+  const fixture = feedFixture(t, false, [draft, ...releases]);
+  const output = path.join(fixture.dir, 'new site');
+  const build = () =>
+    spawnSync('bash', [path.join(root, 'scripts/build-nota-site.sh'), output], {
+      cwd: fixture.dir,
+      env: { ...fixture.env, GITHUB_REPOSITORY: 'example/private' },
+      encoding: 'utf8',
+    });
+  const result = build();
+  assert.equal(result.status, 0, result.stderr);
+  const read = name => readFileSync(path.join(output, name), 'utf8');
+  assert.equal(read('CNAME').trim(), 'thenota.app');
+  assert.equal(read('.nojekyll'), '');
+  assert.match(read('index.html'), /data-nota-version>0\.1\.13</);
+  assert.equal(
+    read('download/index.html'),
+    source('public/download/index.html')
+  );
+  assert.equal(read('beta/index.html'), source('public/beta/index.html'));
+  assert.equal(read('testers/index.html'), source('public/testers/index.html'));
+  assert.deepEqual(
+    JSON.parse(read('releases.json')).map(item => item.tag),
+    releases.map(item => item.tag_name)
+  );
+  assert.match(
+    read('updates/stable/latest-mac.yml'),
+    /github\.com\/madcodeorg\/nota\/releases\/download\/v0\.1\.13\//
+  );
+  assert.match(
+    read('updates/beta/latest-linux.yml'),
+    /version: 0\.1\.14-beta\.1/
+  );
+  assert.match(build().stderr, /Refusing to overwrite/);
+});
+
+void test('the updater resolves both blockmap URLs from each public channel feed', t => {
+  const require = createRequire(
+    path.join(root, 'packages/frontend/apps/electron/package.json')
+  );
+  const {
+    GenericProvider,
+  } = require('electron-updater/out/providers/GenericProvider');
+  const fixture = feedFixture(t);
+  for (const [channel, installed, current] of [
+    ['stable', '0.1.9', '0.1.13'],
+    ['beta', '0.1.13-beta.1', '0.1.13-beta.3'],
+  ]) {
+    const result = spawnSync(
+      'bash',
+      [path.join(root, 'scripts/site-release-feeds.sh'), channel],
+      { cwd: fixture.dir, env: fixture.env, encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const provider = new GenericProvider(
+      { url: `https://thenota.app/updates/${channel}` },
+      {},
+      {}
+    );
+    for (const [feed, suffix] of [
+      ['latest-mac.yml', 'macos-arm64.zip'],
+      ['latest.yml', 'windows-x64.nsis.exe'],
+    ]) {
+      const manifest = parse(
+        readFileSync(
+          path.join(fixture.dir, '_site/updates', channel, feed),
+          'utf8'
+        )
+      );
+      const [file] = provider.resolveFiles(manifest);
+      const maps = provider.getBlockMapFiles(
+        file.url,
+        installed,
+        manifest.version
+      );
+      assert.deepEqual(
+        maps.map(url => url.href),
+        [installed, current].map(
+          version =>
+            `https://github.com/madcodeorg/nota/releases/download/v${version}/nota-${version}-${channel}-${suffix}.blockmap`
+        )
+      );
+    }
+  }
+});
 
 void test('partial Linux beta preserves older macOS/Windows beta feeds and excludes newer canaries', t => {
   const fixture = feedFixture(t);
@@ -365,4 +532,20 @@ void test('a DMG-only macOS release cannot replace a usable ZIP update feed', t 
       'utf8'
     ).includes(older.tag_name)
   );
+});
+
+void test('private site builds cannot publish the public Pages fallback', () => {
+  const site = yaml('.github/workflows/site.yml');
+  const releaseRepo = "github.repository == 'madcodeorg/nota'";
+  assert.deepEqual(site.permissions, { contents: 'read' });
+  assert.equal(site.jobs.build.if, undefined);
+  assert.equal(
+    site.jobs.build.steps.find(step =>
+      step.uses?.startsWith('actions/upload-pages-artifact@')
+    )?.if,
+    releaseRepo
+  );
+  assert.equal(site.jobs.deploy.needs, 'build');
+  assert.equal(site.jobs.deploy.if, releaseRepo);
+  assert.equal(site.jobs.deploy.permissions.pages, 'write');
 });

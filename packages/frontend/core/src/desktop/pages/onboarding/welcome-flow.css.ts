@@ -488,7 +488,6 @@ globalStyle(`${card} ${shared.bottom}`, {
   marginTop: 'auto',
   paddingTop: 18,
 });
-globalStyle(`${card} ${shared.caption}`, { display: 'none' });
 globalStyle(`${card} ${shared.choice}`, { padding: 16 });
 globalStyle(`${card} ${shared.primary}`, {
   background: white,
