@@ -2,6 +2,17 @@
 
 All notable changes to Nota are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Installers and release notes are published on [GitHub Releases](https://github.com/madcodeorg/nota/releases).
 
+## 0.1.18
+
+- Sign in to Nota Sync with Apple, Google, or email to open your synced workspaces on another device. You can still use local notes offline.
+- Nota checks for missed edits after reconnecting and hides the previous account’s workspaces when you switch accounts.
+- Full Backup checks that all attachments are present before saving a workspace.
+- Organize notes with nested pages, breadcrumbs, and collapsible lists. Use Find and Replace to edit repeated text across a page.
+
+## 0.1.18-beta.13
+
+- Fixed a bug that immediately closed the provider and model menus in AI & Models settings.
+
 ## 0.1.18-beta.12
 
 - Switching accounts now hides the previous account’s cached workspaces, including when you reopen a saved link.
