@@ -427,16 +427,14 @@ export function createHTMLTargetConfig(
             {
               // copy the shared public assets into dist
               from: new Package('@nota/core').join('public').value,
-              ...(buildConfig.isNative || buildConfig.isElectron
-                ? {
-                    globOptions: {
-                      ignore: [
-                        '**/static/templates/**',
-                        '**/imgs/screenshot*.png',
-                      ],
-                    },
-                  }
-                : {}),
+              globOptions: {
+                ignore: compact([
+                  buildConfig.isNative &&
+                    buildConfig.isMobileEdition &&
+                    '**/static/templates/**',
+                  buildConfig.isNative && '**/imgs/screenshot*.png',
+                ]),
+              },
             },
           ],
         }),

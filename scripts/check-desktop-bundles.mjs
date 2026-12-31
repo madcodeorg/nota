@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [, , rendererDir, electronDir] = process.argv;
@@ -38,6 +38,19 @@ for (const [entry, limit] of Object.entries({
     }
   }
   check(entry, files, limit);
+}
+
+// Whiteboard templates reference these generated images by URL at runtime.
+const templateImages = readdirSync(
+  new URL('../packages/frontend/core/public/static/templates/', import.meta.url)
+).filter(name => name.endsWith('.png'));
+if (!templateImages.length)
+  throw new Error('No whiteboard template images generated');
+for (const image of templateImages) {
+  const file = join(rendererDir, 'static/templates', image);
+  const stat = statSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || !stat.size)
+    throw new Error('Missing or empty whiteboard template image: ' + file);
 }
 
 if (electronDir) {

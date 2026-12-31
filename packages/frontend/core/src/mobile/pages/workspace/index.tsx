@@ -142,39 +142,40 @@ const TabletKeyboardShortcuts = () => {
   return null;
 };
 
+const tabletShellStyle = {
+  display: 'flex',
+  height: '100dvh',
+  width: '100%',
+  overflow: 'hidden',
+  background: 'var(--affine-background-primary-color)',
+} as const;
+
+const tabletContentStyle = {
+  flex: 1,
+  minWidth: 0,
+  height: '100%',
+  overflowY: 'auto',
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+} as const;
+
 const ResponsiveWorkspaceShell = ({ routes }: { routes: RouteObject[] }) => {
   const { isTablet } = useTabletShell();
 
-  if (!isTablet) {
-    return <MobileWorkbenchRoot routes={routes} />;
-  }
-
+  // Keep the router and active page mounted across rotation and split view.
   return (
     <div
-      data-testid="tablet-workspace-shell"
-      style={{
-        display: 'flex',
-        height: '100dvh',
-        width: '100%',
-        overflow: 'hidden',
-        background: 'var(--affine-background-primary-color)',
-      }}
+      data-testid={isTablet ? 'tablet-workspace-shell' : undefined}
+      style={isTablet ? tabletShellStyle : { display: 'contents' }}
     >
-      <TabletKeyboardShortcuts />
-      <Suspense>
-        <TabletSidebar />
-      </Suspense>
-      <div
-        style={{
-          flex: 1,
-          minWidth: 0,
-          height: '100%',
-          overflowY: 'auto',
-          position: 'relative',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
+      {isTablet && <TabletKeyboardShortcuts />}
+      {isTablet && (
+        <Suspense>
+          <TabletSidebar />
+        </Suspense>
+      )}
+      <div style={isTablet ? tabletContentStyle : { display: 'contents' }}>
         <MobileWorkbenchRoot routes={routes} />
       </div>
     </div>

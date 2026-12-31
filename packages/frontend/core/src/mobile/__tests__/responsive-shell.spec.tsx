@@ -11,6 +11,7 @@ import {
   screen,
 } from '@testing-library/react';
 import { type ComponentProps, type ReactNode, useState } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -21,7 +22,10 @@ const mocks = vi.hoisted(() => {
   const jumpToPage = vi.fn();
   const createPage = vi.fn(() => ({ id: 'doc-new-1' }));
   const googleConnect = vi.fn().mockResolvedValue(undefined);
-  const workspacesRevalidate = vi.fn();
+  const workspaces = [
+    { id: 'local-ws-1', flavour: 'local' },
+    { id: 'drive-ws-1', flavour: 'google-drive' },
+  ];
   const cacheSet = vi.fn();
 
   const tokens = {
@@ -59,11 +63,14 @@ const mocks = vi.hoisted(() => {
     tokens,
     workbenchOpen,
     workbenchOpenDoc,
-    workspaces: [
-      { id: 'local-ws-1', flavour: 'local' },
-      { id: 'drive-ws-1', flavour: 'google-drive' },
-    ],
-    workspacesRevalidate,
+    workspaces,
+    workspacesService: {
+      list: {
+        isRevalidating$: false,
+        workspaces$: workspaces,
+        revalidate: vi.fn(),
+      },
+    },
   };
 });
 
@@ -122,6 +129,10 @@ vi.mock('@nota/infra', () => ({
   LiveData: { from: (value: unknown) => value },
   FrameworkScope: ({ children }: { children?: ReactNode }) => children,
   useLiveData: (value: unknown) => value,
+  useServices: () => ({
+    workspacesService: mocks.workspacesService,
+    serversService: {},
+  }),
   useService: (token: unknown) => {
     switch (token) {
       case mocks.tokens.WorkbenchServiceToken:
@@ -144,12 +155,7 @@ vi.mock('@nota/infra', () => ({
           },
         };
       case mocks.tokens.WorkspacesServiceToken:
-        return {
-          list: {
-            workspaces$: mocks.workspaces,
-            revalidate: mocks.workspacesRevalidate,
-          },
-        };
+        return mocks.workspacesService;
       case mocks.tokens.DocsServiceToken:
         return { duplicateFromTemplate: vi.fn() };
       case mocks.tokens.JournalServiceToken:
@@ -212,6 +218,7 @@ vi.mock('@nota/core/modules/dialogs', () => ({
 }));
 
 vi.mock('@nota/core/modules/workspace', () => ({
+  isServerBackedWorkspaceFlavour: () => false,
   WorkspaceService: mocks.tokens.WorkspaceServiceToken,
   WorkspacesService: mocks.tokens.WorkspacesServiceToken,
 }));
@@ -320,6 +327,18 @@ vi.mock('@nota/core/modules/doc-display-meta', () => ({
   DocDisplayMetaService: Symbol('DocDisplayMetaService'),
 }));
 
+vi.mock('@nota/core/components/sign-in/sync-workspace', () => ({
+  useSyncWorkspaceRoute: () => undefined,
+}));
+vi.mock('../workbench-router', () => ({ workbenchRoutes: [] }));
+vi.mock('../pages/workspace/layout', () => ({
+  WorkspaceLayout: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('../pages/workspace/sync-loading', () => ({ SyncLoading: () => null }));
+vi.mock('../pages/workspace/workbench-root', () => ({
+  MobileWorkbenchRoot: () => <textarea aria-label="Draft" />,
+}));
+
 import { AppTabs } from '../components/app-tabs';
 import { TabletSidebar } from '../components/tablet-sidebar';
 import { SelectorMenu } from '../components/workspace-selector/menu';
@@ -330,15 +349,8 @@ import {
 import {
   TABLET_BREAKPOINT_PX,
   TabletShellContext,
-  useIsTabletLayout,
 } from '../hooks/use-tablet-layout';
-
-function TabletProbe() {
-  const isTablet = useIsTabletLayout();
-  return (
-    <span data-testid="tablet-probe">{isTablet ? 'tablet' : 'phone'}</span>
-  );
-}
+import { Component as MobileWorkspace } from '../pages/workspace';
 
 describe('responsive tablet/phone mobile shell', () => {
   beforeEach(() => {
@@ -353,10 +365,11 @@ describe('responsive tablet/phone mobile shell', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     window.localStorage.clear();
   });
 
-  test('useIsTabletLayout detects viewport breakpoint transitions cleanly', () => {
+  test('preserves a workbench draft when switching to tablet and back', async () => {
     let matches = false;
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
 
@@ -379,16 +392,35 @@ describe('responsive tablet/phone mobile shell', () => {
       removeListener: vi.fn(),
     }));
 
-    render(<TabletProbe />);
-    expect(screen.getByTestId('tablet-probe').textContent).toBe('phone');
+    const resize = (tablet: boolean) => {
+      matches = tablet;
+      act(() => {
+        for (const cb of listeners) cb({ matches } as MediaQueryListEvent);
+      });
+    };
+    window.localStorage.setItem('nota-tablet-sidebar-open', 'true');
+    render(
+      <MemoryRouter initialEntries={['/workspace/local-ws-1/ai']}>
+        <Routes>
+          <Route
+            path="/workspace/:workspaceId/*"
+            element={<MobileWorkspace />}
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.queryByTestId('tablet-sidebar')).toBeNull();
+    const draft = screen.getByRole('textbox');
+    fireEvent.change(draft, { target: { value: 'Phone draft' } });
 
-    matches = true;
-    act(() => {
-      for (const cb of listeners) {
-        cb({ matches: true } as MediaQueryListEvent);
-      }
-    });
-    expect(screen.getByTestId('tablet-probe').textContent).toBe('tablet');
+    resize(true);
+    expect(await screen.findByTestId('tablet-sidebar')).toBeTruthy();
+    expect(screen.getByDisplayValue('Phone draft')).toBe(draft);
+    fireEvent.change(draft, { target: { value: 'Tablet draft' } });
+
+    resize(false);
+    expect(screen.queryByTestId('tablet-sidebar')).toBeNull();
+    expect(screen.getByDisplayValue('Tablet draft')).toBe(draft);
   });
 
   test('shows TabletSidebar and hides AppTabs on iPad/tablet, reversed on phone', () => {

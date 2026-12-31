@@ -181,6 +181,15 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleStableDebug :app:assembleInternalDebug :app:assembleInternalDebugAndroidTest --no-daemon
+      - name: Check recording permissions and optional microphone hardware
+        if: ${{ !inputs.fixtures_run }}
+        working-directory: packages/frontend/apps/android/App/app/build/outputs/apk/stable/debug
+        run: |
+          set -euo pipefail
+          badging=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging app-stable-debug.apk)
+          grep -Fx "uses-permission: name='android.permission.RECORD_AUDIO'" <<< "$badging"
+          grep -Fx "uses-permission: name='android.permission.MODIFY_AUDIO_SETTINGS'" <<< "$badging"
+          grep -F "uses-feature-not-required: name='android.hardware.microphone'" <<< "$badging"
       - name: Check 16 KB page alignment for Google Play
         if: ${{ !inputs.fixtures_run }}
         working-directory: packages/frontend/apps/android/App/app/build/outputs/apk/stable/debug
