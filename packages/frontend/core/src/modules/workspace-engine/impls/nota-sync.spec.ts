@@ -1,10 +1,13 @@
 /** @vitest-environment happy-dom */
 
 import { Framework, type FrameworkProvider, LiveData } from '@nota/infra';
+import { NEVER } from 'rxjs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { syncWorkspaceAfterSignIn } from '../../../components/sign-in/sync-workspace';
+import { GoogleAuthService } from '../../google-auth';
 import { type NotaSyncRemoteWorkspace, NotaSyncService } from '../../nota-sync';
+import { WorkspaceEngine } from '../../workspace/entities/engine';
 import { WorkspaceList } from '../../workspace/entities/list';
 import type { Workspace } from '../../workspace/entities/workspace';
 import type { WorkspaceFlavourProvider } from '../../workspace/providers/flavour';
@@ -92,6 +95,76 @@ function setup(user: { id: string } | null, ready = Promise.resolve()) {
 afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
+});
+
+test('a late Drive refresh cannot publish the replacement account token for the previous owner', async () => {
+  registerNotaSyncWorkspaces('owner', [
+    { ...remote, blobStorageMode: 'google-drive' },
+  ]);
+  const pending = Promise.withResolvers<string>();
+  const userInfo$ = new LiveData({ sub: 'A' });
+  const session = {
+    userInfo$,
+    status$: NEVER,
+    getAccessToken: vi.fn(() => pending.promise),
+    getTokensSnapshot: () => ({ accessToken: 'token-B', expiresAt: 123 }),
+  };
+  const sync = {
+    user$: new LiveData({ id: 'owner' }),
+    status$: NEVER,
+    keyVersion$: NEVER,
+    quota$: NEVER,
+    serverUrl$: NEVER,
+    getCredentialsForWorkspace: () => ({}),
+  };
+  class StoreStub {
+    googleDriveAuthRequired$() {
+      return NEVER;
+    }
+    notaSyncAuthRequired$() {
+      return NEVER;
+    }
+    setGoogleDriveTokens = vi.fn().mockResolvedValue(undefined);
+    setNotaSyncCredentials = vi.fn().mockResolvedValue(undefined);
+    docFrontend = { addPriority: vi.fn(), start: vi.fn(), stop: vi.fn() };
+    indexerFrontend = { addPriority: vi.fn() };
+    blobFrontend = { fullDownload: vi.fn().mockResolvedValue(undefined) };
+  }
+  const store = new StoreStub();
+  const workspace = {
+    ...metadata,
+    docCollection: { doc: { guid: metadata.id } },
+  };
+  const framework = new Framework();
+  framework
+    .service(NotaSyncService, sync as unknown as NotaSyncService)
+    .service(GoogleAuthService, { session } as unknown as GoogleAuthService)
+    .entity(
+      WorkspaceEngine,
+      () =>
+        new WorkspaceEngine(
+          { workspace } as never,
+          { openStore: () => ({ store, dispose: vi.fn() }) } as never,
+          { flags: { enable_battery_save_mode: { value: false } } } as never
+        )
+    );
+  using engine = framework.provider().createEntity(WorkspaceEngine, {
+    engineWorkerInitOptions: { local: {}, remotes: {} },
+  });
+  engine.start();
+  expect(session.getAccessToken).toHaveBeenCalled();
+  session.getAccessToken.mockResolvedValue('token-B');
+  userInfo$.next({ sub: 'B' });
+  expect(store.setGoogleDriveTokens).toHaveBeenCalledExactlyOnceWith(null);
+  pending.resolve('token-B');
+  await pending.promise;
+  await vi.waitFor(() =>
+    expect(store.setGoogleDriveTokens).toHaveBeenCalledTimes(2)
+  );
+  expect(store.setGoogleDriveTokens.mock.calls).toEqual([
+    [null],
+    [{ accessToken: 'token-B', expiresAt: 123, accountId: 'B' }, 'B'],
+  ]);
 });
 
 describe('Nota Sync cache ownership', () => {

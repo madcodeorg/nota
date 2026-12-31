@@ -199,25 +199,40 @@ export class WorkspaceEngine extends Entity<{
     // If this E2EE workspace stores encrypted attachments in Google Drive, bind Drive tokens too.
     if (getNotaSyncWorkspaceBlobMode(workspaceId) === 'google-drive') {
       const googleSession = this.framework.get(GoogleAuthService).session;
+      let driveGeneration = 0;
+      let driveAccount = googleSession.userInfo$.value?.sub;
       const publishDrive = async (forceRefresh = false) => {
         if (disposed) return;
-        const googleUser = googleSession.userInfo$.value;
-        if (!canSync() || !googleUser) {
+        const generation = ++driveGeneration;
+        const accountId = googleSession.userInfo$.value?.sub;
+        const accountChanged = driveAccount !== accountId;
+        driveAccount = accountId;
+        if (!canSync() || !accountId) {
           await store.setGoogleDriveTokens(null);
           return;
         }
+        // Drop the old owner's credentials before waiting for a new token.
+        if (accountChanged) {
+          await store.setGoogleDriveTokens(null);
+          if (disposed || generation !== driveGeneration) return;
+        }
         const accessToken = await googleSession.getAccessToken(forceRefresh);
+        if (
+          disposed ||
+          generation !== driveGeneration ||
+          googleSession.userInfo$.value?.sub !== accountId
+        )
+          return;
         const tokens = googleSession.getTokensSnapshot();
-        if (disposed) return;
         await store.setGoogleDriveTokens(
-          canSync() && accessToken && tokens
+          canSync() && accessToken && tokens?.accessToken === accessToken
             ? {
                 accessToken,
                 expiresAt: tokens.expiresAt,
-                accountId: googleUser.sub,
+                accountId,
               }
             : null,
-          googleUser.sub
+          accountId
         );
       };
       const updateDrive = () =>

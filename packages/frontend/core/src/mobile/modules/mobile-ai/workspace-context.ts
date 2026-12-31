@@ -29,19 +29,57 @@ function tokenize(value: string): string[] {
     .filter(token => token.length >= 2);
 }
 
-function paragraphSnippet(doc: YDoc) {
-  let snippet = '';
+const EXCERPT_LENGTH = 500;
+const DEFAULT_CITATION_LIMIT = 5;
+
+interface BodyMatch {
+  bodyScore: number;
+  snippet: string;
+}
+
+function matchCount(lowerText: string, tokens: string[]) {
+  return tokens.reduce(
+    (score, token) => score + Number(lowerText.includes(token)),
+    0
+  );
+}
+
+function matchBody(text: string, tokens: string[]): BodyMatch {
+  // Terms in different passages still contribute to the note's rank.
+  const bodyScore = matchCount(text.toLowerCase(), tokens);
+  if (!bodyScore || text.length <= EXCERPT_LENGTH) {
+    return { bodyScore, snippet: text.slice(0, EXCERPT_LENGTH).trim() };
+  }
+
+  // Overlap passages so a term across a cut is still visible in the next one.
+  let bestStart = 0;
+  let bestScore = 0;
+  for (let start = 0; start < text.length; start += EXCERPT_LENGTH / 2) {
+    const end = start + EXCERPT_LENGTH;
+    const score = matchCount(text.slice(start, end).toLowerCase(), tokens);
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = start;
+    }
+    if (score === bodyScore || end >= text.length) break;
+  }
+  return {
+    bodyScore,
+    snippet: text.slice(bestStart, bestStart + EXCERPT_LENGTH).trim(),
+  };
+}
+
+function paragraphText(doc: YDoc) {
+  const paragraphs: string[] = [];
   for (const block of doc.getMap<YMap<unknown>>('blocks').values()) {
     if (block.get('sys:flavour') !== 'affine:paragraph') continue;
     const text = block.get('prop:text')?.toString();
-    if (!text) continue;
-    snippet += (snippet ? ' ' : '') + text;
-    if (snippet.length >= 600) break;
+    if (text) paragraphs.push(text);
   }
-  return snippet.slice(0, 600);
+  return paragraphs.join(' ');
 }
 
-async function readSnippet(
+async function readNoteText(
   workspace: Workspace,
   id: string,
   signal: AbortSignal
@@ -49,7 +87,7 @@ async function readSnippet(
   const live = workspace.docCollection.getDoc(id);
   if (live?.ready) {
     await workspace.engine.doc.waitForDocLoaded(id, signal);
-    return paragraphSnippet(live.spaceDoc);
+    return paragraphText(live.spaceDoc);
   }
 
   // Unopened docs have an empty frontend Y.Doc. Read their saved state without
@@ -59,7 +97,7 @@ async function readSnippet(
   const doc = new YDoc({ guid: id });
   try {
     applyUpdate(doc, record.bin);
-    return paragraphSnippet(doc);
+    return paragraphText(doc);
   } finally {
     doc.destroy();
   }
@@ -115,14 +153,14 @@ export async function loadMobileWorkspaceContext(
   guard: GuardService | undefined,
   signal: AbortSignal
 ): Promise<MobileWorkspaceContextResult> {
-  const snippets = new Map<string, string>();
+  const matches = new Map<string, BodyMatch>();
   const owned = isUserOwnedWorkspaceFlavour(workspace.flavour);
-  const tokens = [...new Set(tokenize(query))];
+  const tokens = tokenize(query);
   if (!tokens.length) return { contextText: '', citations: [] };
   const notes = await matchingNotes(
     workspace,
     metas.filter(meta => !meta.trash),
-    tokens,
+    [...new Set(tokens)],
     signal
   );
 
@@ -133,7 +171,8 @@ export async function loadMobileWorkspaceContext(
         try {
           if (!owned && !(await guard?.can('Doc_Read', id))) return;
           if (signal.aborted) return;
-          snippets.set(id, await readSnippet(workspace, id, signal));
+          const text = await readNoteText(workspace, id, signal);
+          if (!signal.aborted) matches.set(id, matchBody(text, tokens));
         } catch {
           // Skip unavailable notes and failed access checks independently.
         }
@@ -143,53 +182,48 @@ export async function loadMobileWorkspaceContext(
 
   // A note can be renamed, removed or trashed while other notes are loading.
   if (signal.aborted) return { contextText: '', citations: [] };
-  const candidates: MobileWorkspaceDocCandidate[] = [];
-  for (const [id, snippet] of snippets) {
+  const candidates: Array<MobileWorkspaceDocCandidate & BodyMatch> = [];
+  for (const [id, match] of matches) {
     const meta = workspace.docCollection.meta.getDocMeta(id);
     if (meta && !meta.trash)
-      candidates.push({ id, title: meta.title, snippet });
+      candidates.push({ id, title: meta.title, ...match });
   }
-  return buildMobileWorkspaceContext(query, candidates);
+  return rankWorkspaceContext(tokens, candidates, DEFAULT_CITATION_LIMIT);
 }
 
 export function buildMobileWorkspaceContext(
   query: string,
   docs: MobileWorkspaceDocCandidate[],
-  limit = 5
+  limit = DEFAULT_CITATION_LIMIT
 ): MobileWorkspaceContextResult {
   const queryTokens = tokenize(query);
   if (queryTokens.length === 0 || docs.length === 0 || limit <= 0) {
     return { contextText: '', citations: [] };
   }
+  return rankWorkspaceContext(
+    queryTokens,
+    docs.map(doc => ({ ...doc, ...matchBody(doc.snippet || '', queryTokens) })),
+    limit
+  );
+}
 
+function rankWorkspaceContext(
+  queryTokens: string[],
+  docs: Array<MobileWorkspaceDocCandidate & BodyMatch>,
+  limit: number
+): MobileWorkspaceContextResult {
   const scored: Array<{
     score: number;
-    doc: MobileWorkspaceDocCandidate;
-    snippet: string;
+    doc: MobileWorkspaceDocCandidate & BodyMatch;
   }> = [];
 
   for (const doc of docs) {
     const title = (doc.title || 'Untitled').trim();
-    const snippet = (doc.snippet || '').trim();
-    const lowerTitle = title.toLowerCase();
-    const lowerSnippet = snippet.toLowerCase();
-
-    let score = 0;
-    for (const token of queryTokens) {
-      if (lowerTitle.includes(token)) {
-        score += 3;
-      }
-      if (lowerSnippet.includes(token)) {
-        score += 1;
-      }
-    }
+    const score =
+      3 * matchCount(title.toLowerCase(), queryTokens) + doc.bodyScore;
 
     if (score > 0) {
-      scored.push({
-        score,
-        doc,
-        snippet: snippet.slice(0, 500),
-      });
+      scored.push({ score, doc });
     }
   }
 
@@ -198,11 +232,10 @@ export function buildMobileWorkspaceContext(
     return a.doc.id.localeCompare(b.doc.id);
   });
 
-  const top = scored.slice(0, limit);
-  const citations: MobileWorkspaceCitation[] = top.map(item => ({
-    docId: item.doc.id,
-    title: item.doc.title || 'Untitled',
-    snippet: item.snippet,
+  const citations = scored.slice(0, limit).map(({ doc }) => ({
+    docId: doc.id,
+    title: doc.title || 'Untitled',
+    snippet: doc.snippet,
   }));
 
   const contextText = citations

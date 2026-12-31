@@ -26,7 +26,6 @@ import { registerUpdater } from './updater';
 import { launch, setupActivation } from './windows-manager/launcher';
 import { setupMeetingPopup } from './windows-manager/popup';
 import { launchStage } from './windows-manager/stage';
-import { WorkerManager } from './worker/pool';
 
 app.enableSandbox();
 setupSmokeTest();
@@ -168,11 +167,6 @@ applicationInitialization = app
   .then(registerHandlers)
   .then(registerEvents)
   .then(() => launch({ hidden: startHidden }))
-  .then(() => {
-    // Pre-warm the shared nbstore worker in parallel with renderer boot so
-    // SQLite reads don't wait for a lazy hidden BrowserWindow spawn.
-    WorkerManager.instance.prewarm('nota-shared-worker');
-  })
   .then(createApplicationMenu)
   .then(registerUpdater)
   .then(setupTrayState)

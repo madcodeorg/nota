@@ -16,6 +16,9 @@ async function getAdditionalArguments() {
       const mainExposedMeta = getExposedMeta();
       const helperProcessManager = await ensureHelperProcess();
       const helperExposedMeta = await helperProcessManager.rpc?.getMeta();
+      if (!helperExposedMeta) {
+        throw new Error('Worker helper RPC metadata is unavailable');
+      }
       return [
         `--main-exposed-meta=` + JSON.stringify(mainExposedMeta),
         `--helper-exposed-meta=` + JSON.stringify(helperExposedMeta),

@@ -444,6 +444,18 @@ describe('workspace context ranking and voice/meeting markdown formatting', () =
     expect(result.contextText).toContain('[2] Q3 Roadmap');
   });
 
+  test('keeps the strongest matching passage across an excerpt boundary', () => {
+    const result = buildMobileWorkspaceContext('drive roadmap', [
+      {
+        id: 'notes',
+        title: 'Planning',
+        snippet: 'Drive'.padEnd(997, '.') + 'Drive roadmap for launch',
+      },
+    ]);
+    expect(result.citations[0].snippet).toContain('Drive roadmap for launch');
+    expect(result.citations[0].snippet.length).toBeLessThanOrEqual(500);
+  });
+
   test('formats meeting durations and structured canonical markdown notes', () => {
     expect(formatMeetingDuration(0)).toBe('00:00');
     expect(formatMeetingDuration(125_000)).toBe('02:05');

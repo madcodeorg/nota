@@ -14,6 +14,7 @@ import { MenubarStateKey, MenubarStateSchema } from '../shared-state-schema';
 import { globalStateStorage } from '../shared-storage/storage';
 import { uiSubjects } from '../ui/subject';
 import { buildWebPreferences } from '../web-preferences';
+import { WorkerManager } from '../worker/pool';
 
 const IS_DEV: boolean =
   process.env.NODE_ENV === 'development' && !process.env.CI;
@@ -192,6 +193,8 @@ export class MainWindowManager {
       browserWindow.destroy();
       throw error;
     }
+    // The worker preload needs the RPC metadata even on first launch after onboarding.
+    WorkerManager.instance.prewarm('nota-shared-worker');
 
     if (isLinux()) {
       browserWindow.setIcon(

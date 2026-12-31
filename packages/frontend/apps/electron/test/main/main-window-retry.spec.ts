@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   ensureHelper: vi.fn(),
   connectMain: vi.fn(),
+  prewarm: vi.fn(),
   manage: vi.fn(),
   config: { buildType: 'stable', startHidden: false },
   windows: [] as Array<{ destroy: ReturnType<typeof vi.fn> }>,
@@ -44,6 +45,9 @@ vi.mock('../../src/main/constants', () => ({
 }));
 vi.mock('../../src/main/helper-process', () => ({
   ensureHelperProcess: mocks.ensureHelper,
+}));
+vi.mock('../../src/main/worker/pool', () => ({
+  WorkerManager: { instance: { prewarm: mocks.prewarm } },
 }));
 vi.mock('../../src/main/logger', () => ({
   logger: { info: vi.fn(), error: vi.fn() },
@@ -105,7 +109,10 @@ test('a failed helper binding also leaves no cached failed window', async () => 
   await expect(manager.ensureMainWindow()).rejects.toThrow(
     'Bridge unavailable'
   );
+  expect(mocks.prewarm).not.toHaveBeenCalled();
   expect(mocks.windows[0].destroy).toHaveBeenCalledOnce();
   expect(manager.mainWindowReady).toBeUndefined();
   await expect(manager.ensureMainWindow()).resolves.toBe(mocks.windows[1]);
+  expect(mocks.prewarm).toHaveBeenCalledExactlyOnceWith('nota-shared-worker');
+  expect(mocks.connectMain).toHaveBeenCalledBefore(mocks.prewarm);
 });
