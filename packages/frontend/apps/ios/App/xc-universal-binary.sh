@@ -44,11 +44,12 @@ SRC_ROOT=${2}
 # buildvariant from our xcconfigs
 BUILDVARIANT=$(echo "${3}" | tr '[:upper:]' '[:lower:]')
 
-RELFLAG=
-if [[ "${BUILDVARIANT}" != "debug" ]]; then
-    RELFLAG=release
-else
-    RELFLAG=debug
+# Cargo's dev profile writes its artifacts to the debug directory.
+PROFILE=release
+ARTIFACT_DIR=release
+if [[ "$BUILDVARIANT" == "debug" ]]; then
+  PROFILE=dev
+  ARTIFACT_DIR=debug
 fi
 
 IS_SIMULATOR=0
@@ -56,6 +57,7 @@ if [ "${LLVM_TARGET_TRIPLE_SUFFIX-}" = "-simulator" ]; then
   IS_SIMULATOR=1
 fi
 
+LIBRARIES=()
 for arch in $ARCHS; do
   case "$arch" in
     x86_64)
@@ -66,20 +68,34 @@ for arch in $ARCHS; do
 
       # Intel iOS simulator
       export CFLAGS_x86_64_apple_ios="-target x86_64-apple-ios"
-      $CARGO rustc -p "${FFI_TARGET}" --lib --crate-type staticlib --$RELFLAG --target x86_64-apple-ios --features use-as-lib
+      TARGET=x86_64-apple-ios
       ;;
 
     arm64)
       if [ $IS_SIMULATOR -eq 0 ]; then
         # Hardware iOS targets
-        $CARGO rustc -p "${FFI_TARGET}" --lib --crate-type staticlib --$RELFLAG --target aarch64-apple-ios --features use-as-lib
-        cp $SRC_ROOT/../../../target/aarch64-apple-ios/${RELFLAG}/lib${FFI_TARGET}.a $SRCROOT/lib${FFI_TARGET}.a
+        TARGET=aarch64-apple-ios
       else
         # M1 iOS simulator
-        $CARGO rustc -p "${FFI_TARGET}" --lib --crate-type staticlib --$RELFLAG --target aarch64-apple-ios-sim --features use-as-lib
-        cp $SRC_ROOT/../../../target/aarch64-apple-ios-sim/${RELFLAG}/lib${FFI_TARGET}.a $SRCROOT/lib${FFI_TARGET}.a
+        TARGET=aarch64-apple-ios-sim
       fi
+      ;;
+    *)
+      echo "Unsupported iOS architecture: $arch" >&2
+      exit 2
+      ;;
   esac
+  "$CARGO" rustc -p "$FFI_TARGET" --lib --crate-type staticlib --profile "$PROFILE" --target "$TARGET" --features use-as-lib
+  LIBRARIES+=("$SRC_ROOT/../../../target/$TARGET/$ARTIFACT_DIR/lib${FFI_TARGET}.a")
 done
 
-$CARGO run -p "${FFI_TARGET}" --features use-as-lib --bin uniffi-bindgen generate --library $SRCROOT/lib${FFI_TARGET}.a --language swift --out-dir $SRCROOT/../../ios/App/App/uniffi
+LIBRARY="$SRCROOT/lib${FFI_TARGET}.a"
+if [[ ${#LIBRARIES[@]} -eq 1 ]]; then
+  cp "${LIBRARIES[0]}" "$LIBRARY"
+else
+  xcrun lipo -create "${LIBRARIES[@]}" -output "$LIBRARY"
+fi
+
+# UniFFI reads the same interface from any one architecture.
+"$CARGO" run -p "$FFI_TARGET" --features use-as-lib --bin uniffi-bindgen generate \
+  --library "${LIBRARIES[0]}" --language swift --no-format --out-dir "$SRCROOT/App/uniffi"

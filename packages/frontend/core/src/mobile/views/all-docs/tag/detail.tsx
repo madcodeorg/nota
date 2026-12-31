@@ -11,6 +11,7 @@ import type { Tag } from '@nota/core/modules/tag';
 import { useLiveData, useService } from '@nota/infra';
 import { useEffect, useState } from 'react';
 
+import { useDocTouchStart } from '../../../utils/preload-doc';
 import { TagDetailHeader } from './detail-header';
 
 const TagDocs = ({ tag }: { tag: Tag }) => {
@@ -26,6 +27,7 @@ const TagDocs = ({ tag }: { tag: Tag }) => {
   );
   const collectionRulesService = useService(CollectionRulesService);
   const groups = useLiveData(explorerContextValue.groups$);
+
   const isEmpty =
     groups.length === 0 ||
     (groups.length && groups.every(group => !group.items.length));
@@ -83,8 +85,13 @@ const TagDocs = ({ tag }: { tag: Tag }) => {
 };
 
 export const TagDetail = ({ tag }: { tag: Tag }) => {
+  const onTouchStart = useDocTouchStart();
   return (
-    <Page header={<TagDetailHeader tag={tag} />} tab>
+    <Page
+      onTouchStartCapture={onTouchStart}
+      header={<TagDetailHeader tag={tag} />}
+      tab
+    >
       <TagDocs tag={tag} />
     </Page>
   );

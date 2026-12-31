@@ -104,6 +104,7 @@ const currentChangelogUnreadAtom = atom(
 
 export const useAppUpdater = () => {
   const [appQuitting, setAppQuitting] = useState(false);
+  const [downloadStarted, setDownloadStarted] = useState(false);
   const updateReady = useAtomValue(updateReadyAtom);
   const urlService = useService(UrlService);
   const [setting, setSetting] = useAtom(appSettingAtom);
@@ -121,7 +122,7 @@ export const useAppUpdater = () => {
     if (updateReady) {
       setAppQuitting(true);
       apis?.updater.quitAndInstall().catch(err => {
-        // TODO(@Peng): add error toast here
+        setAppQuitting(false);
         console.error(err);
       });
     }
@@ -147,9 +148,15 @@ export const useAppUpdater = () => {
 
   const downloadUpdate = useCallback(() => {
     track.$.settingsPanel.about.downloadUpdate();
-    apis?.updater.downloadUpdate().catch(err => {
-      console.error('Error downloading update:', err);
-    });
+    setDownloadStarted(true);
+    apis?.updater
+      .downloadUpdate()
+      .catch(err => {
+        console.error('Error downloading update:', err);
+      })
+      .finally(() => {
+        setDownloadStarted(false);
+      });
   }, []);
 
   const toggleAutoDownload = useCallback(
@@ -160,6 +167,9 @@ export const useAppUpdater = () => {
       });
       setSetting({
         autoDownloadUpdate: enable,
+      });
+      apis?.updater.setConfig({ autoDownloadUpdate: enable }).catch(err => {
+        console.error('Error updating auto-download config:', err);
       });
     },
     [setSetting]
@@ -191,6 +201,9 @@ export const useAppUpdater = () => {
     updateReady,
     updateAvailable: useAtomValue(updateAvailableAtom),
     downloadProgress,
+    isDownloading:
+      !updateReady &&
+      (downloadStarted || (downloadProgress !== null && downloadProgress > 0)),
     currentVersion: useAtomValue(currentVersionAtom),
   };
 };

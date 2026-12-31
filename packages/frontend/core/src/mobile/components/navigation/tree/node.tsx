@@ -20,13 +20,16 @@ import {
 import { SwipeMenu } from '../../swipe-menu';
 import * as styles from './node.css';
 
-interface NavigationPanelTreeNodeProps extends BaseNavigationPanelTreeNodeProps {}
+interface NavigationPanelTreeNodeProps extends BaseNavigationPanelTreeNodeProps {
+  onLinkTouchStart?: () => void;
+}
 
 export const NavigationPanelTreeNode = ({
   children,
   icon: Icon,
   name: rawName,
   onClick,
+  onLinkTouchStart,
   to,
   active,
   disabled,
@@ -107,6 +110,7 @@ export const NavigationPanelTreeNode = ({
   const content = (
     <div
       onClick={handleClick}
+      onTouchStart={onLinkTouchStart}
       className={styles.itemRoot}
       data-active={active}
       data-disabled={disabled}

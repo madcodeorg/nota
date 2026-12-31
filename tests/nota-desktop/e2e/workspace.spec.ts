@@ -67,6 +67,7 @@ test('export then add', async ({ page, appInfo, workspace }) => {
   }, tmpPath);
 
   await page.getByTestId('workspace-setting:storage').click();
+  await page.getByText('Backup and restore', { exact: true }).click();
   await page.getByTestId('export-affine-backup').click();
   await page.waitForSelector('text="Export success"');
   expect(await fs.exists(tmpPath)).toBe(true);

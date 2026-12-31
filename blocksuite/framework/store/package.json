@@ -15,7 +15,7 @@
     "@preact/signals-core": "^1.14.5",
     "@types/lodash.ismatch": "^4.4.9",
     "file-type": "^21.3.4",
-    "lib0": "^0.2.119",
+    "lib0": "^0.2.121",
     "lodash.clonedeep": "^4.5.0",
     "lodash.ismatch": "^4.4.0",
     "lodash.merge": "^4.6.2",
@@ -42,5 +42,5 @@
     "!dist/__tests__",
     "shim.d.ts"
   ],
-  "version": "0.1.17"
+  "version": "0.1.18"
 }

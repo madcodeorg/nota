@@ -19,15 +19,15 @@
     "@preact/signals-core": "^1.14.5",
     "@types/hast": "^3.0.5",
     "@types/lodash-es": "^4.17.12",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.3",
     "fractional-indexing": "^3.4.0",
-    "lib0": "^0.2.119",
+    "lib0": "^0.2.121",
     "lit": "^3.3.3",
     "lodash-es": "^4.18.1",
     "lz-string": "^1.5.0",
     "rehype-parse": "^9.0.1",
     "rxjs": "^7.8.2",
-    "unified": "^11.0.5",
+    "unified": "^11.0.6",
     "w3c-keyname": "^2.2.8",
     "yjs": "^13.6.33",
     "zod": "^3.25.76"
@@ -48,5 +48,5 @@
     "!src/__tests__",
     "!dist/__tests__"
   ],
-  "version": "0.1.17"
+  "version": "0.1.18"
 }

@@ -7,6 +7,8 @@ import type { BlobSyncStorage } from '../../storage/blob-sync';
 import { MANUALLY_STOP, throwIfAborted } from '../../utils/throw-if-aborted';
 
 export interface BlobSyncPeerState {
+  pendingUpload: number;
+  overSize: number;
   uploading: number;
   downloading: number;
   error: number;
@@ -97,7 +99,10 @@ export class BlobSyncPeer {
               // eslint-disable-next-line @typescript-eslint/no-misused-promises
               setTimeout(attempt, waitTime);
             } else {
-              // reach the max retry times, resolve the promise with false
+              // A completed lookup supersedes an earlier network error.
+              if (!this.status.toUpload.has(blobId)) {
+                this.status.blobErrorFree(blobId);
+              }
               resolve(false);
             }
           }
@@ -114,10 +119,7 @@ export class BlobSyncPeer {
         if (error === MANUALLY_STOP) {
           throw error;
         }
-        this.status.blobError(
-          blobId,
-          error instanceof Error ? error.message : String(error)
-        );
+        this.status.blobError(blobId, error);
         throw error;
       })
       .finally(() => {
@@ -169,8 +171,8 @@ export class BlobSyncPeer {
       this.status.markBlobToUpload(blob.key);
       // mark the blob as uploading
       this.status.blobUploading(blob.key);
-      await this.blobSync.setBlobUploadedAt(this.peerId, blob.key, null);
       try {
+        await this.blobSync.setBlobUploadedAt(this.peerId, blob.key, null);
         throwIfAborted(signal);
         await this.remote.set(blob, signal);
         await this.blobSync.setBlobUploadedAt(
@@ -181,25 +183,12 @@ export class BlobSyncPeer {
 
         this.status.blobUploadSuccess(blob.key);
 
-        // free the remote storage over capacity flag
-        this.status.remoteOverCapacityFree();
         return true;
       } catch (err) {
         if (err === MANUALLY_STOP) {
           throw err;
         }
-        if (err instanceof OverCapacityError) {
-          // mark the remote storage as over capacity, this will stop the upload loop
-          this.status.remoteOverCapacity();
-          this.status.blobError(blob.key, 'Remote storage over capacity');
-        } else if (err instanceof OverSizeError) {
-          this.status.blobOverSizeWithError(blob.key, err.message);
-        } else {
-          this.status.blobError(
-            blob.key,
-            err instanceof Error ? err.message : String(err)
-          );
-        }
+        this.status.blobError(blob.key, err, this.remote.maxBlobBytes);
         throw err;
       } finally {
         this.status.blobUploadFinish(blob.key);
@@ -233,29 +222,42 @@ export class BlobSyncPeer {
     }
   }
 
+  private lastQuotaFailure?: string;
+
   private async fullUpload(signal?: AbortSignal) {
     if (this.remote.isReadonly) {
-      return;
-    }
-
-    // if the remote storage is over capacity, skip the upload loop
-    if (this.status.overCapacity) {
       return;
     }
 
     await this.local.connection.waitForConnected(signal);
     await this.remote.connection.waitForConnected(signal);
 
-    const localList = await this.local.list();
+    const pendingBeforeScan = [...this.status.toUpload];
+    const localList = await this.local.list(signal);
 
-    const needUpload: string[] = [];
+    // A pending file can be deleted or garbage collected while offline.
+    const localKeys = new Set(localList.map(blob => blob.key));
+    for (const key of pendingBeforeScan) {
+      if (!localKeys.has(key) && !this.uploadingPromise.has(key)) {
+        this.status.blobStateClear(key);
+      }
+    }
+
+    let needUpload: string[] = [];
     for (const blob of localList) {
       const uploadedAt = await this.blobSync.getBlobUploadedAt(
         this.peerId,
         blob.key
       );
       if (uploadedAt === null) {
-        needUpload.push(blob.key);
+        // A plan change can make a previously oversized file eligible again.
+        if (
+          !this.status.overSize.has(blob.key) ||
+          (this.remote.maxBlobBytes ?? 0) >
+            (this.status.overSize.get(blob.key) ?? 0)
+        ) {
+          needUpload.push(blob.key);
+        }
       } else {
         // if the blob has uploaded, we clear its states flags here.
         // this ensures that the sync status seen by the user is clean.
@@ -267,6 +269,16 @@ export class BlobSyncPeer {
       return;
     }
 
+    // A smaller file may still fit. Start the next pass after the rejected
+    // file, even if the local store always returns keys in the same order.
+    if (this.lastQuotaFailure) {
+      const next = needUpload.indexOf(this.lastQuotaFailure) + 1;
+      if (next && next < needUpload.length) {
+        needUpload = needUpload.slice(next).concat(needUpload.slice(0, next));
+      }
+      this.lastQuotaFailure = undefined;
+    }
+
     // mark all blobs as will upload
     for (const blobKey of needUpload) {
       this.status.markBlobToUpload(blobKey);
@@ -274,59 +286,33 @@ export class BlobSyncPeer {
     }
 
     try {
-      if (needUpload.length <= 3) {
-        // if there is only few blobs to upload, upload them one by one
-
-        // upload the blobs
-        for (const blobKey of needUpload) {
-          const data = await this.local.get(blobKey);
-          throwIfAborted(signal);
-          if (data) {
-            try {
-              await this.uploadBlob(data, false, signal);
-            } catch (err) {
-              if (err === MANUALLY_STOP) {
-                throw err;
-              }
-              // ignore the error as it has already been recorded in the sync status
-            }
-          }
+      // Reconcile larger batches in one request. A successful remote write
+      // might have been interrupted before the local marker was persisted.
+      const remoteKeys =
+        needUpload.length > 3
+          ? new Set((await this.remote.list(signal)).map(blob => blob.key))
+          : null;
+      for (const blobKey of needUpload) {
+        throwIfAborted(signal);
+        if (remoteKeys?.has(blobKey)) {
+          await this.markBlobUploaded(blobKey);
+          this.status.blobUploadSuccess(blobKey);
+          continue;
         }
-      } else {
-        // if there are many blobs to upload, call remote list to reduce unnecessary uploads
-        const remoteList = new Set((await this.remote.list()).map(b => b.key));
-
-        for (const blobKey of needUpload) {
-          if (remoteList.has(blobKey)) {
-            // if the blob is already uploaded, set the blob as uploaded
-            await this.blobSync.setBlobUploadedAt(
-              this.peerId,
-              blobKey,
-              new Date()
-            );
-
-            // mark the blob as uploaded
-            this.status.blobUploadFinish(blobKey);
-            continue;
+        const data = await this.local.get(blobKey, signal);
+        throwIfAborted(signal);
+        if (!data) continue;
+        try {
+          await this.uploadBlob(data, false, signal);
+        } catch (err) {
+          if (err === MANUALLY_STOP) throw err;
+          // Retry one file on the next scheduled pass instead of flooding a
+          // full account or waiting forever for a separate successful upload.
+          if (err instanceof OverCapacityError) {
+            this.lastQuotaFailure = blobKey;
+            break;
           }
-
-          // if the blob is over size, skip it
-          if (this.status.overSize.has(blobKey)) {
-            continue;
-          }
-
-          const data = await this.local.get(blobKey);
-          throwIfAborted(signal);
-          if (data) {
-            try {
-              await this.uploadBlob(data, false, signal);
-            } catch (err) {
-              if (err === MANUALLY_STOP) {
-                throw err;
-              }
-              // ignore the error as it has already been recorded in the sync status
-            }
-          }
+          // Other failures are recorded per attachment by uploadBlob.
         }
       }
     } finally {
@@ -341,8 +327,10 @@ export class BlobSyncPeer {
     await this.local.connection.waitForConnected(signal);
     await this.remote.connection.waitForConnected(signal);
 
-    const localList = (await this.local.list()).map(b => b.key);
-    const remoteList = (await this.remote.list()).map(b => b.key);
+    const localList = (await this.local.list(signal)).map(b => b.key);
+    const remoteList = (
+      await this.remote.list(signal, { requireComplete: true })
+    ).map(b => b.key);
 
     const needDownload = difference(remoteList, localList);
 
@@ -352,18 +340,21 @@ export class BlobSyncPeer {
       this.status.blobWillDownload(blobKey);
     }
 
+    let incomplete = false;
     try {
       for (const blobKey of needDownload) {
         throwIfAborted(signal);
-        // download the blobs
         try {
-          await this.downloadBlob(blobKey, signal);
+          const downloaded = await this.downloadBlob(blobKey, signal);
+          if (!downloaded) incomplete = true;
         } catch (err) {
-          if (err === MANUALLY_STOP) {
-            throw err;
-          }
-          // ignore the error as it has already been recorded in the sync status
+          if (err === MANUALLY_STOP || signal?.aborted) throw err;
+          // Finish the other downloads so a retry only needs the missing files.
+          incomplete = true;
         }
+      }
+      if (incomplete) {
+        throw new Error('Some attachments could not be downloaded. Try again.');
       }
     } finally {
       // remove all will download flags
@@ -379,7 +370,7 @@ export class BlobSyncPeer {
 }
 
 class BlobSyncPeerStatus {
-  overCapacity = false;
+  overCapacity = new Set<string>();
 
   // blobs that need to be uploaded or downloaded
   toUpload = new Set<string>();
@@ -390,15 +381,17 @@ class BlobSyncPeerStatus {
   downloading = new Set<string>();
   willDownload = new Set<string>();
   error = new Map<string, string>();
-  overSize = new Set<string>();
+  overSize = new Map<string, number | undefined>();
 
   peerState$ = new Observable<BlobSyncPeerState>(subscribe => {
     const next = () => {
       subscribe.next({
+        pendingUpload: this.toUpload.size,
+        overSize: this.overSize.size,
         uploading: this.willUpload.union(this.uploading).size,
         downloading: this.willDownload.union(this.downloading).size,
         error: this.error.size,
-        overCapacity: this.overCapacity,
+        overCapacity: this.overCapacity.size > 0,
       });
     };
     next();
@@ -429,11 +422,7 @@ class BlobSyncPeerStatus {
       };
       next();
       const dispose = this.statusUpdatedSubject$
-        .pipe(
-          filter(
-            updatedBlobId => updatedBlobId === blobId || updatedBlobId === true
-          )
-        )
+        .pipe(filter(updatedBlobId => updatedBlobId === blobId))
         .subscribe(() => next());
       return () => {
         dispose.unsubscribe();
@@ -445,7 +434,7 @@ class BlobSyncPeerStatus {
     );
   }
 
-  private readonly statusUpdatedSubject$ = new Subject<string | true>();
+  private readonly statusUpdatedSubject$ = new Subject<string>();
 
   markBlobToUpload(blobId: string) {
     if (!this.toUpload.has(blobId)) {
@@ -539,39 +528,23 @@ class BlobSyncPeerStatus {
     }
   }
 
-  blobError(blobId: string, errorMessage: string) {
-    this.error.set(blobId, errorMessage);
-    this.statusUpdatedSubject$.next(blobId);
-  }
-
-  remoteOverCapacity() {
-    if (!this.overCapacity) {
-      this.overCapacity = true;
-      this.statusUpdatedSubject$.next(true);
-    }
-  }
-
-  remoteOverCapacityFree() {
-    if (this.overCapacity) {
-      this.overCapacity = false;
-      this.statusUpdatedSubject$.next(true);
-    }
-  }
-
-  blobOverSize(blobId: string) {
-    this.overSize.add(blobId);
-    this.statusUpdatedSubject$.next(blobId);
-  }
-
-  blobOverSizeWithError(blobId: string, errorMessage: string) {
-    this.overSize.add(blobId);
-    this.error.set(blobId, errorMessage);
+  blobError(blobId: string, error: unknown, limit?: number) {
+    // A different, smaller file can still succeed while this one is blocked.
+    if (error instanceof OverCapacityError) this.overCapacity.add(blobId);
+    else this.overCapacity.delete(blobId);
+    if (error instanceof OverSizeError) this.overSize.set(blobId, limit);
+    else this.overSize.delete(blobId);
+    this.error.set(
+      blobId,
+      error instanceof Error ? error.message : String(error)
+    );
     this.statusUpdatedSubject$.next(blobId);
   }
 
   blobErrorFree(blobId: string) {
     let deleted = false;
     deleted = this.error.delete(blobId) || deleted;
+    deleted = this.overCapacity.delete(blobId) || deleted;
     deleted = this.overSize.delete(blobId) || deleted;
     if (deleted) {
       this.statusUpdatedSubject$.next(blobId);
@@ -587,6 +560,7 @@ class BlobSyncPeerStatus {
     deleted = this.uploading.delete(blobId) || deleted;
     deleted = this.downloading.delete(blobId) || deleted;
     deleted = this.error.delete(blobId) || deleted;
+    deleted = this.overCapacity.delete(blobId) || deleted;
     deleted = this.overSize.delete(blobId) || deleted;
     if (deleted) {
       this.statusUpdatedSubject$.next(blobId);

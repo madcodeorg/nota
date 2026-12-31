@@ -25,7 +25,7 @@ import { EditorService } from '@nota/core/modules/editor';
 import { getAFFiNEWorkspaceSchema } from '@nota/core/modules/workspace/global-schema';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
-import { track } from '@nota/track';
+import { countFeature, track } from '@nota/track';
 import { useSetAtom } from 'jotai';
 import { nanoid } from 'nanoid';
 
@@ -131,9 +131,10 @@ async function downloadCsv(page: Store, signal?: AbortSignal): Promise<void> {
     throw new Error('This page has no databases to export.');
   const report = [...new Set(databases.flatMap(database => database.warnings))];
   if (databases.length === 1 && !report.length) {
-    download(
+    await download(
       new Blob([databases[0].csv], { type: 'text/csv;charset=utf-8' }),
-      `${databases[0].title}.csv`
+      `${databases[0].title}.csv`,
+      signal
     );
   } else {
     const zip = await createAssetsArchive(new Map(), []);
@@ -163,7 +164,7 @@ async function downloadCsv(page: Store, signal?: AbortSignal): Promise<void> {
     );
     const blob = await zip.generate();
     signal?.throwIfAborted();
-    download(blob, `${page.meta?.title || 'Databases'}.csv.zip`);
+    await download(blob, `${page.meta?.title || 'Databases'}.csv.zip`, signal);
   }
   if (report.length)
     notify.warning({
@@ -200,7 +201,7 @@ async function exportHandler({
   type,
   editorContainer,
 }: ExportHandlerOptions) {
-  const editorRoot = document.querySelector('editor-host');
+  const std = editorContainer.host?.std;
   track.$.sharePanel.$.export({
     type,
   });
@@ -209,13 +210,13 @@ async function exportHandler({
       await exportToCsv(page);
       return;
     case 'html':
-      await exportToHtml(page, editorRoot?.std);
+      await exportToHtml(page, std);
       return;
     case 'markdown':
-      await exportToMarkdown(page, editorRoot?.std);
+      await exportToMarkdown(page, std);
       return;
     case 'copy-markdown':
-      await copyAsMarkdown(page, editorRoot?.std);
+      await copyAsMarkdown(page, std);
       return;
     case 'snapshot':
       await ZipTransformer.exportDocs(
@@ -225,10 +226,11 @@ async function exportHandler({
       );
       return;
     case 'pdf':
-      await printToPdf(editorContainer);
+      await printToPdf(editorContainer.origin);
       return;
     case 'png': {
-      await editorRoot?.std.get(ExportManager).exportPng();
+      if (!std) throw new Error('The page editor is still loading.');
+      await std.get(ExportManager).exportPng();
       return;
     }
     case 'pdf-export': {
@@ -250,10 +252,6 @@ export const useExportPage = () => {
     async (type: ExportType) => {
       if (editorContainer === null) return;
 
-      // editor container is wrapped by a proxy, we need to get the origin
-      const originEditorContainer = (editorContainer as any)
-        .origin as AffineEditorContainer;
-
       const globalLoadingID = nanoid();
       pushGlobalLoadingEvent({
         key: globalLoadingID,
@@ -262,8 +260,12 @@ export const useExportPage = () => {
         await exportHandler({
           page: blocksuiteDoc,
           type,
-          editorContainer: originEditorContainer,
+          editorContainer,
         });
+        // Browser print also resolves after cancelling the dialog.
+        if (type !== 'copy-markdown' && type !== 'pdf') {
+          countFeature('export_completed');
+        }
         notify.success(
           type === 'copy-markdown'
             ? { title: t['com.affine.export.copied-as-markdown']() }

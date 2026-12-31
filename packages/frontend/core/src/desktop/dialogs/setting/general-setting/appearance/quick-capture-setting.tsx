@@ -59,7 +59,7 @@ export const QuickCaptureSetting = () => {
     <SettingWrapper id="quickCapture" title="Quick capture">
       <SettingRow
         name="Quick note shortcut"
-        desc="Open a small note window from any app. Notes are saved to today’s journal."
+        desc="Save notes from any app to today’s journal."
       >
         <Switch
           checked={settings.enabled}
@@ -67,10 +67,7 @@ export const QuickCaptureSetting = () => {
         />
       </SettingRow>
       {settings.enabled ? (
-        <SettingRow
-          name="Shortcut"
-          desc="If the shortcut is used by another app, pick a different one."
-        >
+        <SettingRow name="Shortcut">
           <RadioGroup
             items={items}
             value={settings.shortcut}

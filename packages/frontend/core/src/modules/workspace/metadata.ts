@@ -13,7 +13,7 @@ export type WorkspaceMetadata = {
  * be routed through server sharing, membership, quota, or access-token flows.
  */
 export const isUserOwnedWorkspaceFlavour = (flavour: string) =>
-  flavour === 'local' || flavour === 'google-drive';
+  flavour === 'local' || flavour === 'google-drive' || flavour === 'nota-sync';
 
 export const isServerBackedWorkspaceFlavour = (flavour: string) =>
   !isUserOwnedWorkspaceFlavour(flavour);

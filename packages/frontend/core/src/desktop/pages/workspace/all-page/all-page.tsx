@@ -17,12 +17,7 @@ import { useI18n } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
 import { useCallback, useEffect, useState } from 'react';
 
-import {
-  ViewBody,
-  ViewHeader,
-  ViewIcon,
-  ViewTitle,
-} from '../../../../modules/workbench';
+import { ViewHeader, ViewIcon, ViewTitle } from '../../../../modules/workbench';
 import { AllDocSidebarTabs } from '../layouts/all-doc-sidebar-tabs';
 import * as styles from './all-page.css';
 import { AllDocsHeader } from './all-page-header';
@@ -358,46 +353,44 @@ export const AllPage = () => {
           onViewChange={setViewMode}
         />
       </ViewHeader>
-      <ViewBody>
-        <div className={styles.body}>
-          <MigrationAllDocsDataNotification />
-          <div className={styles.pinnedCollection}>
-            <PinnedCollections
-              activeCollectionId={selectedCollectionId}
-              onActiveAll={handleSelectAll}
-              onActiveCollection={handleSelectCollection}
-              onAddFilter={handleNewTempFilter}
-              hiddenAdd={tempFilters !== null}
-            />
-          </div>
-          <div className={styles.filterArea}>
-            {tempFilters !== null && (
-              <div className={styles.filterInnerArea}>
-                <Filters
-                  // When the selected collection changes, the filters internal state should be reset
-                  key={selectedCollectionId ?? 'all'}
-                  className={styles.filters}
-                  filters={tempFilters}
-                  onChange={handleFilterChange}
-                  defaultDraftFilter={tempFiltersInitial}
-                />
-                <Button
-                  variant="plain"
-                  onClick={() => {
-                    setTempFilters(null);
-                  }}
-                >
-                  {t['Cancel']()}
-                </Button>
-                <Button onClick={handleSaveFilters}>{t['save']()}</Button>
-              </div>
-            )}
-          </div>
-          <div className={styles.scrollArea}>
-            <DocsExplorer />
-          </div>
+      <div className={styles.body}>
+        <MigrationAllDocsDataNotification />
+        <div className={styles.pinnedCollection}>
+          <PinnedCollections
+            activeCollectionId={selectedCollectionId}
+            onActiveAll={handleSelectAll}
+            onActiveCollection={handleSelectCollection}
+            onAddFilter={handleNewTempFilter}
+            hiddenAdd={tempFilters !== null}
+          />
         </div>
-      </ViewBody>
+        <div className={styles.filterArea}>
+          {tempFilters !== null && (
+            <div className={styles.filterInnerArea}>
+              <Filters
+                // When the selected collection changes, the filters internal state should be reset
+                key={selectedCollectionId ?? 'all'}
+                className={styles.filters}
+                filters={tempFilters}
+                onChange={handleFilterChange}
+                defaultDraftFilter={tempFiltersInitial}
+              />
+              <Button
+                variant="plain"
+                onClick={() => {
+                  setTempFilters(null);
+                }}
+              >
+                {t['Cancel']()}
+              </Button>
+              <Button onClick={handleSaveFilters}>{t['save']()}</Button>
+            </div>
+          )}
+        </div>
+        <div className={styles.scrollArea}>
+          <DocsExplorer />
+        </div>
+      </div>
       <AllDocSidebarTabs />
     </DocExplorerContext.Provider>
   );

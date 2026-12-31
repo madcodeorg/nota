@@ -32,24 +32,43 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Nota requires access to the camera to capture images and insert them into your documents</string>
+	<string>Nota uses the camera to scan pairing QR codes and take photos for your notes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nota uses your microphone to record voice notes and meetings when you tap Start recording.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Nota requires access to select photos from your photo library and insert them into your documents</string>
-	<key>NSUserTrackingUsageDescription</key>
-	<string>Rest assured, enabling this permission won't access your private info on other sites. It's only used to identify your device and improve security and product experience.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Nota uses speech recognition to show live captions while you record voice notes and meetings.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIImageName</key>
 		<string>Splash</string>
 	</dict>
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+					<key>UISceneStoryboardFile</key>
+					<string>Main</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>
@@ -71,7 +90,7 @@
 	<true/>
   <key>NSAppTransportSecurity</key>
   <dict>
-    <key>NSAllowsArbitraryLoads</key>
+    <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
 </dict>

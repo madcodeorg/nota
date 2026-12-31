@@ -132,12 +132,6 @@ export const bottom = style([
   actions,
   { justifyContent: 'space-between', marginTop: 20 },
 ]);
-export const caption = style({
-  color: tertiary,
-  fontSize: 12,
-  margin: '14px 0 0',
-  lineHeight: 1.5,
-});
 export const footer = style({
   display: 'flex',
   justifyContent: 'center',
@@ -212,25 +206,11 @@ export const stageActions = style([
   actions,
   { justifyContent: 'space-between', marginTop: 'auto', paddingTop: 6 },
 ]);
-export const localDefault = style({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  color: secondary,
-  fontSize: 13,
-});
-export const localDot = style({
-  width: 7,
-  height: 7,
-  background: accent,
-  borderRadius: '50%',
-  flexShrink: 0,
-});
 export const importPreview = style({
   display: 'flex',
   gap: 6,
   flexWrap: 'wrap',
-  margin: '12px 0 14px',
+  margin: '0 0 14px',
   padding: 0,
   listStyle: 'none',
 });

@@ -10,10 +10,17 @@ import { WorkspaceTransformService } from '@nota/core/modules/workspace/services
 import {
   getGoogleDriveWorkspaceOwner,
   isGoogleDriveWorkspaceSyncPaused,
+  lockedDriveWorkspaces,
   setGoogleDriveWorkspaceSyncPaused,
 } from '@nota/core/modules/workspace-engine/impls/google-drive';
+import { encryptedDriveId } from '@nota/core/modules/workspace-engine/impls/google-drive-keys';
 import { useLiveData, useService } from '@nota/infra';
 import { useEffect, useRef, useState } from 'react';
+
+import {
+  DriveUnlock,
+  GoogleDriveRecoveryNotice,
+} from './google-drive-recovery';
 
 export const GoogleDriveStoragePanel = ({
   onConnected,
@@ -32,7 +39,11 @@ export const GoogleDriveStoragePanel = ({
   );
   const owner = getGoogleDriveWorkspaceOwner(workspace.id);
   const isDrive = workspace.flavour === 'google-drive';
-  const matchingAccount = user?.sub === owner;
+  const matchingAccount = !!owner && user?.sub === owner;
+  const [locked, setLocked] = useState<
+    ReturnType<typeof lockedDriveWorkspaces>
+  >([]);
+  const encrypted = encryptedDriveId.test(workspace.id);
   const lifecycle = useRef(0);
 
   useEffect(() => {
@@ -45,11 +56,14 @@ export const GoogleDriveStoragePanel = ({
 
   useEffect(() => {
     const channel = new BroadcastChannel('nota-google-drive-workspace-changed');
-    const update = () =>
+    const update = () => {
       setPaused(isGoogleDriveWorkspaceSyncPaused(workspace.id));
+      setLocked(user?.sub ? lockedDriveWorkspaces(user.sub) : []);
+    };
+    update();
     channel.addEventListener('message', update);
     return () => channel.close();
-  }, [workspace.id]);
+  }, [workspace.id, user?.sub]);
 
   const run = async (action: (isCurrent: () => boolean) => Promise<void>) => {
     if (busy) return;
@@ -71,9 +85,12 @@ export const GoogleDriveStoragePanel = ({
     }
   };
 
+  const needsSignIn = !user || (isDrive && !matchingAccount);
+  const unavailable = needsSignIn && !auth.configured;
+
   const connect = () =>
     run(async isCurrent => {
-      if (!user || (isDrive && !matchingAccount)) await auth.connect();
+      if (needsSignIn) await auth.connect();
       if (!isCurrent()) return;
       if (isDrive) {
         if (!owner || auth.session.userInfo$.value?.sub !== owner)
@@ -103,17 +120,28 @@ export const GoogleDriveStoragePanel = ({
       <SettingRow
         name="Google Drive sync"
         desc={
-          isDrive
-            ? paused
-              ? 'Sync is disconnected. Your cached workspace remains available locally.'
-              : !matchingAccount
-                ? 'Saved locally. Reconnect the Google account that owns this workspace to sync.'
-                : 'Sync uses your own Google Drive. Offline changes stay on this device until it reconnects.'
-            : 'Optional. Keep a synced copy in your own Google Drive. Your original local workspace is retained.'
+          unavailable
+            ? 'Drive sign-in is unavailable in this build.'
+            : isDrive
+              ? paused
+                ? 'Disconnected. Your saved notes are available offline.'
+                : !matchingAccount
+                  ? 'Saved locally. Reconnect the Google account that owns this workspace.'
+                  : encrypted
+                    ? 'Notes and files are end-to-end encrypted. Offline edits sync on reconnect.'
+                    : 'Uses standard Drive protection. For end-to-end encryption, save a local copy and sync it as a new workspace.'
+              : 'Sync an end-to-end encrypted copy to Drive. The original stays on this device.'
         }
       >
         {!isDrive || paused || !matchingAccount ? (
-          <Button disabled={busy} onClick={() => void connect()}>
+          <Button
+            disabled={busy || unavailable}
+            onClick={() =>
+              void connect().catch(() =>
+                setError('Could not connect Google Drive.')
+              )
+            }
+          >
             {isDrive ? 'Reconnect sync' : 'Connect Google Drive'}
           </Button>
         ) : (
@@ -124,17 +152,42 @@ export const GoogleDriveStoragePanel = ({
                 setGoogleDriveWorkspaceSyncPaused(workspace.id, true);
                 await workspace.engine.client?.setGoogleDriveTokens(null);
                 if (isCurrent()) setPaused(true);
-              })
+              }).catch(() => setError('Could not update Google Drive sync.'))
             }
           >
             Disconnect sync
           </Button>
         )}
       </SettingRow>
+      {isDrive && encrypted && matchingAccount ? (
+        <GoogleDriveRecoveryNotice automatic={false} />
+      ) : null}
+      {user && locked.length > 0 ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <h4>Open an encrypted workspace</h4>
+          <p>
+            Find the recovery code in Backup &amp; sync on your other device.
+          </p>
+          {locked
+            .filter(item => item.accountId === user.sub)
+            .map(item => (
+              <DriveUnlock
+                key={item.id}
+                workspaceId={item.id}
+                accountId={user.sub}
+                onUnlocked={async () => {
+                  const current = lifecycle.current;
+                  await onConnected?.({ id: item.id, flavour: 'google-drive' });
+                  if (lifecycle.current === current) jumpToPage(item.id, 'all');
+                }}
+              />
+            ))}
+        </div>
+      ) : null}
       {isDrive ? (
         <SettingRow
-          name="Keep a local copy"
-          desc="Create a separate local workspace from the pages and attachments available on this device. Drive files remain in your account."
+          name="Offline backup"
+          desc="Copies pages and files available on this device. Originals stay in Drive."
         >
           <Button
             disabled={busy}
@@ -144,18 +197,14 @@ export const GoogleDriveStoragePanel = ({
                   await transform.transformDriveToLocal(workspace);
                 if (!isCurrent()) return;
                 jumpToPage(metadata.id, 'all');
-              })
+              }).catch(() => setError('Could not update Google Drive sync.'))
             }
           >
             Keep a local copy
           </Button>
         </SettingRow>
       ) : null}
-      {busy ? (
-        <p role="status">
-          Preparing workspace. Your original content remains available.
-        </p>
-      ) : null}
+      {busy ? <p role="status">Preparing workspace…</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </>
   );

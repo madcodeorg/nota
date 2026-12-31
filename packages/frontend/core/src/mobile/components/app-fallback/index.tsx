@@ -53,9 +53,8 @@ export const AppFallback = () => {
       top
       bottom
       style={{
-        background:
-          'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-        color: '#ebe4d5',
+        background: 'var(--affine-background-primary-color)',
+        color: 'var(--affine-text-primary-color)',
         height: '100dvh',
         overflow: 'hidden',
       }}

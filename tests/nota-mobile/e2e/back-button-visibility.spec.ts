@@ -1,19 +1,20 @@
-import { test } from '@nota-test/kit/mobile';
+import { test } from '@nota-test/kit/playwright';
 import { expect, type Page } from '@playwright/test';
 
-import { expandCollapsibleSection, openTab } from './utils';
+import { openTab } from './utils';
 
 const locateBack = (page: Page) => page.getByTestId('page-header-back');
 
 test('new doc via app tab should not show back', async ({ page }) => {
+  await page.goto('/');
   // directly open new doc, should not show back
-  await openTab(page, 'New Page');
+  await openTab(page, 'New note');
   await expect(locateBack(page)).not.toBeVisible();
   const docId = await page.evaluate(() => location.pathname.split('/').pop());
 
   // back to home, and open the doc, should show back
-  await openTab(page, 'home');
-  await expandCollapsibleSection(page, 'recent');
+  await openTab(page, 'Home');
+  await expect(page.getByTestId('recent-docs')).toBeVisible();
   const docCard = page.locator(
     `[data-testid="doc-card"][data-doc-id="${docId}"]`
   );
@@ -23,7 +24,7 @@ test('new doc via app tab should not show back', async ({ page }) => {
 
 // TODO(@CatsJuice): mobile @ menu is not ready
 // test('jump to linked doc should show back', async ({ page }) => {
-//   await openTab(page, 'New Page');
+//   await openTab(page, 'New note');
 //   await expect(locateBack(page)).not.toBeVisible();
 //   const docId = await page.evaluate(() => location.pathname.split('/').pop());
 //   await page.keyboard.type('Test Doc');

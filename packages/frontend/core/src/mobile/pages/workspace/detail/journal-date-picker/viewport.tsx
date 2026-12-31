@@ -96,6 +96,10 @@ export const ResizeViewport = ({
         setDragOffset(deltaY);
         setIsDragging(true);
       },
+      onSwipeCancel() {
+        setDragOffset(0);
+        setIsDragging(false);
+      },
       onSwipeEnd: ({ deltaY, speedY }) => {
         if (Math.abs(deltaY) > 2 * CELL_HEIGHT || speedY > 100) {
           handleToggleModeWithAnimation(

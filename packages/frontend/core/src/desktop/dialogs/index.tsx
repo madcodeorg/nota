@@ -6,24 +6,67 @@ import {
 } from '@nota/core/modules/dialogs';
 import type { WORKSPACE_DIALOG_SCHEMA } from '@nota/core/modules/dialogs/constant';
 import { useLiveData, useService } from '@nota/infra';
+import { lazy, Suspense } from 'react';
 
-import { ChangePasswordDialog } from './change-password';
-import { CollectionEditorDialog } from './collection-editor';
-import { CreateWorkspaceDialog } from './create-workspace';
-import { DataToolsDialog } from './data-tools';
-import { DeletedAccountDialog } from './deleted-account';
-import { DocInfoDialog } from './doc-info';
-import { EnableCloudDialog } from './enable-cloud';
-import { ImportDialog } from './import';
-import { ImportTemplateDialog } from './import-template';
-import { ImportWorkspaceDialog } from './import-workspace';
-import { CollectionSelectorDialog } from './selectors/collection';
-import { DateSelectorDialog } from './selectors/date';
-import { DocSelectorDialog } from './selectors/doc';
-import { TagSelectorDialog } from './selectors/tag';
-import { SettingDialog } from './setting';
-import { SignInDialog } from './sign-in';
-import { VerifyEmailDialog } from './verify-email';
+const ChangePasswordDialog = lazy(() =>
+  import('./change-password').then(m => ({ default: m.ChangePasswordDialog }))
+);
+const CollectionEditorDialog = lazy(() =>
+  import('./collection-editor').then(m => ({
+    default: m.CollectionEditorDialog,
+  }))
+);
+const CreateWorkspaceDialog = lazy(() =>
+  import('./create-workspace').then(m => ({
+    default: m.CreateWorkspaceDialog,
+  }))
+);
+const DataToolsDialog = lazy(() =>
+  import('./data-tools').then(m => ({ default: m.DataToolsDialog }))
+);
+const DeletedAccountDialog = lazy(() =>
+  import('./deleted-account').then(m => ({ default: m.DeletedAccountDialog }))
+);
+const DocInfoDialog = lazy(() =>
+  import('./doc-info').then(m => ({ default: m.DocInfoDialog }))
+);
+const EnableCloudDialog = lazy(() =>
+  import('./enable-cloud').then(m => ({ default: m.EnableCloudDialog }))
+);
+const ImportDialog = lazy(() =>
+  import('./import').then(m => ({ default: m.ImportDialog }))
+);
+const ImportTemplateDialog = lazy(() =>
+  import('./import-template').then(m => ({ default: m.ImportTemplateDialog }))
+);
+const ImportWorkspaceDialog = lazy(() =>
+  import('./import-workspace').then(m => ({
+    default: m.ImportWorkspaceDialog,
+  }))
+);
+const CollectionSelectorDialog = lazy(() =>
+  import('./selectors/collection').then(m => ({
+    default: m.CollectionSelectorDialog,
+  }))
+);
+const DateSelectorDialog = lazy(() =>
+  import('./selectors/date').then(m => ({ default: m.DateSelectorDialog }))
+);
+const DocSelectorDialog = lazy(() =>
+  import('./selectors/doc').then(m => ({ default: m.DocSelectorDialog }))
+);
+const TagSelectorDialog = lazy(() =>
+  import('./selectors/tag').then(m => ({ default: m.TagSelectorDialog }))
+);
+const SettingDialog = lazy(() =>
+  import('./setting').then(m => ({ default: m.SettingDialog }))
+);
+const SignInDialog = lazy(() =>
+  import('./sign-in').then(m => ({ default: m.SignInDialog }))
+);
+const VerifyEmailDialog = lazy(() =>
+  import('./verify-email').then(m => ({ default: m.VerifyEmailDialog }))
+);
 
 const GLOBAL_DIALOGS = {
   'create-workspace': CreateWorkspaceDialog,
@@ -35,7 +78,7 @@ const GLOBAL_DIALOGS = {
   'enable-cloud': EnableCloudDialog,
   'deleted-account': DeletedAccountDialog,
 } satisfies {
-  [key in keyof GLOBAL_DIALOG_SCHEMA]?: React.FC<
+  [key in keyof GLOBAL_DIALOG_SCHEMA]?: React.ComponentType<
     DialogComponentProps<GLOBAL_DIALOG_SCHEMA[key]>
   >;
 };
@@ -51,7 +94,7 @@ const WORKSPACE_DIALOGS = {
   setting: SettingDialog,
   import: ImportDialog,
 } satisfies {
-  [key in keyof WORKSPACE_DIALOG_SCHEMA]?: React.FC<
+  [key in keyof WORKSPACE_DIALOG_SCHEMA]?: React.ComponentType<
     DialogComponentProps<WORKSPACE_DIALOG_SCHEMA[key]>
   >;
 };
@@ -59,8 +102,11 @@ const WORKSPACE_DIALOGS = {
 export const GlobalDialogs = () => {
   const globalDialogService = useService(GlobalDialogService);
   const dialogs = useLiveData(globalDialogService.dialogs$);
+  if (dialogs.length === 0) {
+    return null;
+  }
   return (
-    <>
+    <Suspense fallback={null}>
       {dialogs.map(dialog => {
         const DialogComponent =
           GLOBAL_DIALOGS[dialog.type as keyof typeof GLOBAL_DIALOGS];
@@ -77,31 +123,29 @@ export const GlobalDialogs = () => {
           />
         );
       })}
-    </>
+    </Suspense>
   );
 };
 
 export const WorkspaceDialogs = () => {
   const workspaceDialogService = useService(WorkspaceDialogService);
   const dialogs = useLiveData(workspaceDialogService.dialogs$);
-  return (
-    <>
-      {dialogs.map(dialog => {
-        const DialogComponent =
-          WORKSPACE_DIALOGS[dialog.type as keyof typeof WORKSPACE_DIALOGS];
-        if (!DialogComponent) {
-          return null;
-        }
-        return (
-          <DialogComponent
-            key={dialog.id}
-            {...(dialog.props as any)}
-            close={(result?: unknown) => {
-              workspaceDialogService.close(dialog.id, result);
-            }}
-          />
-        );
-      })}
-    </>
-  );
+  return dialogs.map(dialog => {
+    const DialogComponent =
+      WORKSPACE_DIALOGS[dialog.type as keyof typeof WORKSPACE_DIALOGS];
+    if (!DialogComponent) {
+      return null;
+    }
+    // Loading a picker must not suspend the Settings portal beneath it.
+    return (
+      <Suspense key={dialog.id} fallback={null}>
+        <DialogComponent
+          {...(dialog.props as any)}
+          close={(result?: unknown) => {
+            workspaceDialogService.close(dialog.id, result);
+          }}
+        />
+      </Suspense>
+    );
+  });
 };

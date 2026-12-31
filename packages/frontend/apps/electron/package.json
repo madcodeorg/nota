@@ -1,7 +1,7 @@
 {
   "name": "@nota/electron",
   "private": true,
-  "version": "0.1.17",
+  "version": "0.1.18",
   "main": "./dist/main.js",
   "author": "heyyykk3",
   "repository": {
@@ -63,7 +63,7 @@
     "cross-env": "^10.1.0",
     "debug": "^4.4.3",
     "electron": "^42.11.18",
-    "electron-log": "^5.4.4",
+    "electron-log": "^5.5.0",
     "electron-squirrel-startup": "1.0.1",
     "electron-window-state": "^5.0.3",
     "esbuild": "^0.25.0",

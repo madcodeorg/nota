@@ -1,15 +1,21 @@
 {
   "name": "@nota/mobile-shared",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "type": "module",
   "private": true,
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./nbstore/payload": "./src/nbstore/payload.ts"
+    "./nbstore/history": "./src/nbstore/history.ts",
+    "./nbstore/payload": "./src/nbstore/payload.ts",
+    "./nbstore/rpc": "./src/nbstore/rpc.ts",
+    "./secure-storage": "./src/secure-storage.ts",
+    "./updates": "./src/updates.ts"
   },
   "dependencies": {
-    "@capacitor/core": "^8.6.0",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capgo/capacitor-updater": "9.1.1",
     "@nota/core": "workspace:*"
   },
   "devDependencies": {

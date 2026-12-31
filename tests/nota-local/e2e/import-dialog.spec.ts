@@ -31,11 +31,11 @@ test('Open import dialog by click header menu import button', async ({
   await page.getByTestId('header-dropDownButton').click();
   await page.getByTestId('editor-option-menu-import').click();
 
-  const importDialog = page.getByTestId('import-dialog');
-  await expect(importDialog).toBeVisible();
+  const source = page.getByRole('combobox', { name: 'Source' });
+  await expect(source).toHaveValue('markdown');
 
   await page.getByTestId('modal-close-button').click();
-  await expect(importDialog).not.toBeVisible();
+  await expect(source).not.toBeVisible();
 });
 
 test('Open import dialog by @ menu import button', async ({ page }) => {

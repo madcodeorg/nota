@@ -1,22 +1,23 @@
+import { cssVarV2 } from '@toeverything/theme/v2';
 import { globalStyle, style } from '@vanilla-extract/css';
 
 export const container = style({
   display: 'flex',
   flexDirection: 'column',
-  height: '100dvh',
-  overflow: 'hidden',
-  background: 'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-  color: '#ebe4d5',
+  flex: 1,
+  minHeight: 0,
+  overflowY: 'auto',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
 });
 
 export const header = style({
-  background:
-    'linear-gradient(180deg, rgba(23, 25, 20, 0.98), rgba(16, 17, 15, 0.94))',
-  borderBottom: '1px solid rgba(207, 197, 169, 0.1)',
+  background: 'var(--affine-background-primary-color)',
+  borderBottom: '1px solid var(--affine-border-color)',
 });
 
 export const headerTitle = style({
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
   fontSize: 17,
   lineHeight: '22px',
   fontWeight: 600,
@@ -32,16 +33,17 @@ globalStyle(`${container} *`, {
 });
 
 globalStyle(`${container} [class*="journal"]`, {
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
 });
 
 globalStyle(`${container} [class*="placeholder"]`, {
-  background: 'rgba(22, 23, 20, 0.82)',
-  borderColor: 'rgba(207, 197, 169, 0.16)',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-secondary-color)',
+  borderColor: 'transparent',
+  color: 'var(--affine-text-primary-color)',
 });
 
-globalStyle(`${container} button`, {
-  backgroundColor: '#6f7f54',
-  color: '#f4eedf',
+globalStyle(`${container} [data-testid="confirm-create-journal-button"]`, {
+  backgroundColor: 'var(--nota-accent)',
+  color: cssVarV2('button/pureWhiteText'),
+  borderColor: 'transparent',
 });

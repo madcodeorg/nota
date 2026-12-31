@@ -1,12 +1,9 @@
-import {
-  AfFiNeIcon,
-  ArrowRightBigIcon,
-  FolderIcon,
-} from '@blocksuite/icons/rc';
+import { ArrowRightBigIcon, FolderIcon } from '@blocksuite/icons/rc';
 import type { Meta } from '@storybook/react';
 import clsx from 'clsx';
 import { useCallback, useEffect, useState } from 'react';
 
+import { NotaLogoIcon } from '../../components/auth-components/logo';
 import { Switch } from '../switch';
 import type { ButtonProps } from './button';
 import { Button } from './button';
@@ -170,7 +167,11 @@ export const FixedWidth = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       {widths.map(width => (
-        <Button prefix={<AfFiNeIcon />} key={width} style={{ width }}>
+        <Button
+          prefix={<NotaLogoIcon width="1em" height="1em" />}
+          key={width}
+          style={{ width }}
+        >
           This is a width fixed button
         </Button>
       ))}

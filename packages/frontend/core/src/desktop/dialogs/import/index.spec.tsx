@@ -13,10 +13,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   jump: vi.fn(),
+  openFiles: vi.fn(),
+  stage: vi.fn(),
+  count: vi.fn(),
 }));
 vi.mock('@blocksuite/affine/shared/utils', () => ({
   openDirectory: vi.fn(),
-  openFilesWith: vi.fn(),
+  openFilesWith: mocks.openFiles,
 }));
 vi.mock('@blocksuite/affine/widgets/linked-doc', () => ({
   BearTransformer: {},
@@ -86,6 +89,7 @@ vi.mock('@nota/debug', () => ({
   },
 }));
 vi.mock('@nota/track', () => ({
+  countFeature: mocks.count,
   default: {
     $: {
       navigationPanel: { workspaceList: { createWorkspace: vi.fn() } },
@@ -100,7 +104,7 @@ vi.mock('./csv-import', () => ({
 vi.mock('./csv-preview', () => ({ CsvImportPreview: () => null }));
 vi.mock('./staged-import', () => ({
   importFiles: vi.fn(),
-  stageContentImport: vi.fn(),
+  stageContentImport: mocks.stage,
 }));
 vi.mock('./styles.css', () => ({
   closeButton: 'closeButton',
@@ -127,6 +131,40 @@ describe('native workspace import handoff', () => {
     vi.unstubAllGlobals();
   });
 
+  test('the inline trigger survives file cancellation and a completed import', async () => {
+    const { ImportDialog } = await import('./index');
+    const close = vi.fn();
+    mocks.openFiles
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([new File(['Note'], 'note.md')]);
+    mocks.stage.mockResolvedValueOnce({ docIds: ['imported'] });
+    render(
+      <ImportDialog
+        close={close}
+        renderTrigger={start => (
+          <button onClick={() => start('markdown')}>Choose files</button>
+        )}
+      />
+    );
+    const choose = screen.getByRole('button', { name: 'Choose files' });
+    expect(mocks.openFiles).not.toHaveBeenCalled();
+    fireEvent.click(choose);
+    await waitFor(() =>
+      expect(mocks.openFiles).toHaveBeenCalledExactlyOnceWith('Markdown', true)
+    );
+    expect(screen.queryByTestId('import-dialog')).toBeNull();
+    expect(mocks.stage).not.toHaveBeenCalled();
+    expect(mocks.count).not.toHaveBeenCalled();
+    fireEvent.click(choose);
+    fireEvent.click(await screen.findByText('Complete'));
+    expect(close).toHaveBeenCalledWith(
+      expect.objectContaining({ docIds: ['imported'] })
+    );
+    expect(screen.queryByTestId('import-dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Choose files' })).toBe(choose);
+    expect(mocks.count).toHaveBeenCalledExactlyOnceWith('import_completed');
+  });
+
   test('reports backup completion before destination navigation can unmount the source dialog', async () => {
     const { ImportDialog } = await import('./index');
     mocks.open.mockImplementation((_type, _props, callback) => {
@@ -144,6 +182,7 @@ describe('native workspace import handoff', () => {
       docIds: [],
       isWorkspaceFile: true,
     });
+    expect(mocks.count).toHaveBeenCalledExactlyOnceWith('import_completed');
     expect(close.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.jump.mock.invocationCallOrder[0]
     );
@@ -167,5 +206,6 @@ describe('native workspace import handoff', () => {
     expect(await screen.findByText('No workspace imported')).toBeTruthy();
     expect(close).not.toHaveBeenCalled();
     expect(mocks.jump).not.toHaveBeenCalled();
+    expect(mocks.count).not.toHaveBeenCalled();
   });
 });

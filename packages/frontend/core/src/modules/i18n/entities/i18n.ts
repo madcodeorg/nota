@@ -1,4 +1,3 @@
-import { notify } from '@nota/component';
 import { DebugLogger } from '@nota/debug';
 import {
   getOrCreateI18n,
@@ -76,11 +75,15 @@ export class I18n extends Entity {
     exhaustMap((language: string) =>
       fromPromise(() => this.i18n.changeLanguage(language)).pipe(
         catchError(error => {
-          notify({
-            theme: 'error',
-            title: 'Failed to change language',
-            message: 'Error occurs when loading language files',
-          });
+          import('@nota/component/ui/notification')
+            .then(({ notify }) => {
+              notify({
+                theme: 'error',
+                title: 'Failed to change language',
+                message: 'Error occurs when loading language files',
+              });
+            })
+            .catch(err => logger.error('Failed to show language error', err));
 
           logger.error('Failed to change language', error);
 

@@ -2,8 +2,8 @@ import { html } from 'lit';
 
 export { AIStarIconWithAnimation } from '@blocksuite/affine/components/icons';
 
-// dotlottie-wc can only be used in the browser
-if (typeof window !== 'undefined') {
+// dotlottie-wc can only be used in the browser; skip eager load on mobile
+if (!BUILD_CONFIG.isMobileEdition && typeof window !== 'undefined') {
   import('@lottiefiles/dotlottie-wc').catch(console.error);
 }
 

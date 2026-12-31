@@ -307,7 +307,9 @@ async function run() {
   );
   assert.match(metadata.version, /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?$/i);
   results.packageVersion = metadata.version;
-  results.backendSha256 = await hash(backendPath);
+  const payloadPath = path.join(extracted, 'dist', 'ai-server.bundle.cjs');
+  const backendBundle = existsSync(payloadPath) ? payloadPath : backendPath;
+  results.backendSha256 = await hash(backendBundle);
   results.packagedSherpaVersion = JSON.parse(
     await readFile(
       path.join(extracted, 'node_modules/sherpa-onnx-node/package.json'),
@@ -315,10 +317,13 @@ async function run() {
     )
   ).version;
   assert.equal(
-    await hash(backendPath),
+    results.backendSha256,
     createHash('sha256')
       .update(
-        asar.extractFile(path.join(resources, 'app.asar'), 'dist/ai-server.js')
+        asar.extractFile(
+          path.join(resources, 'app.asar'),
+          'dist/' + path.basename(backendBundle)
+        )
       )
       .digest('hex')
   );

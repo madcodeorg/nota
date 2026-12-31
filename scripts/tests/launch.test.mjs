@@ -9,9 +9,9 @@ const pageURL = 'https://thenota.app/';
 const pageHTML = readFileSync(new URL('launch.html', publicRoot), 'utf8');
 const menuScript = readFileSync(new URL('launch/site.js', publicRoot), 'utf8');
 
-function createPage(t, { runScript = true, omit } = {}) {
+function createWindow(t, url) {
   const window = new Window({
-    url: pageURL,
+    url,
     settings: {
       // Evaluate only this repository's script; never load remote page resources.
       enableJavaScriptEvaluation: true,
@@ -22,6 +22,11 @@ function createPage(t, { runScript = true, omit } = {}) {
     },
   });
   t.after(() => window.happyDOM.close());
+  return window;
+}
+
+function createPage(t, { runScript = true, omit } = {}) {
+  const window = createWindow(t, pageURL);
   window.document.write(pageHTML);
   if (omit) window.document.querySelector(omit).remove();
   if (runScript) window.eval(menuScript);
@@ -32,6 +37,72 @@ function createPage(t, { runScript = true, omit } = {}) {
     navigation: window.document.querySelector('#navigation'),
   };
 }
+
+void test('home page distinguishes local use, sync and upcoming iOS app', t => {
+  const { document } = createPage(t);
+  const ownership = document
+    .querySelector('.ownership-columns')
+    .textContent.replace(/\s+/g, ' ');
+  const faq = document
+    .querySelector('.faq-list')
+    .textContent.replace(/\s+/g, ' ');
+  assert.match(ownership, /Nota Cloud is in testing/);
+  assert.match(ownership, /1 GB of free encrypted storage/);
+  assert.match(faq, /No account is needed to write/);
+  assert.match(faq, /sign in by email or Google/);
+  assert.match(faq, /Nota for iOS is coming soon to iPhone and iPad/);
+  assert.doesNotMatch(pageHTML, /Android|Google Play|\/testers\//i);
+  assert.match(faq, /Sync shares edits and deletions/);
+  assert.match(faq, /With account unlock, Nota Cloud can decrypt/);
+  assert.match(faq, /even after a password reset/);
+  assert.match(faq, /older private vault, pair with an unlocked device/);
+  assert.match(faq, /original password, sync passphrase or recovery key/);
+  assert.doesNotMatch(
+    document.body.textContent,
+    /Sync Plus|upgrade plan|subscribe now|end-to-end encrypted/i
+  );
+});
+
+void test('old signup links show iOS availability without collecting email', t => {
+  const window = createWindow(t, pageURL + 'testers/#confirm=old-link');
+  const { document } = window;
+  const html = readFileSync(new URL('testers/index.html', publicRoot), 'utf8');
+  document.write(html);
+  assert.match(document.querySelector('main').textContent, /Nota for iOS/);
+  assert.ok(document.querySelector('main a[href="/"]'));
+  assert.equal(
+    document.querySelector('form, input, script, [data-signup-url]'),
+    null
+  );
+  assert.doesNotMatch(html, /Android|Google Play|script\.google\.com/i);
+});
+
+void test('privacy notice explains automatic sync and both recovery modes', () => {
+  const privacy = readFileSync(
+    new URL('privacy.html', publicRoot),
+    'utf8'
+  ).replace(/\s+/g, ' ');
+  assert.match(privacy, /signing in can start syncing a copy/);
+  assert.match(privacy, /keeps other local notes separate/);
+  assert.match(privacy, /Nota Cloud manages a key that can decrypt/);
+  assert.match(privacy, /even after a password reset/);
+  assert.match(privacy, /A password reset alone cannot open a private vault/);
+  assert.match(privacy, /recovery key safe, or pair with an unlocked device/);
+  assert.match(privacy, /id="delete-account">Delete your Nota Cloud account/);
+  assert.match(
+    privacy,
+    /mailto:privacy@madcode.ai\?subject=Delete%20my%20Nota/
+  );
+  assert.match(privacy, /Permanently delete account/);
+  assert.match(privacy, /We keep database backups for seven days/);
+  assert.match(
+    privacy,
+    /encrypted copy of a file for seven days after you replace or delete it/
+  );
+  assert.match(privacy, /files removed when you delete your account/);
+  assert.match(privacy, /eligible for permanent deletion/);
+  assert.match(privacy, /additional time to remove them/);
+});
 
 function assertMenuState(toggle, navigation, open) {
   assert.equal(toggle.getAttribute('aria-expanded'), String(open));
@@ -193,6 +264,7 @@ void test('page anchors and local assets resolve, including CSS fonts and screen
       ['/download/', '/download/index.html'],
       ['/beta', '/beta/index.html'],
       ['/beta/', '/beta/index.html'],
+      ['/testers/', '/testers/index.html'],
     ]);
     const file = new URL(
       `.${routeFiles.get(pathname) ?? pathname}`,

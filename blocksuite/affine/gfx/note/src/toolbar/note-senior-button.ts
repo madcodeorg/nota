@@ -14,7 +14,7 @@ import { css, html, LitElement } from 'lit';
 import { state } from 'lit/decorators.js';
 
 import { NoteTool, type NoteToolOption } from '../note-tool.js';
-import { toShapeNotToAdapt } from './icon.js';
+import { noteLines } from './icon.js';
 
 export class EdgelessNoteSeniorButton extends EdgelessToolbarToolMixin(
   SignalWatcher(LitElement)
@@ -184,12 +184,14 @@ export class EdgelessNoteSeniorButton extends EdgelessToolbarToolMixin(
 
     return html`<edgeless-toolbar-button
       class="edgeless-note-button"
-      .tooltip=${this.popper
-        ? ''
-        : html`<affine-tooltip-content-with-shortcut
-            data-tip="${'Note'}"
-            data-shortcut="${'N'}"
-          ></affine-tooltip-content-with-shortcut>`}
+      .tooltip=${
+        this.popper
+          ? ''
+          : html`<affine-tooltip-content-with-shortcut
+              data-tip="${'Note'}"
+              data-shortcut="${'N'}"
+            ></affine-tooltip-content-with-shortcut>`
+      }
       .tooltipOffset=${5}
     >
       <div
@@ -198,7 +200,7 @@ export class EdgelessNoteSeniorButton extends EdgelessToolbarToolMixin(
         @click=${this._toggleNoteMenu}
         style="--paper-bg: ${this._noteBg$.value}"
       >
-        <div class="paper">${toShapeNotToAdapt}</div>
+        <div class="paper">${noteLines}</div>
         <div class="edgeless-toolbar-note-icon link">${LinkIcon}</div>
         <div class="edgeless-toolbar-note-icon heading">${Heading1Icon}</div>
         <div class="edgeless-toolbar-note-icon text">${TextIcon}</div>

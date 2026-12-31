@@ -1,4 +1,4 @@
-import { type DropTargetGetFeedback, Skeleton } from '@nota/component';
+import { type DropTargetGetFeedback } from '@nota/component';
 import { ResizePanel } from '@nota/component/resize-panel';
 import { useAppSettingHelper } from '@nota/core/components/hooks/nota/use-app-setting-helper';
 import { NavigateContext } from '@nota/core/components/hooks/use-navigate-helper';
@@ -26,7 +26,13 @@ import {
   resizeHandleShortcutStyle,
   sidebarFloatMaskStyle,
 } from './index.css';
-import { SidebarHeader, SidebarSwitch } from './sidebar-header';
+import {
+  FallbackBody,
+  FallbackHeader,
+  FallbackHeaderSkeleton,
+  ShellAppSidebarFallback,
+} from './shell-fallback';
+import { SidebarHeader } from './sidebar-header';
 
 export type History = {
   stack: string[];
@@ -68,7 +74,7 @@ export function AppSidebar({
   const hasRightBorder = !BUILD_CONFIG.isElectron && !clientBorder;
   // The docked panel carries the rail's buttons itself, so the rail only shows
   // while the panel is closed or previewing.
-  const showRail = !!rail && sidebarState !== 'open';
+  const showRail = rail !== undefined && sidebarState !== 'open';
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -150,21 +156,7 @@ export function AppSidebar({
           className={railColumnStyle}
           data-testid="app-sidebar-rail-column"
           data-floating={sidebarState === 'floating'}
-          onMouseMove={() => {
-            if (
-              !open &&
-              !appSidebarService.hovering$.value &&
-              !appSidebarService.preventHovering$.value
-            ) {
-              appSidebarService.setHovering(true);
-            }
-          }}
         >
-          {!BUILD_CONFIG.isElectron && (
-            <div className={navHeaderStyle}>
-              <SidebarSwitch show />
-            </div>
-          )}
           {rail}
         </div>
       ) : null}
@@ -204,10 +196,14 @@ export function AppSidebar({
         data-client-border={clientBorder}
         data-is-electron={BUILD_CONFIG.isElectron}
       >
-        <nav className={navStyle} data-testid="app-sidebar">
-          {!rail && !BUILD_CONFIG.isElectron && sidebarState !== 'floating' && (
-            <SidebarHeader />
-          )}
+        <nav
+          className={navStyle}
+          data-testid="app-sidebar"
+          inert={sidebarState === 'close'}
+        >
+          {rail === undefined &&
+            !BUILD_CONFIG.isElectron &&
+            sidebarState !== 'floating' && <SidebarHeader />}
           <div className={navBodyStyle} data-testid="sliderBar-inner">
             {children}
           </div>
@@ -234,13 +230,7 @@ const ResizeHandleTooltipContent = () => {
   );
 };
 
-export function FallbackHeader() {
-  return (
-    <div className={styles.fallbackHeader}>
-      <FallbackHeaderSkeleton />
-    </div>
-  );
-}
+export { FallbackHeader, FallbackHeaderSkeleton, ShellAppSidebarFallback };
 
 export function FallbackHeaderWithWorkspaceNavigator() {
   // if navigate is not defined, it is rendered outside of router
@@ -259,70 +249,6 @@ export function FallbackHeaderWithWorkspaceNavigator() {
     </div>
   );
 }
-
-export function FallbackHeaderSkeleton() {
-  return (
-    <>
-      <Skeleton variant="rectangular" animation="wave" width={32} height={32} />
-      <Skeleton
-        variant="rectangular"
-        animation="wave"
-        width={150}
-        height={32}
-        flex={1}
-      />
-      <Skeleton variant="circular" animation="wave" width={25} height={25} />
-    </>
-  );
-}
-
-const randomWidth = () => {
-  return Math.floor(Math.random() * 200) + 100;
-};
-
-const RandomBar = ({ className }: { className?: string }) => {
-  const width = useMemo(() => randomWidth(), []);
-  return (
-    <Skeleton
-      variant="text"
-      animation="wave"
-      width={width}
-      height={14}
-      className={className}
-    />
-  );
-};
-
-const RandomBars = ({ count, header }: { count: number; header?: boolean }) => {
-  return (
-    <div className={styles.fallbackGroupItems}>
-      {header ? (
-        <Skeleton
-          className={styles.fallbackItemHeader}
-          variant="text"
-          animation="wave"
-          width={50}
-          height={12}
-        />
-      ) : null}
-      {Array.from({ length: count }).map((_, index) => (
-        // oxlint-disable-next-line eslint-plugin-react(no-array-index-key)
-        <RandomBar key={index} />
-      ))}
-    </div>
-  );
-};
-
-const FallbackBody = () => {
-  return (
-    <div className={styles.fallbackBody}>
-      <RandomBars count={3} />
-      <RandomBars count={4} header />
-      <RandomBars count={4} header />
-      <RandomBars count={3} header />
-    </div>
-  );
-};
 
 export const AppSidebarFallback = (): ReactElement | null => {
   const appSidebarService = useService(AppSidebarService).sidebar;
@@ -343,36 +269,6 @@ export const AppSidebarFallback = (): ReactElement | null => {
         <div className={navBodyStyle}>
           <div className={styles.fallback}>
             <FallbackHeaderWithWorkspaceNavigator />
-            <FallbackBody />
-          </div>
-        </div>
-      </nav>
-    </div>
-  );
-};
-
-/**
- * NOTE(@forehalo): this is a copy of [AppSidebarFallback] without [WorkspaceNavigator] which will introduce a lot useless dependencies for shell(tab bar)
- */
-export const ShellAppSidebarFallback = () => {
-  const appSidebarService = useService(AppSidebarService).sidebar;
-  const width = useLiveData(appSidebarService.width$);
-  const { appSettings } = useAppSettingHelper();
-  const clientBorder = appSettings.clientBorder;
-
-  return (
-    <div
-      style={{ width }}
-      className={navWrapperStyle}
-      data-has-border={!BUILD_CONFIG.isElectron && !clientBorder}
-      data-is-electron={BUILD_CONFIG.isElectron}
-      data-open="true"
-    >
-      <nav className={navStyle}>
-        {!BUILD_CONFIG.isElectron ? <div className={navHeaderStyle} /> : null}
-        <div className={navBodyStyle}>
-          <div className={styles.fallback}>
-            <FallbackHeader />
             <FallbackBody />
           </div>
         </div>

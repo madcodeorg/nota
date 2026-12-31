@@ -5,21 +5,20 @@ import {
 import { style } from '@vanilla-extract/css';
 
 export const card = style({
-  padding: 16,
-  borderRadius: 20,
-  border: '1px solid rgba(207, 197, 169, 0.15)',
-  boxShadow: '0 20px 48px rgba(0, 0, 0, 0.26)',
-  background:
-    'linear-gradient(180deg, rgba(34, 35, 30, 0.96), rgba(22, 23, 20, 0.96))',
+  padding: 12,
+  borderRadius: 14,
+  border: 'none',
+  boxShadow: 'var(--nota-panel-shadow)',
+  background: 'var(--affine-background-secondary-color)',
 
   display: 'flex',
   flexDirection: 'column',
-  gap: 8,
+  gap: 6,
 
-  color: '#ebe4d5',
-  ':visited': { color: '#ebe4d5' },
-  ':hover': { color: '#ebe4d5' },
-  ':active': { color: '#ebe4d5' },
+  color: 'var(--affine-text-primary-color)',
+  ':visited': { color: 'var(--affine-text-primary-color)' },
+  ':hover': { color: 'var(--affine-text-primary-color)' },
+  ':active': { color: 'var(--affine-text-primary-color)' },
 });
 export const head = style({
   display: 'flex',
@@ -35,8 +34,11 @@ export const title = style([
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
     overflow: 'hidden',
-    color: '#ebe4d5',
-    letterSpacing: '0',
+    color: 'var(--affine-text-primary-color)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    letterSpacing: '-0.01em',
   },
 ]);
 export const untitled = style({
@@ -46,7 +48,7 @@ export const content = style([
   footnoteRegular,
   {
     overflow: 'hidden',
-    color: 'rgba(235, 228, 213, 0.58)',
+    color: 'var(--affine-text-secondary-color)',
     lineHeight: '18px',
   },
 ]);

@@ -23,20 +23,16 @@ test('should keep color on custom color button', async ({ page }) => {
   await page.getByTestId('header-dropDownButton').click();
   await page.getByTestId('editor-option-menu-import').click();
 
-  const importDialog = page.getByTestId('import-dialog');
-  await expect(importDialog).toBeVisible();
-
-  const importSnapshot = importDialog.getByTestId(
-    'editor-option-menu-import-snapshot'
-  );
-
-  const completeButton = importDialog.getByRole('button', { name: 'Complete' });
+  await page.getByRole('combobox', { name: 'Source' }).selectOption('snapshot');
 
   await importFile(page, 'v1-color-palettes-snapshot.zip', async () => {
-    await importSnapshot.click();
+    await page.getByRole('button', { name: 'Choose files' }).click();
   });
 
-  await completeButton.click();
+  await page
+    .getByTestId('import-dialog')
+    .getByRole('button', { name: 'Complete' })
+    .click();
 
   await waitForEditorLoad(page);
 

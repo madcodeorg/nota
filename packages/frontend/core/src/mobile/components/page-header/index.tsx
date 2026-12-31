@@ -1,4 +1,5 @@
-import { SafeArea } from '@nota/component';
+import { SidebarIcon } from '@blocksuite/icons/rc';
+import { IconButton, SafeArea } from '@nota/component';
 import clsx from 'clsx';
 import type {
   HtmlHTMLAttributes,
@@ -8,6 +9,7 @@ import type {
 } from 'react';
 import { forwardRef } from 'react';
 
+import { useTabletShell } from '../../hooks/use-tablet-layout';
 import { NavigationBackButton } from '../navigation-back';
 import * as styles from './styles.css';
 
@@ -55,6 +57,8 @@ export interface PageHeaderProps extends Omit<
    * Bottom Spacer height
    */
   bottomSpacer?: number;
+  /** Reclaim the navigation row while the editor's keyboard toolbar is visible. */
+  collapseWhileTyping?: boolean;
 }
 export const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
   function PageHeader(
@@ -74,24 +78,41 @@ export const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
       suffixStyle,
       bottom,
       bottomSpacer,
+      collapseWhileTyping,
       ...attrs
     },
     ref
   ) {
+    const { isTablet, sidebarOpen, setSidebarOpen } = useTabletShell();
+    const typingRow = collapseWhileTyping && styles.collapseWhileTyping;
+
     return (
       <>
         <SafeArea
           top
           ref={ref}
-          className={clsx(styles.root, className)}
+          className={clsx(
+            styles.root,
+            isTablet && styles.rootTablet,
+            className
+          )}
           data-testid="mobile-page-header"
           {...attrs}
         >
-          <header className={styles.inner}>
+          <header className={clsx(styles.inner, typingRow)}>
             <section
               className={clsx(styles.prefix, prefixClassName)}
               style={prefixStyle}
             >
+              {isTablet && !sidebarOpen ? (
+                <IconButton
+                  size={24}
+                  icon={<SidebarIcon />}
+                  aria-label="Open sidebar"
+                  data-testid="tablet-sidebar-expand"
+                  onClick={() => setSidebarOpen(true)}
+                />
+              ) : null}
               {back ? (
                 <NavigationBackButton icon={backIcon} backAction={backAction} />
               ) : null}
@@ -116,11 +137,13 @@ export const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
           {bottom}
         </SafeArea>
 
-        {/* Spacer */}
-        <SafeArea top>
-          <div className={styles.headerSpacer} />
-          {bottom ? <div style={{ height: bottomSpacer ?? 0 }} /> : null}
-        </SafeArea>
+        {/* Spacer only needed when header is fixed-positioned on phone */}
+        {!isTablet ? (
+          <SafeArea top>
+            <div className={clsx(styles.headerSpacer, typingRow)} />
+            {bottom ? <div style={{ height: bottomSpacer ?? 0 }} /> : null}
+          </SafeArea>
+        ) : null}
       </>
     );
   }

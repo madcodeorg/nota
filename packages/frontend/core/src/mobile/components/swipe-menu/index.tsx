@@ -1,12 +1,10 @@
-import { LiveData, useLiveData, useService } from '@nota/infra';
-import { animate as anime, eases } from 'animejs';
+import { useService } from '@nota/infra';
 import clsx from 'clsx';
 import {
   type HTMLAttributes,
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useRef,
 } from 'react';
 
@@ -25,50 +23,27 @@ export interface SwipeMenuProps extends HTMLAttributes<HTMLDivElement> {
   normalWidth?: number;
 }
 
-type TickFunc<T extends Array<any> = any[]> = (
+const TRANSITION_TRANSFORM =
+  'transform 220ms cubic-bezier(0.45, 0.05, 0.55, 0.95)';
+const TRANSITION_MENU =
+  'transform 220ms cubic-bezier(0.45, 0.05, 0.55, 0.95), width 220ms cubic-bezier(0.45, 0.05, 0.55, 0.95)';
+
+const applyOffset = (
   content: HTMLDivElement,
   menu: HTMLDivElement,
-  options: {
-    deltaX: number;
-    normalWidth: number;
-  },
-  ...args: T
-) => void;
-
-const tick: TickFunc = (content, menu, options) => {
-  const limitedDeltaX = Math.min(
-    0,
-    Math.max(options.deltaX, -options.normalWidth * 3)
-  );
-  content.style.transform = `translateX(${limitedDeltaX}px)`;
-  menu.style.transform = `translateX(${limitedDeltaX}px)`;
-  menu.style.width = `${Math.max(options.normalWidth, Math.abs(limitedDeltaX))}px`;
+  deltaX: number,
+  normalWidth: number,
+  animated: boolean
+) => {
+  const limitedDeltaX = Math.min(0, Math.max(deltaX, -normalWidth * 3));
+  content.style.transition = animated ? TRANSITION_TRANSFORM : 'none';
+  menu.style.transition = animated ? TRANSITION_MENU : 'none';
+  content.style.transform = `translate3d(${limitedDeltaX}px, 0, 0)`;
+  menu.style.transform = `translate3d(${limitedDeltaX}px, 0, 0)`;
+  menu.style.width = `${Math.max(normalWidth, Math.abs(limitedDeltaX))}px`;
 };
 
-const animate: TickFunc<[number]> = (content, menu, options, to) => {
-  const styleX = Number(content.style.transform.match(/-?\d+/)?.[0]);
-  const deltaX = isNaN(styleX) ? options.deltaX : styleX;
-
-  const proxy = new Proxy(
-    { deltaX },
-    {
-      set(target, key, value) {
-        if (key !== 'deltaX') return true;
-        target.deltaX = value;
-        tick(content, menu, { ...options, deltaX: value });
-        return true;
-      },
-    }
-  );
-  if (deltaX === to) return;
-  anime(proxy, {
-    deltaX: to,
-    duration: 230,
-    ease: eases.inOutSine,
-  });
-};
-
-const activeId$ = new LiveData<string | null>(null);
+let activeMenuCloser: (() => void) | null = null;
 
 /**
  * Only support swipe left yet
@@ -83,9 +58,7 @@ export const SwipeMenu = ({
   onExecute,
   ...props
 }: SwipeMenuProps) => {
-  const id = useId();
   const haptics = useService(HapticsService);
-  const activeId = useLiveData(activeId$);
 
   const isOpenRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -94,17 +67,22 @@ export const SwipeMenu = ({
 
   const handleClose = useCallback(() => {
     isOpenRef.current = false;
+    if (activeMenuCloser === handleClose) {
+      activeMenuCloser = null;
+    }
     const content = contentRef.current;
     const menu = menuRef.current;
     if (!content || !menu) return;
-    animate(content, menu, { deltaX: -normalWidth, normalWidth }, 0);
+    applyOffset(content, menu, 0, normalWidth, true);
   }, [normalWidth]);
 
   useEffect(() => {
-    if (activeId && activeId !== id && isOpenRef.current) {
-      handleClose();
-    }
-  }, [activeId, handleClose, id]);
+    return () => {
+      if (activeMenuCloser === handleClose) {
+        activeMenuCloser = null;
+      }
+    };
+  }, [handleClose]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -119,7 +97,10 @@ export const SwipeMenu = ({
       preventScroll: true,
       direction: 'horizontal',
       onSwipeStart() {
-        activeId$.next(id);
+        shouldExecute = false;
+        if (activeMenuCloser && activeMenuCloser !== handleClose) {
+          activeMenuCloser();
+        }
       },
       onSwipe({ deltaX: dragX, initialDirection }) {
         if (initialDirection !== 'horizontal') return;
@@ -130,32 +111,31 @@ export const SwipeMenu = ({
         if (shouldExecute && !prevShouldExecute) {
           haptics.impact({ style: 'LIGHT' });
         }
-        tick(content, menu, { deltaX, normalWidth });
+        applyOffset(content, menu, deltaX, normalWidth, false);
       },
+      onSwipeCancel: handleClose,
       onSwipeEnd({ deltaX: dragX, initialDirection }) {
-        activeId$.next(null);
         if (initialDirection !== 'horizontal') return;
 
         const deltaX = isOpenRef.current ? dragX - normalWidth : dragX;
         if (shouldExecute) {
-          animate(content, menu, { deltaX, normalWidth }, 0);
+          handleClose();
           onExecute?.();
-          isOpenRef.current = false;
           return;
         }
         // open
         if (deltaX < -normalWidth / 2) {
-          animate(content, menu, { deltaX, normalWidth }, -normalWidth);
+          applyOffset(content, menu, -normalWidth, normalWidth, true);
           isOpenRef.current = true;
+          activeMenuCloser = handleClose;
         }
         // close
         else {
-          animate(content, menu, { deltaX, normalWidth }, 0);
-          isOpenRef.current = false;
+          handleClose();
         }
       },
     });
-  }, [executeThreshold, haptics, id, normalWidth, onExecute]);
+  }, [executeThreshold, handleClose, haptics, normalWidth, onExecute]);
 
   return (
     <div

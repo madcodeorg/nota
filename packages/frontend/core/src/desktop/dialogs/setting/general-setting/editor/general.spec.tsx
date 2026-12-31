@@ -24,11 +24,11 @@ const editorSettingService = {
 vi.mock('@nota/i18n', () => {
   const translations: Record<string, string> = {
     'com.affine.settings.editorSettings.general.auto-date-title.title':
-      'Auto-title new docs with current date',
+      'Use today’s date as the title for new docs',
     'com.affine.settings.editorSettings.general.auto-date-title.description':
       "Automatically title blank new docs with today's date.",
     'com.affine.settings.editorSettings.general.auto-date-title.format.title':
-      'New doc date format',
+      'Date format',
     'com.affine.settings.editorSettings.general.auto-date-title.format.description':
       'Choose the date format used for automatic new doc titles.',
     'com.affine.settings.editorSettings.general.auto-date-title.format.dd-mm-yyyy':
@@ -40,7 +40,7 @@ vi.mock('@nota/i18n', () => {
     'com.affine.settings.editorSettings.general.auto-date-title.format.journal':
       'Journal style (localized)',
     'com.affine.settings.editorSettings.general.add-icon-option.title':
-      'Display add icon option',
+      'Show “Add icon”',
     'com.affine.settings.editorSettings.general.add-icon-option.description':
       'Show or hide the add icon option for docs without an icon.',
   };
@@ -154,7 +154,7 @@ describe('NewDocDateTitleSettings', () => {
     expect(
       screen.queryByTestId('new-doc-date-title-format-trigger')
     ).toBeNull();
-    expect(screen.queryByText('New doc date format')).toBeNull();
+    expect(screen.queryByText('Date format')).toBeNull();
   });
 
   test('persists the add icon option toggle through EditorSettingService', () => {

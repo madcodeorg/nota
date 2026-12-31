@@ -91,9 +91,6 @@ export const GeneralEdgelessSetting = () => {
         name={t[
           'com.affine.settings.editorSettings.page.edgeless-default-theme.title'
         ]()}
-        desc={t[
-          'com.affine.settings.editorSettings.page.edgeless-default-theme.description'
-        ]()}
       >
         <Menu
           items={menuItems}
@@ -113,9 +110,6 @@ export const GeneralEdgelessSetting = () => {
       <SettingRow
         name={t[
           'com.affine.settings.editorSettings.page.edgeless-scroll-wheel-zoom.title'
-        ]()}
-        desc={t[
-          'com.affine.settings.editorSettings.page.edgeless-scroll-wheel-zoom.description'
         ]()}
       >
         <Switch

@@ -14,7 +14,10 @@ export const FontStyleSetting = () => {
   const t = useI18n();
   const editorSetting = useService(EditorSettingService).editorSetting;
   const fontFamily = useLiveData(
-    editorSetting.settings$.selector(s => s.fontFamily)
+    useMemo(
+      () => editorSetting.settings$.selector(s => s.fontFamily),
+      [editorSetting]
+    )
   );
 
   const options = useMemo(() => getBaseFontStyleOptions(t), [t]);

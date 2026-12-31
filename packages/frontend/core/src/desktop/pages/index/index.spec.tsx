@@ -142,7 +142,7 @@ describe('initial workspace handoff readiness', () => {
     expect(mocks.ping).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
-      expect(mocks.openPage).toHaveBeenCalledWith('workspace-a', 'all')
+      expect(mocks.openPage).toHaveBeenCalledWith('workspace-a', 'home')
     );
     expect(mocks.create).toHaveBeenCalledTimes(2);
   });

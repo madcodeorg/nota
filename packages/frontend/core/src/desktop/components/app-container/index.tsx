@@ -1,4 +1,5 @@
 import { useAppSettingHelper } from '@nota/core/components/hooks/nota/use-app-setting-helper';
+import { NotaWordmark } from '@nota/core/components/nota-wordmark';
 import { RootAppSidebar } from '@nota/core/components/root-app-sidebar';
 import { AppSidebarService } from '@nota/core/modules/app-sidebar';
 import {
@@ -8,17 +9,15 @@ import {
 } from '@nota/core/modules/app-sidebar/views';
 import { AppTabsHeader } from '@nota/core/modules/app-tabs-header';
 import { NavigationButtons } from '@nota/core/modules/navigation';
-import { CMDKQuickSearchService } from '@nota/core/modules/quicksearch/services/cmdk';
 import { WorkspaceService } from '@nota/core/modules/workspace';
 import { useLiveData, useService, useServiceOptional } from '@nota/infra';
-import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import clsx from 'clsx';
 import {
   forwardRef,
   type HTMLAttributes,
+  memo,
   type PropsWithChildren,
   type ReactElement,
-  useCallback,
 } from 'react';
 
 import { FocusModeExitButton } from './focus-mode-exit';
@@ -62,12 +61,13 @@ export const AppContainer = ({
   );
 };
 
-const DesktopLayout = ({
+const DesktopLayout = memo(function DesktopLayout({
   children,
   fallback = false,
-}: PropsWithChildren<{ fallback?: boolean }>) => {
+}: PropsWithChildren<{ fallback?: boolean }>) {
   const workspaceService = useServiceOptional(WorkspaceService);
   const isInWorkspace = !!workspaceService;
+  const sidebarOpen = useLiveData(useService(AppSidebarService).sidebar.open$);
   const focusMode = useLiveData(
     useService(AppSidebarService).sidebar.focusMode$
   );
@@ -81,8 +81,8 @@ const DesktopLayout = ({
             <>
               {isInWorkspace && (
                 <div className={styles.headerLeftCluster}>
+                  {sidebarOpen && !focusMode && <NotaWordmark width={64} />}
                   <SidebarSwitch show />
-                  <HeaderQuickSearchPill />
                 </div>
               )}
               {isInWorkspace && <NavigationButtons />}
@@ -101,44 +101,7 @@ const DesktopLayout = ({
       </div>
     </div>
   );
-};
-
-const HeaderQuickSearchPill = () => {
-  const quickSearchService = useService(CMDKQuickSearchService);
-  const appSidebarService = useService(AppSidebarService).sidebar;
-  const sidebarOpen = useLiveData(appSidebarService.open$);
-
-  const openQuickSearch = useCallback(() => {
-    quickSearchService.toggle();
-  }, [quickSearchService]);
-
-  if (!sidebarOpen) {
-    return null;
-  }
-
-  return (
-    <button
-      aria-label="Search"
-      className={styles.headerSearchPill}
-      data-event-props="$.navigationPanel.$.quickSearch"
-      data-testid="slider-bar-quick-search-button"
-      title="Search"
-      type="button"
-      onClick={openQuickSearch}
-    >
-      <MagnifyingGlassIcon
-        aria-hidden
-        className={styles.headerSearchPillIcon}
-        size={15}
-        weight="bold"
-      />
-      <span className={styles.headerSearchPillLabel}>Search</span>
-      <kbd aria-hidden className={styles.headerSearchPillShortcut}>
-        {environment.isMacOs ? '⌘K' : 'Ctrl K'}
-      </kbd>
-    </button>
-  );
-};
+});
 
 const BrowserLayout = ({
   children,

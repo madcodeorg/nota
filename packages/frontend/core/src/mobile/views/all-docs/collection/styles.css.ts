@@ -1,11 +1,23 @@
 import { style } from '@vanilla-extract/css';
 
+export const emptyWrap = style({
+  position: 'relative',
+  flex: 1,
+  minHeight: 0,
+  width: '100%',
+});
+
 export const list = style({
+  flex: 1,
+  minHeight: 0,
+  overflowY: 'auto',
   display: 'flex',
   flexDirection: 'column',
-  margin: 0,
+  width: '100%',
+  maxWidth: 860,
+  margin: '0 auto',
   padding: '8px 12px 24px',
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
 });
 export const item = style({
   display: 'flex',
@@ -14,27 +26,27 @@ export const item = style({
   minHeight: 56,
   padding: '12px 10px',
   borderRadius: 10,
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
   textDecoration: 'none',
   transition: 'background-color 160ms ease',
-  ':visited': { color: '#ebe4d5' },
-  ':hover': { color: '#ebe4d5' },
+  ':visited': { color: 'var(--affine-text-primary-color)' },
+  ':hover': { color: 'var(--affine-text-primary-color)' },
   ':active': {
-    color: '#ebe4d5',
-    background: 'rgba(235, 228, 213, 0.08)',
+    color: 'var(--affine-text-primary-color)',
+    background: 'var(--affine-hover-color)',
   },
-  ':focus': { color: '#ebe4d5' },
+  ':focus': { color: 'var(--affine-text-primary-color)' },
 
   selectors: {
     '&:not(:last-child)': {
-      borderBottom: `0.5px solid rgba(207, 197, 169, 0.14)`,
+      borderBottom: `0.5px solid var(--affine-divider-color)`,
     },
   },
 });
 export const icon = style({
   width: 24,
   height: 24,
-  color: 'rgba(235, 228, 213, 0.72)',
+  color: 'var(--affine-icon-color)',
   flexShrink: 0,
 });
 export const prefixIcon = style([icon]);
@@ -44,7 +56,7 @@ export const name = style({
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  color: '#ebe4d5',
+  color: 'var(--affine-text-primary-color)',
   fontSize: 15,
   fontWeight: 650,
 });

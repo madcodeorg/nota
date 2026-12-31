@@ -390,7 +390,7 @@ export async function exportReadablePages(
     signal?.throwIfAborted();
     const blob = await zip.generate();
     signal?.throwIfAborted();
-    download(blob, `Nota-${format}.zip`);
+    await download(blob, `Nota-${format}.zip`, signal);
   } finally {
     prepared.forEach(({ job }) => job[Symbol.dispose]());
     targets.forEach(lease => lease.release());

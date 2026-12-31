@@ -47,10 +47,7 @@ type PublicGoogleSessionState = {
 };
 
 export type GoogleSessionStatus =
-  | 'disconnected'
-  | 'connecting'
-  | 'connected'
-  | 'error';
+  'disconnected' | 'connecting' | 'connected' | 'error';
 
 class GoogleSessionRevokedError extends Error {
   override readonly name = 'GoogleSessionRevokedError';
@@ -214,7 +211,13 @@ export class GoogleSession extends Entity {
   }
 
   private getSecureSessionApi(): SecureGoogleSessionApi | null {
-    if (!BUILD_CONFIG.isElectron) return null;
+    if (
+      !BUILD_CONFIG.isElectron &&
+      !BUILD_CONFIG.isIOS &&
+      !BUILD_CONFIG.isAndroid
+    ) {
+      return null;
+    }
     return (
       (
         globalThis as {

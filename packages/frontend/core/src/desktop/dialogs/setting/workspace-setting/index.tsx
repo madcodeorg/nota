@@ -17,6 +17,7 @@ import { WorkspaceSettingStorage } from './storage';
 export const WorkspaceSetting = ({
   activeTab,
   onCloseSetting,
+  onChangeSettingState,
 }: {
   activeTab: SettingTab;
   onCloseSetting: () => void;
@@ -28,7 +29,11 @@ export const WorkspaceSetting = ({
     case 'workspace:properties':
       return <WorkspaceSettingProperties />;
     case 'workspace:storage':
-      return <WorkspaceSettingStorage />;
+      return (
+        <WorkspaceSettingStorage
+          onOpenBackupTab={() => onChangeSettingState({ activeTab: 'backup' })}
+        />
+      );
     case 'workspace:integrations':
       return <IntegrationSetting />;
     default:
@@ -61,7 +66,7 @@ export const useWorkspaceSettingList = (): SettingSidebarItem[] => {
       },
       {
         key: 'workspace:storage',
-        title: t['Storage'](),
+        title: 'Backup & Sync',
         icon: <SaveIcon />,
         testId: 'workspace-setting:storage',
       },

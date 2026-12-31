@@ -15,9 +15,7 @@ Y-Octo also has interoperability and binary compatibility with [yjs]. Developers
 
 ## Who are using
 
-<a href="https://nota.pro"><img src="./assets/affine.svg" /></a>
-
-[AFFiNE](https://nota.pro) is using y-octo in production. There are [Electron](https://nota.pro/download) app and [Node.js server](https://github.com/heyyykk3/nota/tree/canary/packages/backend/native) using y-octo in production.
+[Nota](https://thenota.app/) uses Y-Octo in its [native workspace storage](https://github.com/madcodeorg/nota/tree/main/packages/frontend/native/nbstore).
 
 <a href="https://www.mysc.app/"><img src="https://www.mysc.app/images/logo_blk.webp" width="120px" /></a>
 
@@ -96,5 +94,4 @@ Y-Octo are [MIT licensed].
 [Memory Leak Detect]: https://github.com/toeverything/y-octo/actions/workflows/y-octo-memory-test.yml/badge.svg
 [OctoBase]: https://github.com/toeverything/octobase
 [BlockSuite]: https://github.com/toeverything/blocksuite
-[AFFiNE]: https://github.com/heyyykk3/nota
 [MIT licensed]: ./LICENSE

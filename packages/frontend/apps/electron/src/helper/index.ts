@@ -3,37 +3,45 @@ import { AsyncCall } from 'async-call-rpc';
 import type { RendererToHelper } from '../shared/type';
 import { events, handlers } from './exposed';
 import { logger } from './logger';
+import { createStorageConnections } from './nbstore/connections';
+
+const storageForRenderer = createStorageConnections(handlers.nbstore);
 
 function setupRendererConnection(rendererPort: Electron.MessagePortMain) {
-  const flattenedHandlers = Object.entries(handlers).flatMap(
-    ([namespace, namespaceHandlers]) => {
-      return Object.entries(namespaceHandlers).map(([name, handler]) => {
-        const handlerWithLog = async (...args: any[]) => {
-          try {
-            const start = performance.now();
-            const result = await handler(...args);
-            logger.debug(
-              '[async-api]',
-              `${namespace}.${name}`,
-              args.filter(
-                arg => typeof arg !== 'function' && typeof arg !== 'object'
-              ),
-              '-',
-              (performance.now() - start).toFixed(2),
-              'ms'
-            );
-            return result;
-          } catch (error) {
-            logger.error('[async-api]', `${namespace}.${name}`, error);
-            // Propagate errors to the renderer so callers don't receive `undefined`
-            // and fail with confusing TypeErrors.
-            throw error instanceof Error ? error : new Error(String(error));
-          }
-        };
-        return [`${namespace}:${name}`, handlerWithLog];
-      });
-    }
-  );
+  const { dispose, ...connection } = storageForRenderer();
+  rendererPort.once('close', () => {
+    dispose().catch(error => logger.error('Closing renderer storage', error));
+  });
+  const flattenedHandlers = Object.entries({
+    ...handlers,
+    nbstore: { ...handlers.nbstore, ...connection },
+  }).flatMap(([namespace, namespaceHandlers]) => {
+    return Object.entries(namespaceHandlers).map(([name, handler]) => {
+      const handlerWithLog = async (...args: any[]) => {
+        try {
+          const start = performance.now();
+          const result = await handler(...args);
+          logger.debug(
+            '[async-api]',
+            `${namespace}.${name}`,
+            args.filter(
+              arg => typeof arg !== 'function' && typeof arg !== 'object'
+            ),
+            '-',
+            (performance.now() - start).toFixed(2),
+            'ms'
+          );
+          return result;
+        } catch (error) {
+          logger.error('[async-api]', `${namespace}.${name}`, error);
+          // Propagate errors to the renderer so callers don't receive `undefined`
+          // and fail with confusing TypeErrors.
+          throw error instanceof Error ? error : new Error(String(error));
+        }
+      };
+      return [`${namespace}:${name}`, handlerWithLog];
+    });
+  });
   const rpc = AsyncCall<RendererToHelper>(
     Object.fromEntries(flattenedHandlers),
     {

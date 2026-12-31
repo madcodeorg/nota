@@ -23,7 +23,8 @@ vi.mock('@nota/component', () => ({
 vi.mock('@nota/core/components/affine/affine-error-boundary', () => ({
   AffineErrorBoundary: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('@nota/infra', () => ({
+vi.mock('@nota/infra', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useService: () => ({ view: { id: 'view-1' } }),
   useServiceOptional: () => ({
     handler: { ui: { pingAppLayoutReady: mocks.pingAppLayoutReady } },
@@ -33,15 +34,15 @@ vi.mock('../../desktop-api', () => ({
   DesktopApiService: class DesktopApiService {},
 }));
 vi.mock('../services/view', () => ({ ViewService: class ViewService {} }));
-vi.mock('./view-islands', () => ({
-  ViewBodyTarget: () => null,
-  ViewHeaderTarget: () => null,
+vi.mock('../services/workbench', () => ({
+  WorkbenchService: class WorkbenchService {},
 }));
 vi.mock('react-router-dom', () => ({
   Outlet: () => mocks.outlet.current?.(),
 }));
 
 import { RouteContainer } from './route-container';
+import { ViewBody, ViewIslandRegistryProvider } from './view-islands';
 
 const createLazyRoute = () => {
   let resolve!: () => void;
@@ -51,12 +52,6 @@ const createLazyRoute = () => {
     return { default: () => <main>Loaded page</main> };
   });
   return { Page, resolve };
-};
-
-const flushFrames = async () => {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(50);
-  });
 };
 
 describe('route container ready signal', () => {
@@ -81,28 +76,48 @@ describe('route container ready signal', () => {
   });
   afterAll(() => vi.unstubAllGlobals());
 
-  test('pings only after the lazy route resolved, and only once', async () => {
+  test('pings once on route commit even when animation frames are paused', async () => {
     const { Page, resolve } = createLazyRoute();
     mocks.outlet.current = () => <Page />;
     render(<RouteContainer />);
 
     expect(screen.getAllByTestId('route-loading').length).toBeGreaterThan(0);
-    await flushFrames();
     expect(mocks.pingAppLayoutReady).not.toHaveBeenCalled();
 
     await act(async () => {
       resolve();
     });
     expect(screen.getByRole('main').textContent).toBe('Loaded page');
-    expect(mocks.pingAppLayoutReady).not.toHaveBeenCalled();
-
-    await flushFrames();
     expect(mocks.pingAppLayoutReady).toHaveBeenCalledOnce();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(mocks.pingAppLayoutReady).toHaveBeenCalledOnce();
+  });
+
+  test('waits for the suspended body portal before revealing the tab', async () => {
+    const { Page, resolve } = createLazyRoute();
+    mocks.outlet.current = () => (
+      <ViewBody>
+        <Page />
+      </ViewBody>
+    );
+    const contentAtPing: (string | null)[] = [];
+    mocks.pingAppLayoutReady.mockImplementationOnce(async () => {
+      contentAtPing.push(document.querySelector('main')?.textContent ?? null);
+    });
+    render(
+      <ViewIslandRegistryProvider>
+        <RouteContainer />
+      </ViewIslandRegistryProvider>
+    );
+    expect(screen.getAllByTestId('route-loading').length).toBeGreaterThan(0);
+    expect(mocks.pingAppLayoutReady).not.toHaveBeenCalled();
+    await act(async () => {
+      resolve();
+    });
+    expect(contentAtPing).toEqual(['Loaded page']);
   });
 
   test('pings after the timeout when the route never resolves', async () => {

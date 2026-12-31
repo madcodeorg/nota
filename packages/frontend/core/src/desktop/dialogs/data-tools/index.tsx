@@ -1,5 +1,4 @@
 import { ZipTransformer } from '@blocksuite/affine/widgets/linked-doc';
-import { Button } from '@nota/component/ui/button';
 import { Modal } from '@nota/component/ui/modal';
 import {
   exportPageData,
@@ -18,16 +17,69 @@ import {
 } from '@nota/core/modules/workspace';
 import { getAFFiNEWorkspaceSchema } from '@nota/core/modules/workspace/global-schema';
 import { useService } from '@nota/infra';
-import { useEffect, useRef, useState } from 'react';
+import { countFeature } from '@nota/track';
+import {
+  CaretDownIcon,
+  DownloadSimpleIcon,
+  FileArrowDownIcon,
+  FileArrowUpIcon,
+  FolderOpenIcon,
+} from '@phosphor-icons/react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
+import type { ImportType } from '../import';
 import * as styles from './styles.css';
 
 type Format = 'snapshot' | 'markdown' | 'html' | 'csv';
 
-export const DataToolsDialog = ({
-  close,
+const ImportDialog = lazy(() =>
+  import('../import').then(module => ({ default: module.ImportDialog }))
+);
+
+const sources = {
+  markdown: ['Markdown', 'Choose one or more .md files.'],
+  markdownZip: [
+    'Markdown with files',
+    'Choose a ZIP with notes and attachments.',
+  ],
+  html: ['HTML', 'Choose one or more HTML files.'],
+  notion: ['Notion · HTML', 'Choose a Notion HTML export ZIP.'],
+  notionMarkdown: ['Notion · Markdown', 'Choose a Notion Markdown export ZIP.'],
+  obsidian: ['Obsidian', 'Choose your vault folder.'],
+  bear: ['Bear', 'Choose a Bear backup.'],
+  docx: ['Word', 'Choose a .docx file.'],
+  csv: ['CSV', 'Preview columns before importing.'],
+  snapshot: ['Nota snapshot', 'Choose a Nota snapshot ZIP.'],
+  dotaffinefile: ['Workspace backup', 'Restore a backup as a new workspace.'],
+} satisfies Record<ImportType, [string, string]>;
+
+const formats = {
+  snapshot: [
+    'Nota snapshot',
+    'Editable notes, properties and available files.',
+  ],
+  markdown: ['Markdown', 'Markdown notes and available files in one ZIP.'],
+  html: ['HTML', 'HTML pages and available files in one ZIP.'],
+  csv: ['CSV · Databases', 'Includes all databases in the selected notes.'],
+} satisfies Record<Format, [string, string]>;
+
+type DataToolsProps = DialogComponentProps<
+  WORKSPACE_DIALOG_SCHEMA['data-tools']
+>;
+
+type TransferMode = 'import' | 'export';
+
+export function DataToolsPanel({
   docIds: initialDocIds,
-}: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA['data-tools']>) => {
+  initialMode = 'export',
+  onImported,
+  onOpenBackup,
+}: {
+  docIds?: string[];
+  initialMode?: TransferMode;
+  onImported?: DataToolsProps['close'];
+  onOpenBackup?: () => void;
+}) {
   const workspace = useService(WorkspaceService).workspace;
   const docsService = useService(DocsService);
   const dialogs = useService(WorkspaceDialogService);
@@ -42,18 +94,22 @@ export const DataToolsDialog = ({
   const local = isUserOwnedWorkspaceFlavour(workspace.flavour);
   useEffect(() => () => controller.current?.abort(), []);
 
-  const dismiss = () => {
-    controller.current?.abort();
-    close();
+  const [mode, setMode] = useState<TransferMode>(
+    local ? initialMode : 'import'
+  );
+  const [source, setSource] = useState<ImportType>('markdown');
+  const [format, setFormat] = useState<Format>('snapshot');
+  const clearFeedback = () => {
+    setMessage(undefined);
+    setError(undefined);
   };
   const exportContent = useAsyncCallback(
     async (format: Format) => {
-      if (busy || !local) return;
+      if (controller.current || !local) return;
       const request = new AbortController();
       controller.current = request;
       setBusy(true);
-      setError(undefined);
-      setMessage(undefined);
+      clearFeedback();
       const opened: ReturnType<DocsService['open']>[] = [];
       try {
         const ids =
@@ -87,15 +143,22 @@ export const DataToolsDialog = ({
             await exportPageData(page, format, request.signal);
           }
         }
-        if (!request.signal.aborted)
-          setMessage(
-            `Exported ${pages.length} page${pages.length === 1 ? '' : 's'}.`
-          );
+        // A native file provider can finish saving after cancellation was requested.
+        countFeature('export_completed');
+        setMessage(
+          `Exported ${pages.length} page${pages.length === 1 ? '' : 's'}.`
+        );
       } catch (error) {
-        if (!request.signal.aborted)
+        if (
+          (error === request.signal.reason && request.signal.aborted) ||
+          (error instanceof DOMException && error.name === 'AbortError')
+        ) {
+          setMessage('Export cancelled.');
+        } else {
           setError(
             error instanceof Error ? error.message : 'Could not export content.'
           );
+        }
       } finally {
         opened.forEach(entry => entry.release());
         if (controller.current === request) {
@@ -104,147 +167,218 @@ export const DataToolsDialog = ({
         }
       }
     },
-    [busy, local, workspace, scope, docIds, docsService]
+    [local, workspace, scope, docIds, docsService]
   );
 
+  const needsNotes = scope === 'pages' && !docIds.length;
+  const hint = needsNotes ? 'Choose at least one note.' : formats[format][1];
+  return (
+    <div className={styles.panel}>
+      {local ? (
+        <div
+          className={styles.switcher}
+          role="group"
+          aria-label="Import or export"
+        >
+          <button
+            type="button"
+            disabled={busy}
+            className={styles.tab}
+            aria-pressed={mode === 'import'}
+            aria-label="Import options"
+            onClick={() => {
+              clearFeedback();
+              setMode('import');
+            }}
+          >
+            <FileArrowDownIcon size={18} aria-hidden />
+            Import
+          </button>
+          <button
+            type="button"
+            className={styles.tab}
+            aria-pressed={mode === 'export'}
+            aria-label="Export options"
+            onClick={() => setMode('export')}
+          >
+            <FileArrowUpIcon size={18} aria-hidden />
+            Export
+          </button>
+        </div>
+      ) : null}
+      {mode === 'import' ? (
+        <Suspense fallback={<p role="status">Loading import options…</p>}>
+          <ImportDialog
+            close={result => {
+              if (result) onImported?.(result);
+            }}
+            renderTrigger={onImport => (
+              <>
+                <label className={styles.field}>
+                  Source
+                  <select
+                    value={source}
+                    onChange={event =>
+                      setSource(event.target.value as ImportType)
+                    }
+                  >
+                    {Object.entries(sources).map(([value, [label]]) =>
+                      value !== 'dotaffinefile' || BUILD_CONFIG.isElectron ? (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ) : null
+                    )}
+                  </select>
+                  <CaretDownIcon size={15} aria-hidden />
+                </label>
+                <div className={styles.footer}>
+                  <span>{sources[source][1]}</span>
+                  <button
+                    type="button"
+                    className={styles.primary}
+                    onClick={() => onImport(source)}
+                  >
+                    <FolderOpenIcon size={17} aria-hidden />
+                    {source === 'obsidian' ? 'Choose folder' : 'Choose files'}
+                  </button>
+                </div>
+              </>
+            )}
+          />
+        </Suspense>
+      ) : (
+        <>
+          <label className={styles.field}>
+            Include
+            <select
+              disabled={busy}
+              value={scope}
+              onChange={event => {
+                clearFeedback();
+                setScope(event.target.value as 'workspace' | 'pages');
+                if (event.target.value === 'workspace' && format === 'csv') {
+                  setFormat('snapshot');
+                }
+              }}
+            >
+              <option value="workspace">All active notes</option>
+              <option value="pages">Selected notes</option>
+            </select>
+            <CaretDownIcon size={15} aria-hidden />
+          </label>
+          {scope === 'pages' ? (
+            <button
+              type="button"
+              disabled={busy}
+              className={styles.link}
+              onClick={() =>
+                dialogs.open('doc-selector', { init: docIds }, selected => {
+                  if (selected) {
+                    clearFeedback();
+                    setDocIds(selected);
+                  }
+                })
+              }
+            >
+              Choose notes ({docIds.length})
+            </button>
+          ) : null}
+          <label className={styles.field}>
+            Format
+            <select
+              disabled={busy}
+              value={format}
+              onChange={event => {
+                clearFeedback();
+                setFormat(event.target.value as Format);
+              }}
+            >
+              {Object.entries(formats).map(([value, [label]]) =>
+                value !== 'csv' || scope === 'pages' ? (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ) : null
+              )}
+            </select>
+            <CaretDownIcon size={15} aria-hidden />
+          </label>
+          <div className={styles.footer}>
+            {error ? (
+              <span role="alert" className={styles.error}>
+                {error}
+              </span>
+            ) : (
+              <span role="status">
+                {busy ? 'Preparing the export…' : (message ?? hint)}
+              </span>
+            )}
+            {busy ? (
+              <button
+                type="button"
+                className={styles.link}
+                onClick={() => controller.current?.abort()}
+              >
+                Cancel export
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={needsNotes}
+                className={styles.primary}
+                onClick={() => exportContent(format)}
+              >
+                <DownloadSimpleIcon size={17} aria-hidden />
+                Export
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {onOpenBackup ? (
+        <button
+          type="button"
+          className={styles.link}
+          disabled={busy}
+          onClick={onOpenBackup}
+        >
+          Backup &amp; Sync
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function DataToolsDialog({ close, docIds }: DataToolsProps) {
+  const workspace = useService(WorkspaceService).workspace;
+  const dialogs = useService(WorkspaceDialogService);
   return (
     <Modal
       open
       onOpenChange={open => {
-        if (!open) dismiss();
+        if (!open) close();
       }}
-      title="Import, export and recovery"
-      width={620}
+      title={
+        isUserOwnedWorkspaceFlavour(workspace.flavour)
+          ? 'Import & export'
+          : 'Import'
+      }
+      width={560}
     >
-      <p>
-        Bring content into Nota, export readable copies, or keep a complete
-        recovery backup.
-      </p>
-      <div className={styles.actions}>
-        <Button
-          disabled={busy}
-          onClick={() =>
-            dialogs.open('import', undefined, result => {
-              if (result) close(result);
-            })
-          }
-        >
-          Import notes or a database
-        </Button>
-        {BUILD_CONFIG.isElectron && workspace.flavour === 'local' ? (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              close();
-              dialogs.open('setting', { activeTab: 'workspace:storage' });
-            }}
-          >
-            Backup and restore
-          </Button>
-        ) : null}
-      </div>
-      {local ? (
-        <>
-          <label className={styles.scope}>
-            Export scope
-            <select
-              aria-label="Export scope"
-              disabled={busy}
-              value={scope}
-              onChange={event =>
-                setScope(event.target.value as 'workspace' | 'pages')
+      <DataToolsPanel
+        initialMode="import"
+        docIds={docIds}
+        onImported={close}
+        onOpenBackup={
+          BUILD_CONFIG.isElectron && workspace.flavour === 'local'
+            ? () => {
+                close();
+                dialogs.open('setting', { activeTab: 'workspace:storage' });
               }
-            >
-              <option value="workspace">Workspace pages</option>
-              <option value="pages">Selected pages and databases</option>
-            </select>
-          </label>
-          {scope === 'pages' ? (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                dialogs.open('doc-selector', { init: docIds }, selected => {
-                  if (selected) setDocIds(selected);
-                })
-              }
-            >
-              Choose pages ({docIds.length})
-            </Button>
-          ) : null}
-          <p>
-            Workspace export includes active pages. Recovery backups also
-            include trash and saved history.
-          </p>
-          <table className={styles.formats}>
-            <thead>
-              <tr>
-                <th>Format</th>
-                <th>Includes</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th>Nota snapshot</th>
-                <td>
-                  Editable content, property definitions, relations, views and
-                  available files.
-                </td>
-              </tr>
-              <tr>
-                <th>Markdown / HTML</th>
-                <td>
-                  Readable notes and table values. Interactive views and
-                  formulas become readable output.
-                </td>
-              </tr>
-              <tr>
-                <th>CSV database</th>
-                <td>
-                  Database rows and readable values. Property definitions and
-                  attached files need a Nota snapshot.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div className={styles.actions}>
-            <Button disabled={busy} onClick={() => exportContent('snapshot')}>
-              Nota snapshot
-            </Button>
-            <Button disabled={busy} onClick={() => exportContent('markdown')}>
-              Markdown
-            </Button>
-            <Button disabled={busy} onClick={() => exportContent('html')}>
-              HTML
-            </Button>
-            <Button
-              disabled={busy || scope === 'workspace'}
-              onClick={() => exportContent('csv')}
-            >
-              CSV databases
-            </Button>
-          </div>
-          <p>
-            Markdown and HTML include the selected pages and available local
-            files in one archive, with links between included pages. CSV exports
-            all databases on each selected page.
-          </p>
-        </>
-      ) : null}
-      {busy ? (
-        <>
-          <p role="status">Preparing the export…</p>
-          <Button
-            onClick={() => {
-              controller.current?.abort();
-              setMessage('Export cancelled.');
-            }}
-          >
-            Cancel export
-          </Button>
-        </>
-      ) : null}
-      {message ? <p role="status">{message}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+            : undefined
+        }
+      />
     </Modal>
   );
-};
+}

@@ -29,17 +29,18 @@ export class IndexedDBIndexerSyncStorage extends IndexerSyncStorageBase {
 
   async setDocIndexedClock(docClock: DocIndexedClock): Promise<void> {
     const tx = this.connection.inner.db.transaction('indexerSync', 'readwrite');
-    const store = tx.store;
-    await store.put({
-      docId: docClock.docId,
-      indexedClock: docClock.timestamp,
-      indexerVersion: docClock.indexerVersion,
-    });
+    await Promise.all([
+      tx.store.put({
+        docId: docClock.docId,
+        indexedClock: docClock.timestamp,
+        indexerVersion: docClock.indexerVersion,
+      }),
+      tx.done,
+    ]);
   }
 
   async clearDocIndexedClock(docId: string): Promise<void> {
     const tx = this.connection.inner.db.transaction('indexerSync', 'readwrite');
-    const store = tx.store;
-    await store.delete(docId);
+    await Promise.all([tx.store.delete(docId), tx.done]);
   }
 }

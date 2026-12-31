@@ -1,6 +1,6 @@
 require_relative '../../../../../node_modules/@capacitor/ios/scripts/pods_helpers'
 
-platform :ios, '13.0'
+platform :ios, '16.5'
 use_frameworks!
 
 # workaround to avoid Xcode caching of Pods that requires
@@ -10,18 +10,17 @@ install! 'cocoapods', :disable_input_output_paths => true
 
 def capacitor_pods
   pod 'Capacitor', :path => '../../../../../node_modules/@capacitor/ios'
-  pod 'CapacitorCordova', :path => '../../../../../node_modules/@capacitor/ios'
   pod 'CapacitorApp', :path => '../../../../../node_modules/@capacitor/app'
   pod 'CapacitorBrowser', :path => '../../../../../node_modules/@capacitor/browser'
   pod 'CapacitorHaptics', :path => '../../../../../node_modules/@capacitor/haptics'
   pod 'CapacitorKeyboard', :path => '../../../../../node_modules/@capacitor/keyboard'
-  pod 'CapacitorPluginAppTrackingTransparency', :path => '../../../../../node_modules/capacitor-plugin-app-tracking-transparency'
+  pod 'CapgoCapacitorUpdater', :path => '../../../../../node_modules/@capgo/capacitor-updater'
 end
 
 target 'Nota' do
   capacitor_pods
   # Add your Pods here
-  pod 'CryptoSwift', '~> 1.8.3'
+  pod 'CryptoSwift', '~> 1.10.0'
 end
 
 post_install do |installer|

@@ -8,6 +8,7 @@ import {
 import { Menu, MenuItem } from '@nota/component';
 import { type Server, ServersService } from '@nota/core/modules/cloud';
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
+import { NotaSyncService } from '@nota/core/modules/nota-sync';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
 import clsx from 'clsx';
@@ -48,6 +49,8 @@ export const ServerSelector = ({
   );
   const googleAuthService = useService(GoogleAuthService);
   const googleStatus = useLiveData(googleAuthService.session.status$);
+  const notaSyncService = useService(NotaSyncService);
+  const notaSyncStatus = useLiveData(notaSyncService.status$);
 
   const selectedServer = useMemo(() => {
     return selectableServers.find(s => s.id === selectedId);
@@ -59,9 +62,11 @@ export const ServerSelector = ({
   const selectedServerName =
     selectedId === 'local'
       ? t['com.affine.workspaceList.workspaceListType.local']()
-      : selectedId === 'google-drive'
-        ? 'Google Drive'
-        : serverName;
+      : selectedId === 'nota-sync'
+        ? 'Nota Sync (E2EE)'
+        : selectedId === 'google-drive'
+          ? 'Google Drive'
+          : serverName;
 
   return (
     <Menu
@@ -81,6 +86,12 @@ export const ServerSelector = ({
             onSelect={onChange}
             active={selectedId === 'local'}
           />
+          {notaSyncStatus === 'unlocked' ? (
+            <NotaSyncSelectorItem
+              onSelect={onChange}
+              active={selectedId === 'nota-sync'}
+            />
+          ) : null}
           {googleStatus === 'connected' ? (
             <GoogleDriveSelectorItem
               onSelect={onChange}
@@ -107,6 +118,30 @@ export const ServerSelector = ({
         <ArrowDownSmallIcon className={clsx(styles.arrow, { open })} />
       </div>
     </Menu>
+  );
+};
+
+const NotaSyncSelectorItem = ({
+  onSelect,
+  active,
+}: {
+  onSelect?: (id: string) => void;
+  active?: boolean;
+}) => {
+  const handleSelect = useCallback(() => {
+    onSelect?.('nota-sync');
+  }, [onSelect]);
+
+  return (
+    <MenuItem
+      data-testid="nota-sync"
+      className={styles.item}
+      prefixIcon={<CloudWorkspaceIcon />}
+      onClick={handleSelect}
+      suffixIcon={active ? <DoneIcon className={styles.done} /> : null}
+    >
+      Nota Sync (E2EE)
+    </MenuItem>
   );
 };
 

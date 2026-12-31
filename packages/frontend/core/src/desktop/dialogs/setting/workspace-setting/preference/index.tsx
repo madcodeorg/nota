@@ -56,16 +56,15 @@ export const WorkspaceSettingDetail = ({
                 name: workspaceInfo?.name ?? UNTITLED_WORKSPACE_NAME,
               })
         }
-        subtitle={
-          isUserOwnedWorkspace
-            ? 'Manage this user-owned workspace and its note defaults.'
-            : t['com.affine.settings.workspace.description']()
-        }
       />
       <SettingWrapper title={t['Info']()}>
         <SettingRow
           name={t['Workspace Profile']()}
-          desc={t['com.affine.settings.workspace.not-owner']()}
+          desc={
+            isUserOwnedWorkspace
+              ? undefined
+              : t['com.affine.settings.workspace.not-owner']()
+          }
           spreadCol={false}
         >
           <ProfilePanel />

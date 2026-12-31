@@ -1,16 +1,23 @@
+import { usePageHelper } from '@nota/core/blocksuite/block-suite-page-list/utils';
 import { AffineErrorBoundary } from '@nota/core/components/affine/affine-error-boundary';
 import { AffineErrorComponent } from '@nota/core/components/affine/affine-error-boundary/affine-error-fallback';
-import { PageNotFound } from '@nota/core/desktop/pages/404';
-import { SharePage } from '@nota/core/desktop/pages/workspace/share/share-page';
+import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
+import { useSyncWorkspaceRoute } from '@nota/core/components/sign-in/sync-workspace';
+import { useTabletKeyboardShortcuts } from '@nota/core/mobile/hooks/use-tablet-keyboard-shortcuts';
+import {
+  TabletShellContext,
+  useTabletShell,
+  useTabletShellState,
+} from '@nota/core/mobile/hooks/use-tablet-layout';
 import { workbenchRoutes } from '@nota/core/mobile/workbench-router';
 import { ServersService } from '@nota/core/modules/cloud';
-import { ViewService } from '@nota/core/modules/workbench';
-import {
-  ViewBodyTarget,
-  ViewHeaderTarget,
-} from '@nota/core/modules/workbench/view/view-islands';
+import { WorkspaceDialogService } from '@nota/core/modules/dialogs';
+import { DocsService } from '@nota/core/modules/doc';
+import { TemplateDocService } from '@nota/core/modules/template-doc';
+import { WorkbenchService } from '@nota/core/modules/workbench';
 import {
   isServerBackedWorkspaceFlavour,
+  WorkspaceService,
   WorkspacesService,
 } from '@nota/core/modules/workspace';
 import {
@@ -22,6 +29,7 @@ import {
 import {
   lazy as reactLazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -29,88 +37,153 @@ import {
 } from 'react';
 import {
   matchPath,
+  Navigate,
   type RouteObject,
   useLocation,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
 
+import { AppFallback } from '../../components/app-fallback';
 import { WorkspaceLayout } from './layout';
+import { SyncLoading } from './sync-loading';
 import { MobileWorkbenchRoot } from './workbench-root';
 
-type Route = { Component: React.ComponentType };
-/**
- * Source: core/src/modules/workbench/view/route-container.tsx
- **/
-const MobileRouteContainer = ({ route }: { route: Route }) => {
-  const view = useService(ViewService).view;
+const PageNotFound = reactLazy(() =>
+  import('@nota/core/desktop/pages/404').then(m => ({
+    default: m.PageNotFound,
+  }))
+);
 
-  return (
-    <div
-      style={{
-        background:
-          'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        minHeight: 0,
-        width: '100%',
-      }}
-    >
-      <ViewHeaderTarget
-        viewId={view.id}
-        style={{
-          alignItems: 'center',
-          display: 'flex',
-          flexShrink: 0,
-          minHeight: 52,
-          padding: '0 12px',
-        }}
-      />
-      <AffineErrorBoundary>
-        <Suspense>
-          <route.Component />
-        </Suspense>
-      </AffineErrorBoundary>
-      <ViewBodyTarget
-        viewId={view.id}
-        style={{
-          display: 'flex',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
-        }}
-      />
-    </div>
-  );
-};
+const SharePage = BUILD_CONFIG.isMobileWeb
+  ? reactLazy(() =>
+      import('@nota/core/desktop/pages/workspace/share/share-page').then(m => ({
+        default: m.SharePage,
+      }))
+    )
+  : () => null;
 
-const warpedRoutes = workbenchRoutes.map((originalRoute: RouteObject) => {
-  if (originalRoute.Component || !originalRoute.lazy) {
-    return originalRoute;
-  }
+const TabletSidebar = reactLazy(() =>
+  import('@nota/core/mobile/components/tablet-sidebar').then(m => ({
+    default: m.TabletSidebar,
+  }))
+);
 
-  const { path, lazy } = originalRoute;
-
-  const Component = reactLazy(() =>
-    lazy().then(m => ({
-      default: m.Component as React.ComponentType,
-    }))
-  );
-  const route = {
-    Component,
-  };
-
+// Resolve the route before committing navigation so the first render doesn't
+// suspend on a chunk that the router could already have loaded.
+const mobileRoutes = workbenchRoutes.map(route => {
+  if (!('lazy' in route)) return route;
+  const { path, lazy } = route;
   return {
     path,
-    Component: () => {
-      return <MobileRouteContainer route={route} />;
+    lazy: async () => {
+      const { Component } = await lazy();
+      return {
+        element: (
+          <AffineErrorBoundary key={path}>
+            <Suspense>
+              <Component />
+            </Suspense>
+          </AffineErrorBoundary>
+        ),
+      };
     },
     errorElement: <AffineErrorComponent />,
   };
 });
 
+const TabletKeyboardShortcuts = () => {
+  const { toggleSidebar } = useTabletShell();
+  const workbench = useService(WorkbenchService).workbench;
+  const workspace = useService(WorkspaceService).workspace;
+  const workspaceDialogService = useService(WorkspaceDialogService);
+  const docsService = useService(DocsService);
+  const templateDocService = useService(TemplateDocService);
+  const enablePageTemplate = useLiveData(
+    templateDocService.setting.enablePageTemplate$
+  );
+  const pageTemplateDocId = useLiveData(
+    templateDocService.setting.pageTemplateDocId$
+  );
+  const { createPage } = usePageHelper(workspace.docCollection);
+
+  const handleNewPage = useAsyncCallback(async () => {
+    if (enablePageTemplate && pageTemplateDocId) {
+      const docId = await docsService.duplicateFromTemplate(pageTemplateDocId);
+      workbench.openDoc(docId);
+    } else {
+      const doc = createPage(undefined, { show: false });
+      workbench.openDoc(doc.id);
+    }
+  }, [
+    createPage,
+    docsService,
+    enablePageTemplate,
+    pageTemplateDocId,
+    workbench,
+  ]);
+
+  const handleOpenSearch = useCallback(() => {
+    workbench.open('/search');
+  }, [workbench]);
+
+  const handleOpenSettings = useCallback(() => {
+    workspaceDialogService.open('setting', { activeTab: 'appearance' });
+  }, [workspaceDialogService]);
+
+  useTabletKeyboardShortcuts({
+    enabled: true,
+    onSearch: handleOpenSearch,
+    onNewPage: handleNewPage,
+    onToggleSidebar: toggleSidebar,
+    onOpenSettings: handleOpenSettings,
+  });
+
+  return null;
+};
+
+const tabletShellStyle = {
+  display: 'flex',
+  height: '100dvh',
+  width: '100%',
+  overflow: 'hidden',
+  background: 'var(--affine-background-primary-color)',
+} as const;
+
+const tabletContentStyle = {
+  flex: 1,
+  minWidth: 0,
+  height: '100%',
+  overflowY: 'auto',
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+} as const;
+
+const ResponsiveWorkspaceShell = ({ routes }: { routes: RouteObject[] }) => {
+  const { isTablet } = useTabletShell();
+
+  // Keep the router and active page mounted across rotation and split view.
+  return (
+    <div
+      data-testid={isTablet ? 'tablet-workspace-shell' : undefined}
+      style={isTablet ? tabletShellStyle : { display: 'contents' }}
+    >
+      {isTablet && <TabletKeyboardShortcuts />}
+      {isTablet && (
+        <Suspense>
+          <TabletSidebar />
+        </Suspense>
+      )}
+      <div style={isTablet ? tabletContentStyle : { display: 'contents' }}>
+        <MobileWorkbenchRoot routes={routes} />
+      </div>
+    </div>
+  );
+};
+
 export const Component = () => {
+  const tabletShell = useTabletShellState();
   const { workspacesService, serversService } = useServices({
     WorkspacesService,
     ServersService,
@@ -182,41 +255,66 @@ export const Component = () => {
   }, [listLoading, meta, workspaceNotFound, workspacesService]);
 
   // server search params
+  const serverParam = searchParams.get('server');
   const serverFromSearchParams = useLiveData(
-    searchParams.has('server')
-      ? serversService.serverByBaseUrl$(searchParams.get('server') as string)
-      : undefined
+    useMemo(
+      () =>
+        serverParam ? serversService.serverByBaseUrl$(serverParam) : undefined,
+      [serverParam, serversService]
+    )
   );
   // server from workspace
+  const workspaceFlavour = meta?.flavour;
   const serverFromWorkspace = useLiveData(
-    meta?.flavour && isServerBackedWorkspaceFlavour(meta.flavour)
-      ? serversService.server$(meta?.flavour)
-      : undefined
+    useMemo(
+      () =>
+        workspaceFlavour && isServerBackedWorkspaceFlavour(workspaceFlavour)
+          ? serversService.server$(workspaceFlavour)
+          : undefined,
+      [serversService, workspaceFlavour]
+    )
   );
   const server = serverFromWorkspace ?? serverFromSearchParams;
 
-  if (workspaceNotFound) {
+  const syncRoute = useSyncWorkspaceRoute(
+    params.workspaceId,
+    meta,
+    listLoading
+  );
+  if (syncRoute === 'redirect') return <Navigate to="/" replace />;
+  if (syncRoute === 'loading') {
+    return <SyncLoading key={params.workspaceId} />;
+  }
+  if (workspaceNotFound && !meta) {
     if (
       BUILD_CONFIG.isMobileWeb /* only browser has share page */ &&
       detailDocRoute
     ) {
       return (
         <FrameworkScope scope={server?.scope}>
-          <SharePage
-            docId={detailDocRoute.docId}
-            workspaceId={detailDocRoute.workspaceId}
-          />
+          <Suspense>
+            <SharePage
+              docId={detailDocRoute.docId}
+              workspaceId={detailDocRoute.workspaceId}
+            />
+          </Suspense>
         </FrameworkScope>
       );
     }
-    return <PageNotFound noPermission />;
+    return (
+      <Suspense>
+        <PageNotFound noPermission />
+      </Suspense>
+    );
   }
   if (!meta) {
-    return;
+    return <AppFallback />;
   }
   return (
-    <WorkspaceLayout meta={meta}>
-      <MobileWorkbenchRoot routes={warpedRoutes} />
-    </WorkspaceLayout>
+    <TabletShellContext.Provider value={tabletShell}>
+      <WorkspaceLayout key={meta.id} meta={meta}>
+        <ResponsiveWorkspaceShell routes={mobileRoutes} />
+      </WorkspaceLayout>
+    </TabletShellContext.Provider>
   );
 };

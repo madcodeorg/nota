@@ -1,3 +1,4 @@
+import type { WorkbenchMeta } from '@nota/electron/main/shared-state-schema';
 import { LiveData, Service } from '@nota/infra';
 
 import type { DesktopApiService } from '../../desktop-api';
@@ -99,7 +100,30 @@ export class DesktopStateSynchronizer extends Service {
     );
 
     // sync workbench state with main process
-    // also fill tab view meta with title & moduleName
+    // Coalesce rapid location + title + icon updates into a single IPC per tick
+    // so every note click sends 1 updateWorkbenchMeta instead of 3.
+    let pendingMeta: Partial<WorkbenchMeta> | null = null;
+    let lastSentViewsJson = '';
+    let lastSentActiveIndex: number | undefined;
+
+    const scheduleFlush = (patch: Partial<WorkbenchMeta>) => {
+      if (pendingMeta) {
+        Object.assign(pendingMeta, patch);
+        return;
+      }
+      pendingMeta = patch;
+      queueMicrotask(() => {
+        const payload = pendingMeta;
+        pendingMeta = null;
+        if (!payload || !appInfo?.viewId) {
+          return;
+        }
+        this.electronApi.handler.ui
+          .updateWorkbenchMeta(appInfo.viewId, payload)
+          .catch(console.error);
+      });
+    };
+
     const viewsSub = LiveData.computed(get => {
       return get(workbench.views$).map(view => {
         const location = get(view.location$);
@@ -118,25 +142,21 @@ export class DesktopStateSynchronizer extends Service {
       if (!appInfo?.viewId) {
         return;
       }
-
-      this.electronApi.handler.ui
-        .updateWorkbenchMeta(appInfo.viewId, {
-          views,
-        })
-        .catch(console.error);
+      const nextJson = JSON.stringify(views);
+      if (nextJson === lastSentViewsJson) {
+        return;
+      }
+      lastSentViewsJson = nextJson;
+      scheduleFlush({ views });
     });
 
     const activeViewIndexSub = workbench.activeViewIndex$.subscribe(
       activeViewIndex => {
-        if (!appInfo?.viewId) {
+        if (!appInfo?.viewId || activeViewIndex === lastSentActiveIndex) {
           return;
         }
-
-        this.electronApi.handler.ui
-          .updateWorkbenchMeta(appInfo.viewId, {
-            activeViewIndex: activeViewIndex,
-          })
-          .catch(console.error);
+        lastSentActiveIndex = activeViewIndex;
+        scheduleFlush({ activeViewIndex });
       }
     );
 
@@ -145,14 +165,13 @@ export class DesktopStateSynchronizer extends Service {
         return;
       }
 
-      this.electronApi.handler.ui
-        .updateWorkbenchMeta(appInfo.viewId, {
-          basename: basename,
-        })
-        .catch(console.error);
+      scheduleFlush({ basename });
     });
 
     this.disposables.push(
+      () => {
+        pendingMeta = null;
+      },
       () => viewsSub.unsubscribe(),
       () => activeViewIndexSub.unsubscribe(),
       () => basenameSub.unsubscribe()

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const workbenchViewIconNameSchema = z.enum([
+  'home',
   'trash',
   'allDocs',
   'collection',

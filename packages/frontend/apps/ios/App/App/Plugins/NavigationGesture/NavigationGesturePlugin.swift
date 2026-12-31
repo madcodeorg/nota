@@ -12,19 +12,21 @@ public class NavigationGesturePlugin: CAPPlugin, CAPBridgedPlugin {
   ]
 
   @objc func isEnabled(_ call: CAPPluginCall) {
-    let enabled = bridge?.webView?.allowsBackForwardNavigationGestures ?? true
-    call.resolve(["value": enabled])
+    DispatchQueue.main.async {
+      let enabled = self.bridge?.webView?.allowsBackForwardNavigationGestures ?? true
+      call.resolve(["value": enabled])
+    }
   }
 
   @objc func enable(_ call: CAPPluginCall) {
-    DispatchQueue.main.sync {
+    DispatchQueue.main.async {
       self.bridge?.webView?.allowsBackForwardNavigationGestures = true
       call.resolve([:])
     }
   }
 
   @objc func disable(_ call: CAPPluginCall) {
-    DispatchQueue.main.sync {
+    DispatchQueue.main.async {
       self.bridge?.webView?.allowsBackForwardNavigationGestures = false
       call.resolve([:])
     }

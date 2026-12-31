@@ -1,14 +1,13 @@
+import { AccountIcon, ArrowRightSmallIcon } from '@blocksuite/icons/rc';
 import { Scrollable } from '@nota/component';
-import { NotaLogoIcon } from '@nota/component/auth-components';
 import { Avatar } from '@nota/component/ui/avatar';
 import {
   type AccountDisplayInfo,
   useAccountDisplay,
 } from '@nota/core/components/hooks/use-account-display';
-import { GlobalDialogService } from '@nota/core/modules/dialogs';
+import { NotaWordmark } from '@nota/core/components/nota-wordmark';
 import type { SettingTab } from '@nota/core/modules/dialogs/constant';
 import { useI18n } from '@nota/i18n';
-import { useService } from '@nota/infra';
 import { track } from '@nota/track';
 import clsx from 'clsx';
 import {
@@ -44,13 +43,7 @@ export const UserInfo = ({
       aria-current={active ? 'page' : undefined}
       onClick={onAccountSettingClick}
     >
-      <Avatar
-        size={28}
-        rounded={2}
-        name={account.name}
-        url={account.avatar}
-        className="avatar"
-      />
+      <Avatar size={32} name={account.name} url={account.avatar} />
 
       <div className="content">
         <div className="name-container">
@@ -69,32 +62,26 @@ export const UserInfo = ({
   );
 };
 
-export const SignInButton = () => {
-  const globalDialogService = useService(GlobalDialogService);
-
-  return (
-    <button
-      type="button"
-      className={style.accountButton}
-      onClick={useCallback(() => {
-        globalDialogService.open('sign-in', {});
-      }, [globalDialogService])}
-    >
-      <div className="avatar not-sign">
-        <NotaLogoIcon width={18} height={18} />
-      </div>
-
-      <div className="content">
-        <div className="name" title="Sign in with Google">
-          Sign in with Google
-        </div>
-        <div className="email" title="Connect Drive and Calendar">
-          Drive &amp; Calendar
-        </div>
-      </div>
-    </button>
-  );
-};
+const SignInButton = ({
+  onClick,
+  active,
+}: {
+  onClick: () => void;
+  active: boolean;
+}) => (
+  <button
+    type="button"
+    className={clsx(style.accountButton, { active })}
+    aria-current={active ? 'page' : undefined}
+    onClick={onClick}
+  >
+    <span className={style.signInAvatar} aria-hidden="true">
+      <AccountIcon />
+    </span>
+    <span className="name">Sign in to Nota</span>
+    <ArrowRightSmallIcon className={style.accountArrow} aria-hidden="true" />
+  </button>
+);
 
 type SettingSidebarItemProps = {
   isActive: boolean;
@@ -203,14 +190,12 @@ export const SettingSidebar = ({
 
   return (
     <div className={style.settingSlideBar} data-testid="settings-sidebar">
-      <div className={style.brandHeader}>
-        <div className={style.brandLogo}>
-          <NotaLogoIcon width={20} height={20} />
-        </div>
-        <div className={style.sidebarTitle}>
+      <h2 className={style.brandHeader}>
+        <NotaWordmark width={80} />
+        <span className={style.sidebarTitle}>
           {t['com.affine.settingSidebar.title']()}
-        </div>
-      </div>
+        </span>
+      </h2>
 
       {account ? (
         <Suspense>
@@ -221,7 +206,10 @@ export const SettingSidebar = ({
           />
         </Suspense>
       ) : (
-        <SignInButton />
+        <SignInButton
+          onClick={onAccountSettingClick}
+          active={activeTab === 'account'}
+        />
       )}
 
       <Scrollable.Root className={style.navScroll}>

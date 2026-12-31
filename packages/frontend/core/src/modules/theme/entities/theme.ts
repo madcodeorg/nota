@@ -1,7 +1,6 @@
-import { ColorScheme } from '@blocksuite/affine/model';
-import { createSignalFromObservable } from '@blocksuite/affine-shared/utils';
+import type { ColorScheme } from '@blocksuite/affine/model';
 import { Entity, LiveData } from '@nota/infra';
-import type { Signal } from '@preact/signals-core';
+import { type Signal, signal } from '@preact/signals-core';
 
 export class AppTheme extends Entity {
   theme$ = new LiveData<string | undefined>(undefined);
@@ -10,13 +9,11 @@ export class AppTheme extends Entity {
 
   constructor() {
     super();
-    const { signal, cleanup } = createSignalFromObservable<ColorScheme>(
-      this.theme$.map(theme =>
-        theme === 'dark' ? ColorScheme.Dark : ColorScheme.Light
-      ),
-      ColorScheme.Light
-    );
-    this.themeSignal = signal;
-    this.disposables.push(cleanup);
+    const themeSignal = signal<ColorScheme>('light' as ColorScheme);
+    const sub = this.theme$.subscribe(theme => {
+      themeSignal.value = (theme === 'dark' ? 'dark' : 'light') as ColorScheme;
+    });
+    this.themeSignal = themeSignal;
+    this.disposables.push(() => sub.unsubscribe());
   }
 }

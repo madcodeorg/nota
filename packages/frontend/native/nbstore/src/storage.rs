@@ -1,4 +1,5 @@
 use std::{
+  collections::BTreeSet,
   path::{Path, PathBuf},
   sync::{Arc, Mutex},
 };
@@ -28,6 +29,7 @@ pub struct SqliteDocStorage {
   pub pool: Pool<Sqlite>,
   path: String,
   pub index: Arc<RwLock<InMemoryIndex>>,
+  pub(crate) pending_indices: tokio::sync::Mutex<BTreeSet<String>>,
 }
 
 impl SqliteDocStorage {
@@ -49,14 +51,22 @@ impl SqliteDocStorage {
         pool: pool_options.connect_lazy_with(sqlite_options),
         path,
         index,
+        pending_indices: Default::default(),
       }
     } else {
       Self {
-        pool: pool_options
-          .max_connections(4)
-          .connect_lazy_with(sqlite_options.journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)),
+        pool: pool_options.max_connections(4).connect_lazy_with(
+          sqlite_options
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .synchronous(sqlx::sqlite::SqliteSynchronous::Full)
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .pragma("cache_size", "-32000")
+            .pragma("mmap_size", "268435456")
+            .pragma("temp_store", "MEMORY"),
+        ),
         path,
         index,
+        pending_indices: Default::default(),
       }
     }
   }

@@ -5,6 +5,7 @@ import type { WorkerInitOptions } from '@nota/nbstore/worker/client';
 import type { Workspace } from '../entities/workspace';
 import { WorkspaceInitialized } from '../events';
 import type { WorkspaceOpenOptions } from '../open-options';
+import type { WorkspaceFlavourProvider } from '../providers/flavour';
 import { WorkspaceScope } from '../scopes/workspace';
 import type { WorkspaceFlavoursService } from './flavours';
 import type { WorkspaceListService } from './list';
@@ -45,9 +46,15 @@ export class WorkspaceRepositoryService extends Service {
     workspace: Workspace;
     dispose: () => void;
   } => {
+    const { id, flavour } = options.metadata;
+    const provider = this.flavoursService.flavours$.value.find(
+      p => p.flavour === flavour
+    );
+    provider?.assertWorkspaceAccess?.(id);
     if (options.isSharedMode) {
       const workspace = this.instantiate(
         options,
+        provider,
         customEngineWorkerInitOptions
       );
       return {
@@ -58,15 +65,23 @@ export class WorkspaceRepositoryService extends Service {
       };
     }
 
-    const exist = this.pool.get(options.metadata.id);
+    const exist = this.pool.get(id);
     if (exist) {
+      if (exist.obj.flavour !== flavour) {
+        exist.release();
+        throw new Error('The workspace flavour has changed.');
+      }
       return {
         workspace: exist.obj,
         dispose: exist.release,
       };
     }
 
-    const workspace = this.instantiate(options, customEngineWorkerInitOptions);
+    const workspace = this.instantiate(
+      options,
+      provider,
+      customEngineWorkerInitOptions
+    );
 
     const ref = this.pool.put(workspace.meta.id, workspace);
 
@@ -82,15 +97,13 @@ export class WorkspaceRepositoryService extends Service {
     return workspaceMetadata && this.open({ metadata: workspaceMetadata });
   };
 
-  instantiate(
+  private instantiate(
     openOptions: WorkspaceOpenOptions,
+    flavourProvider: WorkspaceFlavourProvider | undefined,
     customEngineWorkerInitOptions?: WorkerInitOptions
   ) {
     logger.info(
       `open workspace [${openOptions.metadata.flavour}] ${openOptions.metadata.id} `
-    );
-    const flavourProvider = this.flavoursService.flavours$.value.find(
-      p => p.flavour === openOptions.metadata.flavour
     );
     const engineWorkerInitOptions =
       customEngineWorkerInitOptions ??

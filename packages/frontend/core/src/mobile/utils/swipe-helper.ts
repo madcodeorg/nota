@@ -48,6 +48,7 @@ export interface SwipeHelperOptions {
   onSwipeStart?: () => void;
   onSwipe?: (info: SwipeInfo) => void;
   onSwipeEnd?: (info: SwipeInfo) => void;
+  onSwipeCancel?: () => void;
 }
 const defaultOptions = Object.freeze({
   scope: 'global',
@@ -83,7 +84,7 @@ export class SwipeHelper {
     this._trigger = trigger;
     const handler = this._handleTouchStart.bind(this);
     trigger.addEventListener('touchstart', handler, {
-      passive: !this._options.preventScroll,
+      passive: true,
     });
     this._dragStartCleanup = () => {
       trigger.removeEventListener('touchstart', handler);
@@ -101,6 +102,11 @@ export class SwipeHelper {
   }
 
   private _handleTouchStart(e: TouchEvent) {
+    if (e.touches.length !== 1) {
+      this._cancelSwipe();
+      return;
+    }
+    this._clearDrag();
     const touch = e.touches[0];
     this._startPos = {
       x: touch.clientX,
@@ -115,13 +121,18 @@ export class SwipeHelper {
     });
     const endHandler = this._handleTouchEnd.bind(this);
     this.scopeElement.addEventListener('touchend', endHandler, {
-      passive: !this._options.preventScroll,
+      passive: true,
+    });
+    const cancelHandler = this._cancelSwipe.bind(this);
+    this.scopeElement.addEventListener('touchcancel', cancelHandler, {
+      passive: true,
     });
     this._dragMoveCleanup = () => {
       this.scopeElement.removeEventListener('touchmove', moveHandler);
     };
     this._dragEndCleanup = () => {
       this.scopeElement.removeEventListener('touchend', endHandler);
+      this.scopeElement.removeEventListener('touchcancel', cancelHandler);
     };
   }
 
@@ -141,6 +152,11 @@ export class SwipeHelper {
     this._lastInfo = info;
     this._isFirst = false;
     this._options.onSwipe?.(info);
+  }
+
+  private _cancelSwipe() {
+    this._clearDrag();
+    this._options.onSwipeCancel?.();
   }
 
   private _handleTouchEnd() {
@@ -199,6 +215,7 @@ export class SwipeHelper {
   }
 
   private _clearDrag() {
+    this._isFirst = true;
     this._lastInfo = null;
     this._lastTime = 0;
     this._startTime = 0;

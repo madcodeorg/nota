@@ -21,6 +21,7 @@ import {
   GoogleAuthService,
   type GoogleUserInfo,
 } from '@nota/core/modules/google-auth';
+import { NotaSyncService } from '@nota/core/modules/nota-sync';
 import {
   type WorkspaceMetadata,
   WorkspaceService,
@@ -66,11 +67,12 @@ const WorkspaceServerInfo = ({
 }) => {
   const t = useI18n();
   const isGoogleDrive = server === 'google-drive';
+  const isNotaSync = server === 'nota-sync';
   const isCloud = server !== 'local';
   const isNotaCloud = server === 'nota-cloud';
   const accountDescription = description ?? account?.email ?? null;
   const Icon =
-    isNotaCloud || isGoogleDrive
+    isNotaCloud || isGoogleDrive || isNotaSync
       ? CloudWorkspaceIcon
       : isCloud
         ? SelfhostIcon
@@ -80,6 +82,7 @@ const WorkspaceServerInfo = ({
     () =>
       [
         server !== 'nota-cloud' &&
+          server !== 'nota-sync' &&
           server !== 'local' &&
           server !== 'google-drive' && (
             <MenuItem
@@ -127,6 +130,49 @@ const WorkspaceServerInfo = ({
         </Menu>
       ) : null}
     </div>
+  );
+};
+
+const NotaSyncWorkspaces = ({
+  workspaces,
+  onClickWorkspace,
+}: {
+  workspaces: WorkspaceMetadata[];
+  onClickWorkspace: (workspaceMetadata: WorkspaceMetadata) => void;
+}) => {
+  const notaSync = useService(NotaSyncService);
+  const status = useLiveData(notaSync.status$);
+  const user = useLiveData(notaSync.user$);
+
+  const handleSignOut = useCallback(() => {
+    notaSync.signOut().catch(console.error);
+  }, [notaSync]);
+
+  if (workspaces.length === 0) {
+    return null;
+  }
+
+  const description =
+    status === 'unlocked'
+      ? (user?.email ?? 'Encrypted sync active')
+      : status === 'signed-in-locked'
+        ? `${user?.email ? `${user.email} · ` : ''}Open your profile to reconnect`
+        : status === 'signed-in-needs-setup'
+          ? 'Open your profile to retry sync'
+          : 'Cached locally (sign in to sync)';
+
+  return (
+    <>
+      <WorkspaceServerInfo
+        server="nota-sync"
+        name="Nota Cloud"
+        account={user}
+        accountStatus={user ? 'authenticated' : 'unauthenticated'}
+        description={description}
+        onSignOut={user ? handleSignOut : undefined}
+      />
+      <WorkspaceList items={workspaces} onClick={onClickWorkspace} />
+    </>
   );
 };
 
@@ -196,7 +242,7 @@ const CloudWorkSpaceList = ({
     if (currentWorkspaceFlavour === server.id) {
       const otherWorkspace = workspaces.find(w => w.flavour !== server.id);
       if (otherWorkspace) {
-        navigateHelper.openPage(otherWorkspace.id, 'all');
+        navigateHelper.openPage(otherWorkspace.id, 'home');
       }
     }
   }, [
@@ -301,7 +347,17 @@ export const NotaWorkspaceList = ({
   const cloudWorkspaces = useMemo(
     () =>
       workspaces.filter(
-        ({ flavour }) => flavour !== 'local' && flavour !== 'google-drive'
+        ({ flavour }) =>
+          flavour !== 'local' &&
+          flavour !== 'google-drive' &&
+          flavour !== 'nota-sync'
+      ) as WorkspaceMetadata[],
+    [workspaces]
+  );
+  const notaSyncWorkspaces = useMemo(
+    () =>
+      workspaces.filter(
+        ({ flavour }) => flavour === 'nota-sync'
       ) as WorkspaceMetadata[],
     [workspaces]
   );
@@ -342,6 +398,7 @@ export const NotaWorkspaceList = ({
     [cloudWorkspaces, selfhostServers]
   );
   const hasNotaCloudWorkspaces = notaCloudWorkspaces.length > 0;
+  const hasNotaSyncWorkspaces = notaSyncWorkspaces.length > 0;
   const hasGoogleDriveWorkspaces = googleDriveWorkspaces.length > 0;
   const hasLocalWorkspaces = localWorkspaces.length > 0;
   const hasSelfhostWorkspaces = selfhostWorkspaceSections.length > 0;
@@ -379,6 +436,18 @@ export const NotaWorkspaceList = ({
         </FrameworkScope>
       ) : null}
       {hasNotaCloudWorkspaces &&
+      (hasNotaSyncWorkspaces ||
+        hasGoogleDriveWorkspaces ||
+        hasLocalWorkspaces ||
+        hasSelfhostWorkspaces) ? (
+        <Divider size="thinner" className={styles.serverDivider} />
+      ) : null}
+
+      <NotaSyncWorkspaces
+        workspaces={notaSyncWorkspaces}
+        onClickWorkspace={handleClickWorkspace}
+      />
+      {hasNotaSyncWorkspaces &&
       (hasGoogleDriveWorkspaces ||
         hasLocalWorkspaces ||
         hasSelfhostWorkspaces) ? (

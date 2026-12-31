@@ -73,13 +73,23 @@ export const NavigationPanelDocNode = ({
   const navigationPanelService = useService(NavigationPanelService);
   const { appSettings } = useAppSettingHelper();
 
-  const active =
-    useLiveData(globalContextService.globalContext.docId.$) === docId;
+  const active = useLiveData(
+    useMemo(
+      () =>
+        globalContextService.globalContext.docId.$.selector(id => id === docId),
+      [globalContextService, docId]
+    )
+  );
   const path = useMemo(
     () => [...(parentPath ?? []), `doc-${docId}`],
     [parentPath, docId]
   );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    useMemo(
+      () => navigationPanelService.collapsed$(path),
+      [navigationPanelService, path]
+    )
+  );
   const setCollapsed = useCallback(
     (value: boolean) => {
       navigationPanelService.setCollapsed(path, value);
@@ -88,7 +98,9 @@ export const NavigationPanelDocNode = ({
   );
   const isCollapsed = appSettings.showLinkedDocInSidebar ? collapsed : true;
 
-  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const docRecord = useLiveData(
+    useMemo(() => docsService.list.doc$(docId), [docsService, docId])
+  );
   const docTitle = useLiveData(docRecord?.title$);
   const isInTrash = useLiveData(docRecord?.trash$);
   const enableEmojiIcon = useLiveData(
@@ -258,6 +270,26 @@ export const NavigationPanelDocNode = ({
     return operations;
   }, [additionalOperations, operations]);
 
+  const handleClick = useCallback(() => {
+    track.$.navigationPanel.docs.openDoc();
+  }, []);
+
+  const renameableGuard = useMemo(
+    () => ({
+      docId,
+      action: 'Doc_Update' as const,
+    }),
+    [docId]
+  );
+
+  const explorerIconConfig = useMemo(
+    () => ({
+      where: 'doc' as const,
+      id: docId,
+    }),
+    [docId]
+  );
+
   if (isInTrash || !docRecord) {
     return null;
   }
@@ -275,9 +307,7 @@ export const NavigationPanelDocNode = ({
       collapsible={!!appSettings.showLinkedDocInSidebar}
       canDrop={handleCanDrop}
       to={`/${docId}`}
-      onClick={() => {
-        track.$.navigationPanel.docs.openDoc();
-      }}
+      onClick={handleClick}
       active={active}
       postfix={
         referencesLoading &&
@@ -292,10 +322,7 @@ export const NavigationPanelDocNode = ({
         )
       }
       reorderable={reorderable}
-      renameableGuard={{
-        docId,
-        action: 'Doc_Update',
-      }}
+      renameableGuard={renameableGuard}
       onRename={handleRename}
       childrenPlaceholder={
         searching ? null : (
@@ -308,10 +335,7 @@ export const NavigationPanelDocNode = ({
       operations={finalOperations}
       dropEffect={handleDropEffectOnDoc}
       data-testid={`navigation-panel-doc-${docId}`}
-      explorerIconConfig={{
-        where: 'doc',
-        id: docId,
-      }}
+      explorerIconConfig={explorerIconConfig}
     >
       {appSettings.showLinkedDocInSidebar ? (
         <Guard docId={docId} permission="Doc_Read">

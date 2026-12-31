@@ -10,7 +10,10 @@ import {
 } from '@blocksuite/affine/std/gfx';
 import { CopyAsImgaeIcon } from '@blocksuite/icons/lit';
 import { notify } from '@nota/component';
-import { isMindmapChild, isMindMapRoot } from '@nota/core/blocksuite/ai';
+import {
+  isMindmapChild,
+  isMindMapRoot,
+} from '@nota/core/blocksuite/ai/utils/edgeless';
 import { EditorService } from '@nota/core/modules/editor';
 import { NOTA_LINKS } from '@nota/core/utils/public-links';
 import { apis } from '@nota/electron-api';

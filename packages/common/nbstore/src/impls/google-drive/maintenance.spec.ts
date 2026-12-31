@@ -134,3 +134,22 @@ describe('Drive maintenance', () => {
     );
   });
 });
+
+test('cleanup leaves encrypted attachments untouched even after the grace period', async () => {
+  const { connection, id, blobs } = await setup();
+  blobs.setWorkspaceKey(crypto.getRandomValues(new Uint8Array(32)));
+  await blobs.set(blob('used'));
+  const cleanup = await cleanUpDriveAttachments(
+    connection,
+    id,
+    new Set(['used'])
+  );
+  expect(cleanup).toMatchObject({ marked: 0, deleted: 0 });
+  await cleanUpDriveAttachments(
+    connection,
+    id,
+    new Set(),
+    Date.now() + DRIVE_UNUSED_GRACE_MS + 1
+  );
+  expect(await blobs.get('used')).not.toBeNull();
+});

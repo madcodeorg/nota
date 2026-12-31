@@ -1,102 +1,144 @@
-import { createVar, style } from '@vanilla-extract/css';
+import { style } from '@vanilla-extract/css';
 
-const headerHeight = createVar('headerHeight');
-const wsSelectorHeight = createVar('wsSelectorHeight');
-const searchHeight = createVar('searchHeight');
+import {
+  searchVTName,
+  searchVTScope,
+} from '../../components/search-input/style.css';
 
-export const root = style({
-  vars: {
-    [headerHeight]: '44px',
-    [wsSelectorHeight]: '48px',
-    [searchHeight]: '44px',
+export const stickyTopBar = style({
+  position: 'sticky',
+  top: 0,
+  zIndex: 4,
+  width: '100%',
+  background:
+    'color-mix(in srgb, var(--affine-background-primary-color) 92%, transparent)',
+  backdropFilter: 'blur(10px)',
+  contain: 'layout style',
+  borderBottom: '1px solid transparent',
+  transition: 'border-color 160ms ease',
+  selectors: {
+    '&[data-scrolled="true"]': {
+      borderBottomColor: 'var(--affine-border-color)',
+    },
   },
-  width: '100dvw',
-  color: '#ebe4d5',
 });
-export const headerSettingRow = style({
-  minHeight: 54,
+
+export const topBarInner = style({
+  minHeight: 58,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: 14,
-  padding: '10px 16px 4px',
+  gap: 4,
+  maxWidth: 860,
+  margin: '0 auto',
+  padding: '6px 10px 6px 20px',
 });
-export const wsSelectorAndSearch = style({
+
+export const brandWorkspace = style({
   display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
-  padding: '4px 16px 18px 16px',
-});
-export const brand = style({
-  display: 'inline-flex',
   alignItems: 'center',
-  gap: 10,
+  gap: 12,
   minWidth: 0,
-  color: '#ebe4d5',
-  fontSize: 16,
-  fontWeight: 700,
-  letterSpacing: '0.01em',
+  flex: 1,
 });
-export const brandMark = style({
-  width: 20,
-  height: 20,
-  borderRadius: 6,
-  background: 'linear-gradient(145deg, #aeb165, #6f7844)',
-  border: '1px solid rgba(235, 228, 213, 0.18)',
-  boxShadow: '0 10px 24px rgba(89, 93, 43, 0.34)',
-  position: 'relative',
-  ':after': {
-    content: '',
-    position: 'absolute',
-    inset: 5,
-    borderRadius: 3,
-    border: '1px solid rgba(16, 17, 15, 0.44)',
-  },
+
+export const workspaceTrigger = style({
+  minWidth: 0,
+  flexShrink: 1,
+  marginLeft: 'auto',
 });
+
 export const headerActions = style({
   display: 'inline-flex',
   alignItems: 'center',
-  gap: 6,
+  gap: 2,
+  flexShrink: 0,
 });
+
 export const iconButton = style({
-  color: 'rgba(235, 228, 213, 0.78)',
+  minWidth: 44,
+  minHeight: 44,
+  color: 'var(--affine-icon-color)',
   borderRadius: 10,
   transition: 'background-color 160ms ease, color 160ms ease',
   ':active': {
-    background: 'rgba(235, 228, 213, 0.08)',
-    color: '#d4ce77',
+    background: 'var(--affine-hover-color)',
+    color: 'var(--nota-accent)',
   },
 });
-export const float = style({
-  position: 'fixed',
-  top: 0,
-  width: '100%',
-  zIndex: 2,
 
+export const subHeader = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 12,
+  padding: '6px 20px 0',
+  maxWidth: 860,
+  width: '100%',
+  margin: '0 auto',
+});
+
+export const search = style({
   display: 'flex',
   alignItems: 'center',
-  padding: '8px 10px 8px 16px',
-  gap: 10,
-
-  // visibility control
-  background: 'transparent',
+  gap: 9,
+  minHeight: 44,
+  padding: '0 14px',
+  backgroundColor: 'var(--affine-background-secondary-color)',
+  border: 0,
+  borderRadius: 13,
+  color: 'var(--affine-text-secondary-color)',
+  fontFamily: 'inherit',
+  fontSize: 15,
+  letterSpacing: '-0.01em',
+  cursor: 'pointer',
+  ':focus-visible': {
+    outline: '2px solid var(--nota-accent)',
+  },
   selectors: {
-    '&.dense': {
-      background: 'rgba(18, 19, 16, 0.92)',
-      borderBottom: '1px solid rgba(207, 197, 169, 0.12)',
-      backdropFilter: 'blur(18px)',
+    [`[data-${searchVTScope}] &`]: {
+      viewTransitionName: searchVTName,
     },
   },
 });
-export const floatWsSelector = style({
-  width: 0,
-  flex: 1,
-  visibility: 'hidden',
-  pointerEvents: 'none',
-  selectors: {
-    [`${float}.dense &`]: {
-      visibility: 'visible',
-      pointerEvents: 'auto',
-    },
+
+export const quickActionsGrid = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+  gap: 8,
+});
+
+export const quickActionCard = style({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  justifyContent: 'center',
+  gap: 6,
+  padding: '10px 12px',
+  borderRadius: 12,
+  border: 'none',
+  background: 'var(--affine-background-secondary-color)',
+  color: 'var(--affine-text-primary-color)',
+  fontSize: 13,
+  fontWeight: 600,
+  lineHeight: '16px',
+  cursor: 'pointer',
+  textAlign: 'left',
+  transition: 'background-color 150ms ease, transform 120ms ease',
+  ':active': {
+    background: 'var(--affine-hover-color)',
+    transform: 'scale(0.98)',
   },
+});
+
+export const quickActionPrimary = style({
+  background:
+    'color-mix(in srgb, var(--nota-accent) 11%, var(--affine-background-secondary-color))',
+});
+
+export const quickActionIcon = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  fontSize: 18,
+  color: 'var(--nota-accent)',
 });

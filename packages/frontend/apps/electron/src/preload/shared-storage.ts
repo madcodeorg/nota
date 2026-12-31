@@ -1,4 +1,3 @@
-import { MemoryMemento } from '@nota/infra';
 import { ipcRenderer } from 'electron';
 
 import {
@@ -6,6 +5,67 @@ import {
   NOTA_EVENT_CHANNEL_NAME,
   NOTA_EVENT_SUBSCRIBE_CHANNEL_NAME,
 } from '../shared/type';
+
+// Lightweight local memento replacing @nota/infra MemoryMemento so preload
+// avoids bundling rxjs, lodash-es, and @nota/infra into every renderer process.
+class PreloadMemoryMemento {
+  private readonly values = new Map<string, any>();
+  private readonly watchers = new Map<string, Set<(value: any) => void>>();
+
+  setAll(init: Record<string, any>) {
+    for (const [key, value] of Object.entries(init)) {
+      this.set(key, value);
+    }
+  }
+
+  get<T>(key: string): T | undefined {
+    return this.values.get(key);
+  }
+
+  set<T>(key: string, value: T): void {
+    this.values.set(key, value);
+    const set = this.watchers.get(key);
+    if (set) {
+      for (const cb of set) {
+        cb(value);
+      }
+    }
+  }
+
+  del(key: string): void {
+    this.values.delete(key);
+  }
+
+  clear(): void {
+    this.values.clear();
+  }
+
+  keys(): string[] {
+    const result: string[] = [];
+    for (const [k, v] of this.values) {
+      if (v !== undefined) {
+        result.push(k);
+      }
+    }
+    return result;
+  }
+
+  watch<T>(key: string, cb: (value: T | undefined) => void): () => void {
+    cb(this.values.get(key));
+    let set = this.watchers.get(key);
+    if (!set) {
+      set = new Set();
+      this.watchers.set(key, set);
+    }
+    set.add(cb);
+    return () => {
+      set?.delete(cb);
+      if (set?.size === 0) {
+        this.watchers.delete(key);
+      }
+    };
+  }
+}
 
 // Unique id for this renderer instance, used to ignore self-originated broadcasts
 const CLIENT_ID: string = Math.random().toString(36).slice(2);
@@ -25,7 +85,7 @@ function createSharedStorageApi(
     set: string;
   }
 ) {
-  const memory = new MemoryMemento();
+  const memory = new PreloadMemoryMemento();
   const revisions = new Map<string, number>();
   const updateQueue: Record<string, any>[] = [];
   let loaded = false;
@@ -136,8 +196,7 @@ function createSharedStorageApi(
       invokeWithCatch(`sharedStorage:${api.set}`, key, value, CLIENT_ID);
     },
     watch<T>(key: string, cb: (i: T | undefined) => void): () => void {
-      const subscription = memory.watch(key).subscribe(i => cb(i as T));
-      return () => subscription.unsubscribe();
+      return memory.watch<T>(key, cb);
     },
   };
 }

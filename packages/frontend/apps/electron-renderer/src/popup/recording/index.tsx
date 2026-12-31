@@ -1,10 +1,15 @@
 import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
+import { configureElectronStateStorageImpls } from '@nota/core/desktop/storage';
+import { configureDesktopApiModule } from '@nota/core/modules/desktop-api';
+import { configureI18nModule, I18nProvider } from '@nota/core/modules/i18n';
+import { configureGlobalStorageModule } from '@nota/core/modules/storage/global-only';
 import {
   createStreamEncoder,
   type OpusStreamEncoder,
 } from '@nota/core/utils/opus-encoding';
 import { apis, events } from '@nota/electron-api';
 import { useI18n } from '@nota/i18n';
+import { Framework, FrameworkRoot } from '@nota/infra';
 import track from '@nota/track';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -104,7 +109,24 @@ function formatElapsedTime(totalSeconds: number) {
   )}`;
 }
 
+const framework = new Framework();
+configureI18nModule(framework);
+configureGlobalStorageModule(framework);
+configureElectronStateStorageImpls(framework);
+configureDesktopApiModule(framework);
+const frameworkProvider = framework.provider();
+
 export function Recording() {
+  return (
+    <FrameworkRoot framework={frameworkProvider}>
+      <I18nProvider>
+        <RecordingBar />
+      </I18nProvider>
+    </FrameworkRoot>
+  );
+}
+
+function RecordingBar() {
   const status = useRecordingStatus();
   const t = useI18n();
   const [elapsedSeconds, setElapsedSeconds] = useState(0);

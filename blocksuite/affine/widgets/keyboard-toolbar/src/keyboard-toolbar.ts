@@ -40,8 +40,6 @@ export class AffineKeyboardToolbar extends SignalWatcher(
 ) {
   static override styles = keyboardToolbarStyles;
 
-  private readonly _expanded$ = signal(false);
-
   get std() {
     return this.rootComponent.std;
   }
@@ -51,13 +49,10 @@ export class AffineKeyboardToolbar extends SignalWatcher(
   }
 
   private get panelHeight() {
-    return this._expanded$.value
-      ? `${
-          this.keyboard.staticHeight$.value !== 0
-            ? this.keyboard.staticHeight$.value
-            : 330
-        }px`
-      : this.keyboard.appTabSafeArea$.value;
+    if (this.keyboard.visible$.value) return `${this.keyboard.height$.value}px`;
+    if (this.panelOpened)
+      return `${this.keyboard.staticHeight$.value || 330}px`;
+    return this.keyboard.appTabSafeArea$.value;
   }
 
   /**
@@ -127,14 +122,34 @@ export class AffineKeyboardToolbar extends SignalWatcher(
         const block = this.std.view.getBlock(selectedModels[0].id);
         if (!block) return;
 
-        const { y: y1 } = this.getBoundingClientRect();
-        const { bottom: y2 } = block.getBoundingClientRect();
+        const { top: toolbarTop } = this.getBoundingClientRect();
         const gap = 8;
+        const viewport = block.closest<HTMLElement>(
+          '[data-keyboard-scroll-container]'
+        );
+        if (viewport) {
+          // A long paragraph can extend far below the line being edited.
+          const range = this.std.range.value;
+          const caret =
+            range?.collapsed && block.contains(range.startContainer)
+              ? range.getBoundingClientRect()
+              : null;
+          const target = caret?.height ? caret : block.getBoundingClientRect();
+          const bottom = Math.min(
+            viewport.getBoundingClientRect().bottom,
+            toolbarTop
+          );
+          const delta = target.bottom + gap - bottom;
+          if (delta > 0) viewport.scrollBy({ top: delta, behavior: 'instant' });
+          return;
+        }
 
-        if (y2 < y1 + gap) return;
+        const { bottom: y2 } = block.getBoundingClientRect();
+
+        if (y2 < toolbarTop + gap) return;
 
         scrollTo({
-          top: window.scrollY + y2 - y1 + gap,
+          top: window.scrollY + y2 - toolbarTop + gap,
           behavior: 'instant',
         });
       })
@@ -244,13 +259,15 @@ export class AffineKeyboardToolbar extends SignalWatcher(
     return html`<div class="keyboard-container">
       <icon-button
         size="36px"
+        aria-label=${this.keyboard.visible$.value ? 'Hide keyboard' : 'Show keyboard'}
         @click=${() => {
           if (this.keyboard.staticHeight$.value === 0) {
             this._closeToolPanel();
             return;
           }
           if (this.keyboard.visible$.peek()) {
-            this.keyboard.hide();
+            if (this.keyboard.dismiss) this.keyboard.dismiss();
+            else this.keyboard.hide();
           } else {
             this.keyboard.show();
           }
@@ -264,25 +281,12 @@ export class AffineKeyboardToolbar extends SignalWatcher(
   override connectedCallback() {
     super.connectedCallback();
 
-    // There are two cases that `_expanded$` will be true:
-    // 1. when virtual keyboard is opened, the panel need to be expanded and overlapped by the keyboard,
-    // so that the toolbar will be on the top of the keyboard.
-    // 2. the panel is opened, whether the keyboard is closed or not exists (e.g. a physical keyboard connected)
-    //
-    // There is one case that `_expanded$` will be false:
-    // 1. the panel is closed, and the keyboard is closed, the toolbar will be rendered at the bottom of the viewport
-    this._disposables.add(
-      effect(() => {
-        if (this.keyboard.visible$.value || this.panelOpened) {
-          this._expanded$.value = true;
-        } else {
-          this._expanded$.value = false;
-        }
-      })
-    );
-
-    // prevent editor blur when click item in toolbar
+    // Keep selection through a tap, including an early hit on the keyboard spacer.
     this.disposables.addFromEvent(this, 'pointerdown', e => {
+      e.preventDefault();
+    });
+    // iOS can still send a compatibility mousedown after the canceled touch pointerdown.
+    this.disposables.addFromEvent(this, 'mousedown', e => {
       e.preventDefault();
     });
 
@@ -377,16 +381,22 @@ export class AffineKeyboardToolbar extends SignalWatcher(
       <affine-keyboard-tool-panel
         .config=${this._currentPanelConfig}
         .context=${this._context}
+        ?data-keyboard-visible=${this.keyboard.visible$.value}
+        ?data-panel-open=${this.panelOpened}
         style=${styleMap({
           height: this.panelHeight,
-          paddingBottom: this.keyboard.appTabSafeArea$.value,
+          paddingBottom: this.keyboard.visible$.value
+            ? '0px'
+            : this.keyboard.appTabSafeArea$.value,
         })}
       ></affine-keyboard-tool-panel>
     `;
   }
 
   @property({ attribute: false })
-  accessor keyboard!: VirtualKeyboardProviderWithAction;
+  accessor keyboard!: VirtualKeyboardProviderWithAction & {
+    dismiss?: () => void;
+  };
 
   @property({ attribute: false })
   accessor config!: KeyboardToolbarConfig;

@@ -1,4 +1,9 @@
 import {
+  decryptDocPayload,
+  deriveDocUpdateId,
+  encryptDocPayload,
+} from '../../e2ee';
+import {
   type DocClock,
   type DocClocks,
   type DocRecord,
@@ -26,6 +31,13 @@ type GoogleDriveDocStorageOptions = DocStorageOptions & {
   compactThreshold?: number;
   /** Only compact pages whose newest Drive file is at least this old. */
   compactMinAgeMs?: number;
+  /**
+   * Pinned encryption mode. When `'e2ee'`, operations fail closed if `workspaceKey` is missing
+   * and only encrypted `_update_e2ee_` / `_snapshot_e2ee_` files are discovered.
+   */
+  encryptionMode?: 'e2ee' | 'plaintext';
+  /** Optional 256-bit workspace key; implies `'e2ee'` mode when provided. */
+  workspaceKey?: Uint8Array;
 };
 
 interface DocCache {
@@ -122,7 +134,7 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
       }
     };
     const timer = setInterval(
-      () => void poll(),
+      () => void poll().catch(() => undefined),
       this.options.pollingIntervalMs ?? 10000
     );
     poll().catch(() => undefined);
@@ -151,14 +163,45 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
     return snapshot > 0 ? rest.slice(0, snapshot) : null;
   }
 
+  setWorkspaceKey(workspaceKey: Uint8Array | null): void {
+    this.options.workspaceKey = workspaceKey ? workspaceKey.slice() : undefined;
+    if (!workspaceKey) {
+      this.cache.clear();
+    }
+  }
+
+  private get isEncryptedMode(): boolean {
+    return (
+      this.options.encryptionMode === 'e2ee' ||
+      this.options.workspaceKey !== undefined
+    );
+  }
+
+  private requireWorkspaceKeyIfEncrypted(): Uint8Array | undefined {
+    if (this.options.encryptionMode === 'e2ee' && !this.options.workspaceKey) {
+      throw new Error(
+        'Encrypted Google Drive workspace is locked. Unlock your sync key first.'
+      );
+    }
+    return this.options.workspaceKey;
+  }
+
   private isDocFile(file: DriveFile): boolean {
     const docId = this.docIdOf(file);
     if (!docId) return false;
     const prefix = this.prefix(docId);
+    if (this.isEncryptedMode) {
+      return (
+        file.name.startsWith(`${prefix}_snapshot_e2ee_`) ||
+        file.name.startsWith(`${prefix}_update_e2ee_`)
+      );
+    }
     return (
       file.name === `${prefix}_snapshot` ||
-      file.name.startsWith(`${prefix}_snapshot_`) ||
-      file.name.startsWith(`${prefix}_update_`)
+      (file.name.startsWith(`${prefix}_snapshot_`) &&
+        !file.name.startsWith(`${prefix}_snapshot_e2ee_`)) ||
+      (file.name.startsWith(`${prefix}_update_`) &&
+        !file.name.startsWith(`${prefix}_update_e2ee_`))
     );
   }
 
@@ -231,6 +274,7 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
 
   /** Read-only merge of the page's files; only files this device has not seen are downloaded. */
   override async getDoc(docId: string): Promise<DocRecord | null> {
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
     for (let attempt = 0; ; attempt++) {
       await this.refreshIndex(attempt > 0);
       const files = this.docFiles(docId);
@@ -239,9 +283,16 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
       const missing = files.filter(file => !cached?.fileIds.has(file.id));
       try {
         if (missing.length || !cached) {
-          const updates = await Promise.all(
+          const rawFiles = await Promise.all(
             missing.map(file => this.connection.downloadFile(file.id))
           );
+          const updates = workspaceKey
+            ? await Promise.all(
+                rawFiles.map(raw =>
+                  decryptDocPayload(workspaceKey, this.spaceId, docId, raw)
+                )
+              )
+            : rawFiles;
           this.remember(docId, {
             bin: await this.mergeUpdates(
               cached ? [cached.bin, ...updates] : updates
@@ -294,13 +345,23 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
     update: DocUpdate,
     origin?: string
   ): Promise<DocClock> {
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
     const interval = this.options.pushIntervalMs ?? 3000;
     const wait = (this.lastPush.get(update.docId) ?? 0) + interval - Date.now();
     if (wait > 0) await sleep(wait);
     this.lastPush.set(update.docId, Date.now());
 
-    const hash = await driveContentHash(update.bin);
-    const name = `${this.prefix(update.docId)}_update_sha256_${hash}`;
+    const identityHash = workspaceKey
+      ? await deriveDocUpdateId(
+          workspaceKey,
+          this.spaceId,
+          update.docId,
+          update.bin
+        )
+      : await driveContentHash(update.bin);
+    const name = workspaceKey
+      ? `${this.prefix(update.docId)}_update_e2ee_${identityHash}`
+      : `${this.prefix(update.docId)}_update_sha256_${identityHash}`;
     await this.refreshIndex();
     let file = [...this.index.values()].find(item => item.name === name);
     if (!file && this.uncertainUploads.has(name)) {
@@ -313,21 +374,58 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
     if (file) {
       if (this.uncertainUploads.has(name)) {
         const content = await this.connection.downloadFile(file.id);
-        if ((await driveContentHash(content)) !== hash)
+        if (workspaceKey) {
+          const decrypted = await decryptDocPayload(
+            workspaceKey,
+            this.spaceId,
+            update.docId,
+            content
+          );
+          if (
+            (await deriveDocUpdateId(
+              workspaceKey,
+              this.spaceId,
+              update.docId,
+              decrypted
+            )) !== identityHash
+          ) {
+            throw new Error(
+              'Drive update content does not match its identity.'
+            );
+          }
+        } else if ((await driveContentHash(content)) !== identityHash) {
           throw new Error('Drive update content does not match its identity.');
+        }
       } else if (
+        !workspaceKey &&
         file.properties?.['sha256'] &&
-        file.properties['sha256'] !== hash
+        file.properties['sha256'] !== identityHash
       ) {
         throw new Error('Drive update content does not match its identity.');
       }
     } else {
+      const payload = workspaceKey
+        ? await encryptDocPayload(
+            workspaceKey,
+            this.spaceId,
+            update.docId,
+            update.bin
+          )
+        : update.bin;
+      const uploadHash = workspaceKey
+        ? await driveContentHash(payload)
+        : identityHash;
       try {
         file = await this.connection.createFile(
           name,
-          update.bin,
+          payload,
           'application/octet-stream',
-          { workspaceId: this.spaceId, docId: update.docId, sha256: hash }
+          {
+            workspaceId: this.spaceId,
+            docId: update.docId,
+            sha256: uploadHash,
+            ...(workspaceKey ? { e2ee: '1' } : {}),
+          }
         );
       } catch (error) {
         this.uncertainUploads.add(name);
@@ -381,6 +479,7 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
   }
 
   private async compactNow(docId: string): Promise<void> {
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
     await this.getDoc(docId);
     const cached = this.cache.get(docId);
     if (!cached) return;
@@ -389,22 +488,57 @@ export class GoogleDriveDocStorage extends DocStorageBase<GoogleDriveDocStorageO
     );
     if (covered.length < 2) return;
     const bin = cached.bin;
-    const hash = await driveContentHash(bin);
-    const name = `${this.prefix(docId)}_snapshot_sha256_${hash}`;
+    const identityHash = workspaceKey
+      ? await deriveDocUpdateId(workspaceKey, this.spaceId, docId, bin)
+      : await driveContentHash(bin);
+    const name = workspaceKey
+      ? `${this.prefix(docId)}_snapshot_e2ee_${identityHash}`
+      : `${this.prefix(docId)}_snapshot_sha256_${identityHash}`;
+    const payload = workspaceKey
+      ? await encryptDocPayload(workspaceKey, this.spaceId, docId, bin)
+      : bin;
+    const uploadHash = workspaceKey
+      ? await driveContentHash(payload)
+      : identityHash;
+    const existingSnapshot = covered.find(file => file.name === name);
     const snapshot =
-      covered.find(file => file.name === name) ??
-      (await this.connection.createFile(name, bin, 'application/octet-stream', {
-        workspaceId: this.spaceId,
-        docId,
-        sha256: hash,
-        kind: 'snapshot',
-        weight: String(
-          covered.reduce((total, file) => total + fileWeight(file), 0)
-        ),
-      }));
+      existingSnapshot ??
+      (await this.connection.createFile(
+        name,
+        payload,
+        'application/octet-stream',
+        {
+          workspaceId: this.spaceId,
+          docId,
+          sha256: uploadHash,
+          kind: 'snapshot',
+          ...(workspaceKey ? { e2ee: '1' } : {}),
+          weight: String(
+            covered.reduce((total, file) => total + fileWeight(file), 0)
+          ),
+        }
+      ));
     const published = await this.connection.downloadFile(snapshot.id);
-    if ((await driveContentHash(published)) !== hash)
+    if (workspaceKey) {
+      const decrypted = await decryptDocPayload(
+        workspaceKey,
+        this.spaceId,
+        docId,
+        published
+      );
+      if (
+        (await deriveDocUpdateId(
+          workspaceKey,
+          this.spaceId,
+          docId,
+          decrypted
+        )) !== identityHash
+      ) {
+        throw new Error('Drive snapshot could not be verified.');
+      }
+    } else if ((await driveContentHash(published)) !== identityHash) {
       throw new Error('Drive snapshot could not be verified.');
+    }
     this.index.set(snapshot.id, snapshot);
     this.cache.get(docId)?.fileIds.add(snapshot.id);
     for (const file of covered) {

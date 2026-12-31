@@ -37,16 +37,7 @@ export const IntegrationSetting = () => {
 
   return (
     <>
-      <SettingHeader
-        title={t['com.affine.integration.integrations']()}
-        subtitle={
-          <>
-            {t['com.affine.integration.setting.description']()}
-            {/* <br /> */}
-            {/* <a>{t['Learn how to develop a integration for AFFiNE']()}</a> */}
-          </>
-        }
-      />
+      <SettingHeader title={t['com.affine.integration.integrations']()} />
       <ul className={list}>
         {integrationList.map(item => {
           const title =

@@ -21,8 +21,7 @@ export class DocDatabaseBacklinksService extends Service {
     super();
   }
 
-  private async ensureDocLoaded(docId: string) {
-    const docRef = this.docsService.open(docId);
+  private async ensureDocLoaded(docRef: ReturnType<DocsService['open']>) {
     if (!docRef.doc.blockSuiteDoc.ready) {
       docRef.doc.blockSuiteDoc.load();
     }
@@ -77,7 +76,7 @@ export class DocDatabaseBacklinksService extends Service {
       let unsubscribe = () => {};
       const docRef = this.docsService.open(backlink.docId);
       const run = async () => {
-        await this.ensureDocLoaded(backlink.docId);
+        await this.ensureDocLoaded(docRef);
         if (disposed) {
           return;
         }

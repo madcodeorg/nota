@@ -21,13 +21,17 @@ export class VirtualKeyboardService extends Service {
     this.disposables.push(
       this.virtualKeyboardProvider.onChange(info => {
         this.visible$.next(info.visible);
-        this.height$.next(info.height);
+        this.height$.next(info.viewportInset ?? info.height);
 
         setElementVars(document.body, {
           [globalVars.appKeyboardHeight]: `${this.height$.value}px`,
         });
 
-        if (info.visible && this.staticHeight !== info.height) {
+        if (
+          info.visible &&
+          info.height > 0 &&
+          this.staticHeight !== info.height
+        ) {
           this.staticHeight = info.height;
           setElementVars(document.body, {
             [globalVars.appKeyboardStaticHeight]: `${this.staticHeight}px`,

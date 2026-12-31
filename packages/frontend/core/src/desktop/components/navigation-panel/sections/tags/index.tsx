@@ -14,7 +14,11 @@ import { NavigationPanelTreeRoot } from '../../tree';
 import { RootEmpty } from './empty';
 import * as styles from './styles.css';
 
-export const NavigationPanelTags = () => {
+export const NavigationPanelTags = ({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) => {
   const { tagService, navigationPanelService } = useServices({
     TagService,
     NavigationPanelService,
@@ -42,6 +46,26 @@ export const NavigationPanelTags = () => {
   const handleOpenCreateModal = useCallback(() => {
     setCreating(true);
   }, []);
+
+  const treeContent = (
+    <NavigationPanelTreeRoot placeholder={<RootEmpty />}>
+      {tags.map(tag => (
+        <NavigationPanelTagNode
+          key={tag.id}
+          tagId={tag.id}
+          reorderable={false}
+          location={{
+            at: 'navigation-panel:tags:list',
+          }}
+          parentPath={path}
+        />
+      ))}
+    </NavigationPanelTreeRoot>
+  );
+
+  if (embedded) {
+    return <div data-testid="navigation-panel-tags">{treeContent}</div>;
+  }
 
   return (
     <CollapsibleSection
@@ -73,19 +97,7 @@ export const NavigationPanelTags = () => {
         </div>
       }
     >
-      <NavigationPanelTreeRoot placeholder={<RootEmpty />}>
-        {tags.map(tag => (
-          <NavigationPanelTagNode
-            key={tag.id}
-            tagId={tag.id}
-            reorderable={false}
-            location={{
-              at: 'navigation-panel:tags:list',
-            }}
-            parentPath={path}
-          />
-        ))}
-      </NavigationPanelTreeRoot>
+      {treeContent}
     </CollapsibleSection>
   );
 };

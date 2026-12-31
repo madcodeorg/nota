@@ -44,11 +44,6 @@ export const docTitleContainer = style({
   lineHeight: '50px',
   fontWeight: 700,
   padding: '38px 0',
-  selectors: {
-    '[data-mobile="true"] &': {
-      color: '#ebe4d5',
-    },
-  },
 });
 
 export const placeholder = style({
@@ -71,8 +66,8 @@ export const placeholder = style({
     },
     '[data-mobile="true"] &': {
       flexDirection: 'column',
-      background: 'rgba(22, 23, 20, 0.82)',
-      borderColor: 'rgba(207, 197, 169, 0.36)',
+      background: cssVarV2.layer.background.secondary,
+      border: 'none',
     },
   },
 });
@@ -96,12 +91,6 @@ export const placeholderIcon = style({
   justifyContent: 'center',
   fontSize: 20,
   marginBottom: 4,
-  selectors: {
-    '[data-mobile="true"] &': {
-      backgroundColor: 'rgba(235, 228, 213, 0.08)',
-      color: 'rgba(235, 228, 213, 0.58)',
-    },
-  },
 });
 
 export const placeholderText = style({
@@ -109,11 +98,6 @@ export const placeholderText = style({
   lineHeight: '22px',
   marginBottom: 16,
   color: cssVarV2.text.tertiary,
-  selectors: {
-    '[data-mobile="true"] &': {
-      color: 'rgba(235, 228, 213, 0.58)',
-    },
-  },
 });
 
 export const placeholderEvents = style({

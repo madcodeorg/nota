@@ -39,8 +39,10 @@ import {
   createContext,
   forwardRef,
   type Ref,
+  Suspense,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
 } from 'react';
 
@@ -76,11 +78,14 @@ const ViewIsland = ({
 
   const [island] = useState<Island>(createIsland);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setter(prev => ({ ...prev, [id]: island }));
 
     return () => {
       setter(prev => {
+        if (prev[id] !== island) {
+          return prev;
+        }
         const next = { ...prev };
         delete next[id];
         return next;
@@ -125,10 +130,33 @@ export const ViewIslandRegistryProvider = ({
   );
 };
 
+export const ViewBodyLayoutContext = createContext<{
+  hasBody: React.RefObject<boolean>;
+  fallback: React.ReactNode;
+  ready: React.ReactNode;
+} | null>(null);
+
 export const ViewBody = ({ children }: React.PropsWithChildren) => {
   const view = useService(ViewService).view;
+  const layout = useContext(ViewBodyLayoutContext);
+  const hasBody = layout?.hasBody;
+  useLayoutEffect(() => {
+    if (!hasBody) return;
+    hasBody.current = true;
+    return () => {
+      hasBody.current = false;
+    };
+  }, [hasBody]);
 
-  return <ViewIsland id={`${view.id}:body`}>{children}</ViewIsland>;
+  // Keep the island registered while its portal content is suspended.
+  return (
+    <ViewIsland id={`${view.id}:body`}>
+      <Suspense fallback={layout?.fallback}>
+        {children}
+        {layout?.ready}
+      </Suspense>
+    </ViewIsland>
+  );
 };
 
 export const ViewBodyTarget = forwardRef(function ViewBodyTarget(

@@ -3,14 +3,18 @@ import { CollectionService } from '@nota/core/modules/collection';
 import { useLiveData, useService } from '@nota/infra';
 
 import { CollectionListItem } from './item';
-import { list } from './styles.css';
+import { emptyWrap, list } from './styles.css';
 
 export const CollectionList = () => {
   const collectionService = useService(CollectionService);
   const collectionMetas = useLiveData(collectionService.collectionMetas$);
 
   if (!collectionMetas.length) {
-    return <EmptyCollections absoluteCenter />;
+    return (
+      <div className={emptyWrap}>
+        <EmptyCollections absoluteCenter />
+      </div>
+    );
   }
 
   return (

@@ -104,7 +104,10 @@ export function createNativeTextProvider(
       ...options,
       resourceName: config.resourceName || undefined,
     });
-    return modelId => azure[config.apiMode ?? 'responses'](modelId);
+    return modelId => {
+      if (config.apiMode === 'deepseek') return azure.deepseek(modelId);
+      return azure[config.apiMode ?? 'responses'](modelId);
+    };
   }
   if (provider === 'amazon-bedrock')
     return createAmazonBedrock({ ...options, region: config.region });

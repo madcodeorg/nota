@@ -4,12 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const repoRoot = fileURLToPath(new URL('../../../../../..', import.meta.url));
-const electronRequire = createRequire(
-  path.join(repoRoot, 'packages/frontend/apps/electron/package.json')
-);
+const electronRoot = path.join(repoRoot, 'packages/frontend/apps/electron');
+const electronRequire = createRequire(path.join(electronRoot, 'package.json'));
 const updaterRequire = createRequire(
   electronRequire.resolve('electron-updater/package.json')
 );
@@ -36,6 +35,43 @@ const release = yaml.load(
 };
 
 describe('local-first release workflow', () => {
+  it.each([
+    ['stable', 'nota-updater'],
+    ['beta', 'nota-beta-updater'],
+  ])(
+    'packages a separate macOS update cache for %s',
+    async (buildType, cache) => {
+      vi.resetModules();
+      const originalArgv = process.argv;
+      process.argv = [process.execPath, 'forge', '--platform=darwin'];
+      vi.stubEnv('BUILD_TYPE', buildType);
+      try {
+        const { default: forge } = await import('../../forge.config.mjs');
+        const { extraResource, ignore } = forge.packagerConfig;
+        const configs = extraResource.filter(
+          (file: string) => path.basename(file) === 'app-update.yml'
+        );
+        expect(configs).toHaveLength(1);
+        const file = path.resolve(electronRoot, configs[0]);
+        expect(yaml.load(readFileSync(file, 'utf8'))).toMatchObject({
+          provider: 'generic',
+          url: 'https://thenota.app/updates/' + buildType,
+          updaterCacheDirName: cache,
+        });
+        for (const resource of [
+          '/resources/app-update.yml',
+          '/resources/beta/app-update.yml',
+        ]) {
+          expect(ignore.some((rule: RegExp) => rule.test(resource))).toBe(true);
+        }
+      } finally {
+        process.argv = originalArgv;
+        vi.unstubAllEnvs();
+        vi.resetModules();
+      }
+    }
+  );
+
   it('keeps native builds from overwriting the maintained bridge API', () => {
     const nativeRoot = path.join(repoRoot, 'packages/frontend/native');
     const nativePackage = JSON.parse(

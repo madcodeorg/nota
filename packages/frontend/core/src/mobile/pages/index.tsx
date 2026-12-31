@@ -15,14 +15,10 @@ export const Component = () => {
 
   const list = useLiveData(workspacesService.list.workspaces$);
   const listIsLoading = useLiveData(workspacesService.list.isRevalidating$);
+  const serverConfig = useLiveData(defaultServerService.server.config$);
   const enableLocalWorkspace =
-    useLiveData(
-      defaultServerService.server.config$.selector(
-        c =>
-          c.features.includes(ServerFeature.LocalWorkspace) ||
-          BUILD_CONFIG.isNative
-      )
-    ) ?? true;
+    BUILD_CONFIG.isNative ||
+    (serverConfig?.features.includes(ServerFeature.LocalWorkspace) ?? true);
 
   const bootstrappingRef = useRef(false);
 

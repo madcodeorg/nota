@@ -8,15 +8,26 @@ import { style } from '@vanilla-extract/css';
 export const profile = style({
   display: 'flex',
   alignItems: 'center',
-  gap: 13,
+  gap: 12,
+  width: '100%',
+  padding: '12px 10px',
+  background: 'transparent',
+  border: 0,
+  textAlign: 'left',
+  cursor: 'pointer',
+  ':focus-visible': { outline: '2px solid currentColor', outlineOffset: -2 },
 });
 
-export const avatarWrapper = style({
-  width: 48,
-  height: 48,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
+export const signInAvatar = style({
+  display: 'grid',
+  placeItems: 'center',
+  flexShrink: 0,
+  width: 44,
+  height: 44,
+  borderRadius: '50%',
+  fontSize: 24,
+  color: cssVarV2('icon/primary'),
+  background: cssVarV2('layer/background/hoverOverlay'),
 });
 
 export const content = style({
@@ -33,21 +44,19 @@ const ellipsis = style({
   whiteSpace: 'nowrap',
 });
 
-export const title = style([bodyRegular, { color: cssVarV2('text/primary') }]);
+export const title = style([
+  ellipsis,
+  bodyRegular,
+  { color: cssVarV2('text/primary') },
+]);
 
 export const caption = style([
+  ellipsis,
   subHeadlineRegular,
   { color: cssVarV2('text/secondary') },
 ]);
 
 export const suffixIcon = style({
-  fontSize: 30,
-  color: cssVarV2('icon/primary'),
+  fontSize: 22,
+  color: cssVarV2('icon/secondary'),
 });
-
-export const emailInfo = style([ellipsis, { width: '100%' }]);
-export const nameWithTag = style({
-  display: 'flex',
-  gap: 8,
-});
-export const name = style([ellipsis]);

@@ -1,6 +1,7 @@
 import { fetchAiBackend } from '../ai-backend';
 import { applicationMenuSubjects } from '../application-menu/subject';
 import { calendarHandlers } from '../calendar';
+import { startHidden } from '../config';
 import {
   clearSecureGoogleSession,
   readSecureGoogleSession,
@@ -173,9 +174,7 @@ async function jsonRequest<T>(
       signal: init.signal ?? controller?.signal,
     });
     const data = (await response.json().catch(() => null)) as
-      | T
-      | { error?: string }
-      | null;
+      T | { error?: string } | null;
     if (!response.ok) {
       const error =
         data && typeof data === 'object' && 'error' in data ? data.error : null;
@@ -595,10 +594,15 @@ export async function getMeetingPopupState(): Promise<MeetingPopupState> {
   };
 }
 
-function openMeetingsPage(intent: { start?: boolean; stop?: boolean } = {}) {
+function openMeetingsPage(
+  intent: { start?: boolean; stop?: boolean } = {},
+  { automatic = false } = {}
+) {
   return getMainWindow()
     .then(window => {
-      window.show();
+      if (!automatic || !startHidden || window.isVisible()) {
+        window.show();
+      }
       applicationMenuSubjects.openMeetingsPage$.next(intent);
     })
     .catch(error => {
@@ -611,8 +615,8 @@ export function openMeetingPopupPage() {
   return openMeetingsPage();
 }
 
-export function startMeetingFromPopup() {
-  return openMeetingsPage({ start: true });
+export function startMeetingFromPopup(options?: { automatic: boolean }) {
+  return openMeetingsPage({ start: true }, options);
 }
 
 export function stopMeetingFromPopup() {

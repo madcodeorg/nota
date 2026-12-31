@@ -64,8 +64,9 @@ const mocks = vi.hoisted(() => {
       ].map(name => [name, Symbol(name)])
     ),
     sidebar: {
-      open$: liveData(false),
+      open$: liveData(true),
       smallScreenMode$: liveData(false),
+      hovering$: liveData(false),
     },
     workbench: {
       location$: liveData({
@@ -251,8 +252,18 @@ vi.mock('@nota/i18n', () => ({
 }));
 vi.mock('@nota/core/modules/app-sidebar/views', () => ({
   AddPageButton: () => null,
-  AppSidebar: ({ children }: { children: ReactNode }) => (
-    <aside>{children}</aside>
+  SidebarSwitch: () => null,
+  AppSidebar: ({
+    children,
+    rail,
+  }: {
+    children: ReactNode;
+    rail: ReactNode;
+  }) => (
+    <aside>
+      {rail}
+      {children}
+    </aside>
   ),
   SidebarContainer: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
@@ -276,6 +287,10 @@ vi.mock('@nota/core/modules/app-sidebar/views', () => ({
   ),
   MenuLinkItem: () => null,
 }));
+vi.mock('@nota/core/components/home-recent', () => ({
+  HomeThumbnail: () => null,
+  useRecentNotes: () => [],
+}));
 vi.mock('@nota/core/components/workspace-selector', () => ({
   WorkspaceNavigator: () => null,
 }));
@@ -287,6 +302,7 @@ vi.mock('@nota/core/desktop/components/navigation-panel', () => ({
   NavigationPanelOrganize: () => null,
   NavigationPanelCollections: () => null,
   NavigationPanelTags: () => null,
+  NavigationPanelTabs: () => <div>Favorites</div>,
 }));
 vi.mock(
   '@nota/core/desktop/components/navigation-panel/layouts/collapsible-section',
@@ -351,12 +367,18 @@ beforeEach(() => {
     }
   );
   vi.stubGlobal('fetch', mocks.fetch);
+  mocks.sidebar.open$.set(true);
   mocks.workbench.location$.set({
     pathname: '/meetings',
     search: '?meetingId=meeting-1',
   });
   mocks.workbench.open.mockImplementation(
-    (location: { pathname: string; search: string }) => {
+    (location: { pathname: string; search: string } | string) => {
+      if (typeof location === 'string') {
+        const { pathname, search } = new URL(location, 'http://localhost');
+        mocks.workbench.location$.set({ pathname, search });
+        return;
+      }
       mocks.workbench.location$.set(location);
     }
   );
@@ -490,6 +512,28 @@ describe('stopped meeting review', () => {
         { at: 'active' }
       )
     );
+  });
+
+  test('keeps destination controls available in Meetings and in the collapsed sidebar', async () => {
+    render(<RootAppSidebar />);
+    await screen.findByText('Open notes');
+    const meetings = screen.getByRole('button', { name: 'Meetings' });
+    expect(meetings.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: 'Home' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New meeting' }));
+    expect(mocks.workbench.location$.value.search).toBe('?new=1');
+
+    act(() => mocks.sidebar.open$.set(false));
+    expect(screen.queryByText('Open notes')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+    expect(mocks.workbench.location$.value.pathname).toBe('/home');
+    expect(
+      screen.getByRole('button', { name: 'Home' }).getAttribute('aria-current')
+    ).toBe('page');
+    expect(screen.getByRole('button', { name: 'All notes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tasks' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Journals' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Trash' })).toBeTruthy();
   });
 
   test('keeps meeting history and duration on a linked note, and returns to the meeting', async () => {

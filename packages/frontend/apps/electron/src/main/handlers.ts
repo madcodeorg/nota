@@ -1,4 +1,3 @@
-import { I18n } from '@nota/i18n';
 import { ipcMain } from 'electron';
 
 import { NOTA_API_CHANNEL_NAME } from '../shared/type';
@@ -8,6 +7,7 @@ import { configStorageHandlers } from './config-storage';
 import { findInPageHandlers } from './find-in-page';
 import { googleAuthHandlers } from './google-auth/handlers';
 import { getLogFilePath, logger, revealLogFile } from './logger';
+import { notaSyncHandlers } from './nota-sync/handlers';
 import { quickCaptureHandlers } from './quick-capture';
 import { recordingHandlers } from './recording';
 import { checkSource } from './security-restrictions';
@@ -26,11 +26,15 @@ export const debugHandlers = {
   },
 };
 
+let currentMainLanguage = 'en';
+
 export const i18nHandlers = {
   changeLanguage: async (_: Electron.IpcMainInvokeEvent, language: string) => {
-    await I18n.changeLanguage(language);
+    currentMainLanguage = language || 'en';
   },
 };
+
+export const getCurrentMainLanguage = () => currentMainLanguage;
 
 // Note: all of these handlers will be the single-source-of-truth for the apis exposed to the renderer process
 export const allHandlers = {
@@ -41,6 +45,7 @@ export const allHandlers = {
   configStorage: configStorageHandlers,
   findInPage: findInPageHandlers,
   googleAuth: googleAuthHandlers,
+  notaSync: notaSyncHandlers,
   sharedStorage: sharedStorageHandlers,
   worker: workerHandlers,
   recording: recordingHandlers,
@@ -91,14 +96,16 @@ export const registerHandlers = () => {
       'ms'
     );
 
-    try {
-      structuredClone(result);
-    } catch (error) {
-      logger.error(
-        `ipc handler returned a non-cloneable result for ${channel}`,
-        error
-      );
-      return null;
+    if (process.env.NODE_ENV === 'development') {
+      try {
+        structuredClone(result);
+      } catch (error) {
+        logger.error(
+          `ipc handler returned a non-cloneable result for ${channel}`,
+          error
+        );
+        return null;
+      }
     }
 
     return result;

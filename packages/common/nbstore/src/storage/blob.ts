@@ -18,6 +18,7 @@ export interface ListedBlobRecord {
 export interface BlobStorage extends Storage {
   readonly storageType: 'blob';
   readonly isReadonly: boolean;
+  readonly maxBlobBytes?: number;
   get(key: string, signal?: AbortSignal): Promise<BlobRecord | null>;
   set(blob: BlobRecord, signal?: AbortSignal): Promise<void>;
   delete(
@@ -26,7 +27,10 @@ export interface BlobStorage extends Storage {
     signal?: AbortSignal
   ): Promise<void>;
   release(signal?: AbortSignal): Promise<void>;
-  list(signal?: AbortSignal): Promise<ListedBlobRecord[]>;
+  list(
+    signal?: AbortSignal,
+    options?: { requireComplete?: boolean }
+  ): Promise<ListedBlobRecord[]>;
 }
 
 export abstract class BlobStorageBase implements BlobStorage {
@@ -41,5 +45,8 @@ export abstract class BlobStorageBase implements BlobStorage {
     signal?: AbortSignal
   ): Promise<void>;
   abstract release(signal?: AbortSignal): Promise<void>;
-  abstract list(signal?: AbortSignal): Promise<ListedBlobRecord[]>;
+  abstract list(
+    signal?: AbortSignal,
+    options?: { requireComplete?: boolean }
+  ): Promise<ListedBlobRecord[]>;
 }

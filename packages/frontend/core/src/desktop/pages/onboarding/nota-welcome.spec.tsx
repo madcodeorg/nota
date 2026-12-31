@@ -205,7 +205,7 @@ describe('Nota welcome and sequential setup', () => {
       screen.getByRole('heading', { name: 'Sync with Google Drive' })
     ).toBe(document.activeElement);
     expect(progress().getAttribute('aria-valuetext')).toBe(
-      'Step 2 of 6: Drive and login'
+      'Step 2 of 6: Google Drive'
     );
     expect(getWelcomeState().setupStep).toBe('drive');
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
@@ -257,11 +257,11 @@ describe('Nota welcome and sequential setup', () => {
       screen.getByText('Google Drive sync is available later in Settings.')
     ).toBeTruthy();
     expect(
-      screen.queryByRole('button', { name: 'Sign in with Google' })
+      screen.queryByRole('button', { name: 'Connect Google Drive' })
     ).toBeNull();
   });
 
-  test('signing in with Google queues a Drive copy for the workspace', async () => {
+  test('connecting Google Drive queues a copy for the workspace', async () => {
     const connect = vi.fn(async () => {
       mocks.user = { email: 'kunj@example.com' };
     });
@@ -269,12 +269,14 @@ describe('Nota welcome and sequential setup', () => {
     updateWelcomeState({ introCompleted: true, setupStep: 'drive' });
     const view = render(<NotaWelcome onOpenApp={vi.fn()} />);
     fireEvent.click(
-      screen.getByRole('button', { name: 'Sign in with Google' })
+      screen.getByRole('button', { name: 'Connect Google Drive' })
     );
     await waitFor(() => expect(getWelcomeState().pendingDrive).toBe(true));
     expect(connect).toHaveBeenCalledOnce();
     view.rerender(<NotaWelcome onOpenApp={vi.fn()} />);
-    expect(screen.getByText('Signed in as kunj@example.com')).toBeTruthy();
+    expect(
+      screen.getByText('Drive connected to kunj@example.com')
+    ).toBeTruthy();
     const copy = screen.getByRole('checkbox', {
       name: /Keep a synced copy in Drive/,
     });
@@ -291,7 +293,7 @@ describe('Nota welcome and sequential setup', () => {
     updateWelcomeState({ introCompleted: true, setupStep: 'drive' });
     render(<NotaWelcome onOpenApp={vi.fn()} />);
     fireEvent.click(
-      screen.getByRole('button', { name: 'Sign in with Google' })
+      screen.getByRole('button', { name: 'Connect Google Drive' })
     );
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
@@ -375,7 +377,7 @@ describe('Nota welcome and sequential setup', () => {
   test('setup keeps Drive, models, permissions, and import as separate steps', () => {
     const importContent = vi.fn();
     render(<Wizard onImport={importContent} />);
-    expect(screen.getByRole('heading', { name: 'Drive and login' })).toBe(
+    expect(screen.getByRole('heading', { name: 'Sync' })).toBe(
       document.activeElement
     );
     // Without a welcome screen to return to, Drive is the first step.

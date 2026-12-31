@@ -1,13 +1,17 @@
 import { Skeleton } from '@nota/component';
 import { AffineErrorBoundary } from '@nota/core/components/affine/affine-error-boundary';
 import { useService, useServiceOptional } from '@nota/infra';
-import { Suspense, useCallback, useEffect, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Outlet } from 'react-router-dom';
 
 import { DesktopApiService } from '../../desktop-api';
 import { ViewService } from '../services/view';
 import * as styles from './route-container.css';
-import { ViewBodyTarget, ViewHeaderTarget } from './view-islands';
+import {
+  ViewBodyLayoutContext,
+  ViewBodyTarget,
+  ViewHeaderTarget,
+} from './view-islands';
 
 export interface Props {
   route: {
@@ -42,18 +46,10 @@ const useAppLayoutReady = () => {
   }, [desktopApi]);
 };
 
-// Rendered inside <Suspense>: React does not commit it until the lazy route
-// has resolved. The double frame lets the view islands register first.
+// Electron can pause animation frames until this signal attaches the tab.
 const ReadyBeacon = ({ onReady }: { onReady: () => void }) => {
   useEffect(() => {
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(onReady);
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
+    onReady();
   }, [onReady]);
 
   return null;
@@ -62,6 +58,19 @@ const ReadyBeacon = ({ onReady }: { onReady: () => void }) => {
 export const RouteContainer = () => {
   const view = useService(ViewService).view;
   const pingReady = useAppLayoutReady();
+  const hasBody = useRef(false);
+  const layout = useMemo(
+    () => ({
+      hasBody,
+      fallback: <RouteFallback />,
+      ready: <ReadyBeacon onReady={pingReady} />,
+    }),
+    [pingReady]
+  );
+  const onDirectRouteReady = useCallback(() => {
+    // ViewBody registers during layout and signals from inside its portal.
+    if (!hasBody.current) pingReady();
+  }, [pingReady]);
 
   // A route that fails or loads slowly must not leave the tab hidden.
   useEffect(() => {
@@ -80,10 +89,12 @@ export const RouteContainer = () => {
       </div>
 
       <AffineErrorBoundary>
-        <Suspense fallback={<RouteFallback />}>
-          <Outlet />
-          <ReadyBeacon onReady={pingReady} />
-        </Suspense>
+        <ViewBodyLayoutContext.Provider value={layout}>
+          <Suspense fallback={layout.fallback}>
+            <Outlet />
+            <ReadyBeacon onReady={onDirectRouteReady} />
+          </Suspense>
+        </ViewBodyLayoutContext.Provider>
       </AffineErrorBoundary>
       <ViewBodyTarget viewId={view.id} className={styles.viewBodyContainer} />
     </div>

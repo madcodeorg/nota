@@ -11,6 +11,25 @@ enum APP_SIDEBAR_STATE {
 
 export const APP_SIDEBAR_MIN_WIDTH = 220;
 
+export type AppSidebarTab = 'folders' | 'favorites' | 'tags' | 'collections';
+
+const VALID_SIDEBAR_TABS = new Set<AppSidebarTab>([
+  'folders',
+  'favorites',
+  'tags',
+  'collections',
+]);
+
+function normalizeSidebarTab(value: unknown): AppSidebarTab {
+  if (
+    typeof value === 'string' &&
+    VALID_SIDEBAR_TABS.has(value as AppSidebarTab)
+  ) {
+    return value as AppSidebarTab;
+  }
+  return 'folders';
+}
+
 export class AppSidebar extends Entity {
   constructor(private readonly appSidebarState: AppSidebarState) {
     super();
@@ -39,14 +58,14 @@ export class AppSidebar extends Entity {
 
   activeTab$ = LiveData.from(
     this.appSidebarState
-      .watch<'favorites' | 'collections' | 'tags'>(APP_SIDEBAR_STATE.ACTIVE_TAB)
-      .pipe(map(value => value ?? 'favorites')),
-    this.appSidebarState.get<'favorites' | 'collections' | 'tags'>(
-      APP_SIDEBAR_STATE.ACTIVE_TAB
-    ) ?? 'favorites'
+      .watch<AppSidebarTab>(APP_SIDEBAR_STATE.ACTIVE_TAB)
+      .pipe(map(value => normalizeSidebarTab(value))),
+    normalizeSidebarTab(
+      this.appSidebarState.get<AppSidebarTab>(APP_SIDEBAR_STATE.ACTIVE_TAB)
+    )
   );
 
-  setActiveTab = (tab: 'favorites' | 'collections' | 'tags') => {
+  setActiveTab = (tab: AppSidebarTab) => {
     this.appSidebarState.set(APP_SIDEBAR_STATE.ACTIVE_TAB, tab);
   };
 

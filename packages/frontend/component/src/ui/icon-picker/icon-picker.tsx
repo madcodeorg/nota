@@ -1,13 +1,24 @@
 import { cssVarV2 } from '@toeverything/theme/v2';
 import clsx from 'clsx';
-import { type HTMLAttributes, useState } from 'react';
+import { type HTMLAttributes, lazy, Suspense, useState } from 'react';
 
 import { Button } from '../button';
+import { Loading } from '../loading';
 import { RadioGroup, type RadioItem } from '../radio';
 import * as styles from './icon-picker.css';
-import { EmojiPicker } from './picker/emoji/emoji-picker';
-import { NotaIconPicker } from './picker/nota-icon/nota-icon-picker';
 import { type IconData, IconType } from './type';
+
+const EmojiPicker = lazy(() =>
+  import('./picker/emoji/emoji-picker').then(m => ({
+    default: m.EmojiPicker,
+  }))
+);
+
+const NotaIconPicker = lazy(() =>
+  import('./picker/nota-icon/nota-icon-picker').then(m => ({
+    default: m.NotaIconPicker,
+  }))
+);
 
 const panels: Array<RadioItem> = [
   { value: 'Emoji', className: styles.headerNavItem },
@@ -55,19 +66,21 @@ export const IconPicker = ({
         </div>
       </header>
       <main className={styles.main}>
-        {activePanel === 'Emoji' ? (
-          <EmojiPicker
-            onSelect={emoji => {
-              onSelect?.({ type: IconType.Emoji, unicode: emoji });
-            }}
-          />
-        ) : activePanel === 'Icons' ? (
-          <NotaIconPicker
-            onSelect={(icon, color) => {
-              onSelect?.({ type: IconType.NotaIcon, name: icon, color });
-            }}
-          />
-        ) : null}
+        <Suspense fallback={<Loading />}>
+          {activePanel === 'Emoji' ? (
+            <EmojiPicker
+              onSelect={emoji => {
+                onSelect?.({ type: IconType.Emoji, unicode: emoji });
+              }}
+            />
+          ) : activePanel === 'Icons' ? (
+            <NotaIconPicker
+              onSelect={(icon, color) => {
+                onSelect?.({ type: IconType.NotaIcon, name: icon, color });
+              }}
+            />
+          ) : null}
+        </Suspense>
       </main>
     </div>
   );

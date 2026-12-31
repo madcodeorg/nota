@@ -1,6 +1,5 @@
 import { uniReactRoot } from '@nota/component';
 import { AffineErrorBoundary } from '@nota/core/components/affine/affine-error-boundary';
-import { AiLoginRequiredModal } from '@nota/core/components/affine/auth/ai-login-required';
 import { SWRConfigProvider } from '@nota/core/components/providers/swr-config-provider';
 import { WorkspaceSideEffects } from '@nota/core/components/providers/workspace-side-effects';
 import {
@@ -21,7 +20,10 @@ import {
   useServices,
 } from '@nota/infra';
 import {
+  lazy,
   type PropsWithChildren,
+  Suspense,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -30,7 +32,30 @@ import {
 import { map } from 'rxjs';
 
 import { AppFallback } from '../../components/app-fallback';
+import { hasSeenMobileSetup } from '../../components/mobile-setup-sheet/state';
 import { WorkspaceDialogs } from '../../dialogs';
+import { MobileAppContext } from '../../modules/native-app';
+import { SyncLoading } from './sync-loading';
+
+const MobileSetupModal = lazy(() =>
+  import('../../components/mobile-setup-sheet').then(m => ({
+    default: m.MobileSetupModal,
+  }))
+);
+const GoogleDriveRecoveryNotice = lazy(() =>
+  import('@nota/core/desktop/dialogs/setting/workspace-setting/storage/google-drive-recovery').then(
+    m => ({
+      default: m.GoogleDriveRecoveryNotice,
+    })
+  )
+);
+const LocalPersistenceStatus = lazy(() =>
+  import('@nota/core/desktop/pages/workspace/local-persistence-status').then(
+    m => ({
+      default: m.LocalPersistenceStatus,
+    })
+  )
+);
 
 // TODO(@forehalo): reuse the global context with [core/electron]
 declare global {
@@ -109,26 +134,35 @@ export const WorkspaceLayout = ({
     workspaceServer,
   ]);
 
-  const rootDocReady$ = useMemo(
+  const rootState$ = useMemo(
     () =>
       workspace
         ? LiveData.from(
-            workspace.engine.doc
-              .docState$(workspace.id)
-              .pipe(map(v => v.ready)),
-            false
+            workspace.engine.doc.docState$(workspace.id).pipe(
+              map(state => {
+                if (state.ready) return 'ready';
+                if (state.persistenceErrorMessage) return 'storage-error';
+                if (state.syncRetrying || state.syncErrorMessage)
+                  return 'retrying';
+                return 'loading';
+              })
+            ),
+            'loading' as const
           )
         : null,
     [workspace]
   );
-  const isRootDocReady = useLiveData(rootDocReady$) ?? false;
+  const rootState = useLiveData(rootState$);
 
-  if (!workspace) {
-    return null; // skip this, workspace will be set in layout effect
-  }
+  const [showSetupModal] = useState(() => !hasSeenMobileSetup());
 
-  if (!isRootDocReady) {
-    return <AppFallback />;
+  if (!workspace) return <AppFallback />;
+  if (rootState !== 'ready') {
+    return meta.flavour === 'nota-sync' ? (
+      <SyncLoading state={rootState ?? 'loading'} />
+    ) : (
+      <AppFallback />
+    );
   }
 
   return (
@@ -137,16 +171,35 @@ export const WorkspaceLayout = ({
         <AffineErrorBoundary height="100dvh">
           <SWRConfigProvider>
             <WorkspaceDialogs />
+            {showSetupModal ? (
+              <Suspense fallback={null}>
+                <MobileSetupModal />
+              </Suspense>
+            ) : null}
+            {workspace.flavour === 'google-drive' ? (
+              <Suspense fallback={null}>
+                <GoogleDriveRecoveryNotice />
+              </Suspense>
+            ) : null}
 
             {/* ---- some side-effect components ---- */}
             <PeekViewManagerModal />
-            <AiLoginRequiredModal />
             <uniReactRoot.Root />
             <WorkspaceSideEffects />
+            <Suspense fallback={null}>
+              <LocalPersistenceStatus />
+            </Suspense>
             {children}
+            <UpdateReadiness />
           </SWRConfigProvider>
         </AffineErrorBoundary>
       </FrameworkScope>
     </FrameworkScope>
   );
 };
+
+function UpdateReadiness() {
+  const updates = useContext(MobileAppContext)?.updates;
+  useEffect(() => updates?.workspaceReady(), [updates]);
+  return null;
+}

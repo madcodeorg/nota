@@ -83,6 +83,9 @@ export async function cleanUpDriveAttachments(
   };
   for (const file of await filesWithPrefix(connection, prefix)) {
     const key = file.name.slice(prefix.length);
+    // Encrypted filenames are opaque. Comparing them with local blob keys
+    // would classify every attachment as unused, including live ones.
+    if (key.startsWith('e2ee_') || file.properties?.['e2ee'] === '1') continue;
     const since = Number(file.properties?.['unusedSince']);
     if (usedKeys.has(key)) {
       if (file.properties?.['unusedSince']) {

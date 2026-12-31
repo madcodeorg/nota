@@ -28,6 +28,13 @@ describe('workspace creation targets', () => {
         isElectron: true,
       })
     ).toBe('google-drive');
+    expect(
+      initialWorkspaceCreationTarget(undefined, {
+        googleConnected: true,
+        notaSyncUnlocked: true,
+        isElectron: true,
+      })
+    ).toBe('nota-sync');
   });
 
   test('keeps explicit supported targets unchanged', () => {

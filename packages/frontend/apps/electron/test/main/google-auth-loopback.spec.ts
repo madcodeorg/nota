@@ -1,12 +1,15 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, Server } from 'node:http';
 
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
+  beginLoopbackAuthFlow,
+  cancelLoopbackAuthFlow,
   createLoopbackAuthRequestHandler,
   LOOPBACK_CALLBACK_TTL_MS,
   LOOPBACK_FLOW_QUERY_PARAM,
   LoopbackAuthFlowStore,
+  stopLoopbackServer,
 } from '../../src/main/auth/loopback-server';
 
 const FLOW_A = 'a'.repeat(43);
@@ -29,6 +32,8 @@ async function listen(store: LoopbackAuthFlowStore) {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  await stopLoopbackServer();
   const active = testServer;
   testServer = null;
   if (active) {
@@ -36,7 +41,45 @@ afterEach(async () => {
   }
 });
 
-describe('Google OAuth loopback flow store', () => {
+describe('OAuth loopback flow store', () => {
+  test('cancellation releases the listener only after the last active flow and permits retry', async () => {
+    // Use an ephemeral port even when the installed app is running.
+    const originalListen = Server.prototype.listen;
+    const listeners: Server[] = [];
+    vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+      this: Server
+    ) {
+      listeners.push(this);
+      return originalListen.call(this, { host: '127.0.0.1', port: 0 });
+    });
+    const apple = await beginLoopbackAuthFlow();
+    const google = beginLoopbackAuthFlow();
+    cancelLoopbackAuthFlow(apple.flowId);
+    expect(listeners[0].listening).toBe(true);
+    cancelLoopbackAuthFlow((await google).flowId);
+    expect(listeners[0].listening).toBe(false);
+    const retry = await beginLoopbackAuthFlow();
+    expect(listeners[1].listening).toBe(true);
+    cancelLoopbackAuthFlow(retry.flowId);
+    expect(listeners[1].listening).toBe(false);
+  });
+
+  test.each([
+    ['access_denied', 'Sign-in cancelled'],
+    ['apple_verification_failed', 'Authentication failed'],
+  ])('shows a safe browser message for %s', async (error, title) => {
+    const store = new LoopbackAuthFlowStore();
+    const { flowId } = store.begin();
+    const baseUrl = await listen(store);
+    const response = await fetch(
+      `${baseUrl}/auth/callback?state=${flowId}&error=${error}`
+    );
+    const page = await response.text();
+    expect(page).toContain(title);
+    expect(page).not.toContain(error);
+    expect(store.poll(flowId)).toEqual({ error });
+  });
+
   test('generates independent 256-bit flow authorizations', () => {
     const store = new LoopbackAuthFlowStore();
     const first = store.begin().flowId;
@@ -110,6 +153,19 @@ describe('Google OAuth loopback flow store', () => {
     currentCallback.searchParams.set('code', 'current-code');
     expect(store.acceptCallback(currentCallback)).not.toBeNull();
     expect(store.poll(afterRestart.flowId)).toEqual({ code: 'current-code' });
+  });
+
+  test('offers a retry in the browser and returns the consent error to Nota', async () => {
+    const store = new LoopbackAuthFlowStore();
+    const { flowId } = store.begin();
+    const baseUrl = await listen(store);
+    const response = await fetch(
+      `${baseUrl}/auth/callback?state=${flowId}&error=privacy_policy_required`
+    );
+    const page = await response.text();
+    expect(page).toContain('Return to Nota and try signing in again');
+    expect(page).not.toContain('privacy_policy_required');
+    expect(store.poll(flowId)).toEqual({ error: 'privacy_policy_required' });
   });
 
   test('does not expose OAuth results through an HTTP poll endpoint', async () => {

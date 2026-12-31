@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   ipcMain: { handle: mocks.handle, on: mocks.on },
 }));
-vi.mock('@nota/i18n', () => ({ I18n: { changeLanguage: vi.fn() } }));
+vi.mock('../../src/main/nota-sync/handlers', () => ({ notaSyncHandlers: {} }));
 vi.mock('../../src/main/calendar', () => ({ calendarHandlers: {} }));
 vi.mock('../../src/main/clipboard', () => ({ clipboardHandlers: {} }));
 vi.mock('../../src/main/config-storage', () => ({ configStorageHandlers: {} }));

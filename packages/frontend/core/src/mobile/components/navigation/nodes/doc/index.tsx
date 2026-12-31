@@ -17,8 +17,9 @@ import {
   useService,
   useServices,
 } from '@nota/infra';
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 
+import { preloadMobileDetailPage } from '../../../../utils/preload-doc';
 import { AddItemPlaceholder } from '../../layouts/add-item-placeholder';
 import { NavigationPanelTreeNode } from '../../tree/node';
 import {
@@ -27,7 +28,7 @@ import {
 } from './operations';
 import * as styles from './styles.css';
 
-export const NavigationPanelDocNode = ({
+export const NavigationPanelDocNode = memo(function NavigationPanelDocNode({
   docId,
   isLinked,
   operations: additionalOperations,
@@ -37,7 +38,7 @@ export const NavigationPanelDocNode = ({
   isLinked?: boolean;
   operations?: NodeOperation[];
   parentPath: string[];
-}) => {
+}) {
   const t = useI18n();
   const {
     docsSearchService,
@@ -55,13 +56,23 @@ export const NavigationPanelDocNode = ({
     FeatureFlagService,
   });
   const navigationPanelService = useService(NavigationPanelService);
-  const active =
-    useLiveData(globalContextService.globalContext.docId.$) === docId;
+  const active = useLiveData(
+    useMemo(
+      () =>
+        globalContextService.globalContext.docId.$.selector(id => id === docId),
+      [docId, globalContextService]
+    )
+  );
   const path = useMemo(
     () => [...parentPath, `doc-${docId}`],
     [parentPath, docId]
   );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    useMemo(
+      () => navigationPanelService.collapsed$(path),
+      [navigationPanelService, path]
+    )
+  );
   const setCollapsed = useCallback(
     (value: boolean) => {
       navigationPanelService.setCollapsed(path, value);
@@ -69,14 +80,25 @@ export const NavigationPanelDocNode = ({
     [navigationPanelService, path]
   );
 
-  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const docRecord = useLiveData(
+    useMemo(() => docsService.list.doc$(docId), [docId, docsService.list])
+  );
   const DocIcon = useLiveData(
-    docDisplayMetaService.icon$(docId, {
-      reference: isLinked,
-    })
+    useMemo(
+      () =>
+        docDisplayMetaService.icon$(docId, {
+          reference: isLinked,
+        }),
+      [docDisplayMetaService, docId, isLinked]
+    )
   );
 
-  const docTitle = useLiveData(docDisplayMetaService.title$(docId));
+  const docTitle = useLiveData(
+    useMemo(
+      () => docDisplayMetaService.title$(docId),
+      [docDisplayMetaService, docId]
+    )
+  );
   const isInTrash = useLiveData(docRecord?.trash$);
   const enableEmojiIcon = useLiveData(
     featureFlagService.flags.enable_emoji_doc_icon.$
@@ -91,8 +113,11 @@ export const NavigationPanelDocNode = ({
 
   const children = useLiveData(
     useMemo(
-      () => LiveData.from(docsSearchService.watchRefsFrom(docId), null),
-      [docsSearchService, docId]
+      () =>
+        collapsed
+          ? null
+          : LiveData.from(docsSearchService.watchRefsFrom(docId), null),
+      [collapsed, docsSearchService, docId]
     )
   );
 
@@ -145,6 +170,11 @@ export const NavigationPanelDocNode = ({
     return operations;
   }, [additionalOperations, operations]);
 
+  const handleLinkTouchStart = useCallback(() => {
+    preloadMobileDetailPage();
+    docsService.preloadDoc(docId);
+  }, [docId, docsService]);
+
   if (isInTrash || !docRecord) {
     return null;
   }
@@ -157,6 +187,7 @@ export const NavigationPanelDocNode = ({
       collapsed={collapsed}
       setCollapsed={setCollapsed}
       to={`/${docId}`}
+      onLinkTouchStart={handleLinkTouchStart}
       active={active}
       postfix={
         referencesLoading &&
@@ -195,4 +226,4 @@ export const NavigationPanelDocNode = ({
       </Guard>
     </NavigationPanelTreeNode>
   );
-};
+});

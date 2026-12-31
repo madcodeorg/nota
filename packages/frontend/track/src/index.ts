@@ -6,6 +6,17 @@ import {
   setTelemetryTransport,
 } from './telemetry';
 import { tracker } from './tracker';
+export {
+  countFeature,
+  getUsagePlatform,
+  getUsageReportingEnabled,
+  getUsageReportUrl,
+  setUsageReportingEnabled,
+  startUsageReporting,
+  subscribeUsageReporting,
+} from './usage';
+export { usageFeatures } from './usage-schema';
+
 export const track = makeTracker((event, props) => {
   tracker.track(event, props);
 });

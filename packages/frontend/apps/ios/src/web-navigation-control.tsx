@@ -1,13 +1,13 @@
 import { LiveData } from '@nota/infra';
 
+import { NavigationGesture } from './plugins/navigation-gesture';
+
 export const enableNavigationGesture$ = new LiveData(false);
 
-const onTouchStart = (e: TouchEvent) => {
-  if (enableNavigationGesture$.value) return;
-
-  const clientX = e.changedTouches[0].clientX;
-  if (clientX <= 25) {
-    e.preventDefault();
-  }
-};
-document.body.addEventListener('touchstart', onTouchStart, { passive: false });
+// Let WKWebView own the back swipe so taps near the screen edge reach the app.
+enableNavigationGesture$.subscribe(enabled => {
+  const update = enabled
+    ? NavigationGesture.enable()
+    : NavigationGesture.disable();
+  update.catch(console.error);
+});

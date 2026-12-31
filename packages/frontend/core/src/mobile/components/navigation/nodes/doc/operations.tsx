@@ -26,10 +26,21 @@ import { preventDefault } from '@nota/core/utils';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServices } from '@nota/infra';
 import { track } from '@nota/track';
-import { useCallback, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useMemo } from 'react';
 
-import { DocFrameScope, DocInfoSheet } from '../../../doc-info';
 import { DocRenameSubMenu } from './dialog';
+
+const LazyDocInfoMenuContent = lazy(() =>
+  import('../../../doc-info').then(m => ({
+    default: function DocInfoMenuContent({ docId }: { docId: string }) {
+      return (
+        <m.DocFrameScope docId={docId}>
+          <m.DocInfoSheet docId={docId} />
+        </m.DocFrameScope>
+      );
+    },
+  }))
+);
 
 export const useNavigationPanelDocNodeOperations = (
   docId: string,
@@ -52,7 +63,9 @@ export const useNavigationPanelDocNodeOperations = (
 
   const { openConfirmModal } = useConfirmModal();
 
-  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const docRecord = useLiveData(
+    useMemo(() => docsService.list.doc$(docId), [docId, docsService.list])
+  );
 
   const { createPage } = usePageHelper(
     workspaceService.workspace.docCollection
@@ -179,7 +192,9 @@ export const useNavigationPanelDocNodeOperationsMenu = (
   } = useNavigationPanelDocNodeOperations(docId, options);
 
   const docService = useService(DocsService);
-  const docRecord = useLiveData(docService.list.doc$(docId));
+  const docRecord = useLiveData(
+    useMemo(() => docService.list.doc$(docId), [docId, docService.list])
+  );
   const title = useLiveData(docRecord?.title$);
 
   return useMemo(
@@ -212,9 +227,9 @@ export const useNavigationPanelDocNodeOperationsMenu = (
             }}
             title={title ?? t['unnamed']()}
             items={
-              <DocFrameScope docId={docId}>
-                <DocInfoSheet docId={docId} />
-              </DocFrameScope>
+              <Suspense fallback={null}>
+                <LazyDocInfoMenuContent docId={docId} />
+              </Suspense>
             }
           >
             <span>{t['com.affine.page-properties.page-info.view']()}</span>

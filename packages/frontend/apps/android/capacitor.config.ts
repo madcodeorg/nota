@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 
 import type { CapacitorConfig } from '@capacitor/cli';
 
+import capacitorUpdates from '../mobile-shared/capacitor-updates.cjs';
+
 const packageJson = JSON.parse(
   readFileSync(resolve(__dirname, './package.json'), 'utf-8')
 );
@@ -10,11 +12,17 @@ const packageJson = JSON.parse(
 interface AppConfig {
   notaVersion: string;
 }
+const updates = capacitorUpdates(
+  __dirname,
+  'android',
+  packageJson.dependencies
+);
 
 const config: CapacitorConfig & AppConfig = {
   appId: 'app.nota.pro',
   appName: 'Nota',
   webDir: 'dist',
+  loggingBehavior: process.env.CAP_SERVER_URL ? 'debug' : 'none',
   notaVersion: packageJson.version,
   android: {
     path: 'App',
@@ -25,17 +33,19 @@ const config: CapacitorConfig & AppConfig = {
       keystoreAliasPassword: process.env.NOTA_ANDROID_KEYSTORE_ALIAS_PASSWORD,
       releaseType: 'AAB',
     },
-    adjustMarginsForEdgeToEdge: 'force',
   },
-  server: {
-    cleartext: true,
-  },
+  server: {},
+  includePlugins: updates.includePlugins,
   plugins: {
+    ...updates.plugins,
     CapacitorHttp: {
       enabled: false,
     },
     CapacitorCookies: {
       enabled: false,
+    },
+    SystemBars: {
+      insetsHandling: 'native',
     },
   },
 };
@@ -43,6 +53,7 @@ const config: CapacitorConfig & AppConfig = {
 if (process.env.CAP_SERVER_URL) {
   Object.assign(config, {
     server: {
+      cleartext: true,
       url: process.env.CAP_SERVER_URL,
     },
   });

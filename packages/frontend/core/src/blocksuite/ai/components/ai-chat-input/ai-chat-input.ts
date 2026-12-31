@@ -20,6 +20,7 @@ import {
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import { countFeature } from '@nota/track';
 import { effect } from '@preact/signals-core';
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
@@ -497,37 +498,41 @@ export class AIChatInput extends SignalWatcher(
       })}
       @pointerdown=${this._handlePointerDown}
     >
-      ${hasImages
-        ? html`
-            <image-preview-grid
-              .images=${images}
-              .onImageRemove=${this._handleImageRemove}
-            ></image-preview-grid>
-          `
-        : nothing}
-      ${this.chatContextValue.quote
-        ? html`<div
-            class="chat-selection-quote"
-            data-testid="chat-selection-quote"
-          >
-            ${repeat(
-              getFirstTwoLines(this.chatContextValue.quote),
-              line => line,
-              line => html`<div>${line}</div>`
-            )}
-            <button
-              type="button"
-              aria-label="Remove selected note context"
-              title="Remove selected note context"
-              class="chat-quote-close"
-              @click=${() => {
-                this.updateContext({ quote: '', markdown: '' });
-              }}
+      ${
+        hasImages
+          ? html`
+              <image-preview-grid
+                .images=${images}
+                .onImageRemove=${this._handleImageRemove}
+              ></image-preview-grid>
+            `
+          : nothing
+      }
+      ${
+        this.chatContextValue.quote
+          ? html`<div
+              class="chat-selection-quote"
+              data-testid="chat-selection-quote"
             >
-              ${CloseIcon()}
-            </button>
-          </div>`
-        : nothing}
+              ${repeat(
+                getFirstTwoLines(this.chatContextValue.quote),
+                line => line,
+                line => html`<div>${line}</div>`
+              )}
+              <button
+                type="button"
+                aria-label="Remove selected note context"
+                title="Remove selected note context"
+                class="chat-quote-close"
+                @click=${() => {
+                  this.updateContext({ quote: '', markdown: '' });
+                }}
+              >
+                ${CloseIcon()}
+              </button>
+            </div>`
+          : nothing
+      }
       <textarea
         aria-label="Message Nota AI"
         rows="1"
@@ -565,28 +570,30 @@ export class AIChatInput extends SignalWatcher(
           .aiModelService=${this.aiModelService}
           .affineWorkspaceDialogService=${this.affineWorkspaceDialogService}
         ></chat-input-preference>
-        ${status === 'transmitting' || status === 'loading'
-          ? html`<button
-              type="button"
-              aria-label="Stop AI response"
-              title="Stop AI response"
-              class="chat-panel-stop"
-              @click=${this._handleAbort}
-              data-testid="chat-panel-stop"
-            >
-              ${ChatAbortIcon}
-            </button>`
-          : html`<button
-              type="button"
-              aria-label="Send message"
-              title="Send message"
-              @click="${this._onTextareaSend}"
-              class="chat-panel-send"
-              ?disabled=${this.isSendDisabled}
-              data-testid="chat-panel-send"
-            >
-              ${ArrowUpBigIcon()}
-            </button>`}
+        ${
+          status === 'transmitting' || status === 'loading'
+            ? html`<button
+                type="button"
+                aria-label="Stop AI response"
+                title="Stop AI response"
+                class="chat-panel-stop"
+                @click=${this._handleAbort}
+                data-testid="chat-panel-stop"
+              >
+                ${ChatAbortIcon}
+              </button>`
+            : html`<button
+                type="button"
+                aria-label="Send message"
+                title="Send message"
+                @click="${this._onTextareaSend}"
+                class="chat-panel-send"
+                ?disabled=${this.isSendDisabled}
+                data-testid="chat-panel-send"
+              >
+                ${ArrowUpBigIcon()}
+              </button>`
+        }
       </div>
     </div>`;
   }
@@ -800,6 +807,7 @@ export class AIChatInput extends SignalWatcher(
       batcher.flush();
 
       this.updateContext({ status: 'success' });
+      if (!abortController.signal.aborted) countFeature('ai_reply_completed');
       this.onChatSuccess?.();
       // update message id from server
       await this._postUpdateMessages();

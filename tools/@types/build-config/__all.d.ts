@@ -22,6 +22,13 @@ declare interface BUILD_CONFIG_TYPE {
   isAdmin: boolean;
 
   appVersion: string;
+  mobileUpdateChannel: '' | 'preview' | 'stable';
+  mobileUpdateAppId: string;
+  mobileUpdateNativeBuild: number;
+  mobileUpdateSequence: number;
+  mobileUpdateFeedUrl: string;
+  mobileUpdatePublicKey: string;
+  mobilePrivateReleasesUrl: string;
   editorVersion: string;
   appBuildType: 'stable' | 'beta' | 'internal' | 'canary';
   /** CHANGELOG.md bullets for appVersion, shown once after an update. */
@@ -37,6 +44,8 @@ declare interface BUILD_CONFIG_TYPE {
   googleClientId: string;
   googleClientSecret: string;
   googleAuthBrokerUrl: string;
+  notaSyncServerUrl: string;
+  usageReportUrl: string;
 }
 
 declare var BUILD_CONFIG: BUILD_CONFIG_TYPE;

@@ -2,10 +2,10 @@ import { PageNotFound } from '@nota/core/desktop/pages/404';
 import { GlobalContextService } from '@nota/core/modules/global-context';
 import { TagService } from '@nota/core/modules/tag';
 import { useLiveData, useService } from '@nota/infra';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 
-import { TagDetail } from '../../../views';
+import { TagDetail } from '../../../views/all-docs/tag';
 
 export const Component = () => {
   const params = useParams();
@@ -14,7 +14,9 @@ export const Component = () => {
   const globalContext = useService(GlobalContextService).globalContext;
 
   const tagList = useService(TagService).tagList;
-  const currentTag = useLiveData(tagList.tagByTagId$(tagId));
+  const currentTag = useLiveData(
+    useMemo(() => tagList.tagByTagId$(tagId), [tagId, tagList])
+  );
 
   useEffect(() => {
     if (currentTag) {

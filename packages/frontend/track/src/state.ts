@@ -36,14 +36,11 @@ export function resetTrackerState() {
 }
 
 function createTrackerState(): TrackerState {
-  const clientStorage = localStorageSafe();
-  const hasClientId = !!clientStorage?.getItem(CLIENT_ID_KEY);
-
   return {
-    enabled: true,
-    clientStorage,
-    clientId: readPersistentId(CLIENT_ID_KEY, clientStorage),
-    pendingFirstVisit: !hasClientId,
+    enabled: false,
+    clientStorage: null,
+    clientId: '',
+    pendingFirstVisit: false,
     sessionId: 0,
     sessionNumber: 0,
     lastActivityMs: 0,
@@ -57,6 +54,16 @@ function createTrackerState(): TrackerState {
     userProperties: {},
     middlewares: new Set<Middleware>(),
   };
+}
+
+export function enableLegacyTracker() {
+  if (!trackerState.clientId) {
+    const storage = localStorageSafe();
+    trackerState.clientStorage = storage;
+    trackerState.pendingFirstVisit = !storage?.getItem(CLIENT_ID_KEY);
+    trackerState.clientId = readPersistentId(CLIENT_ID_KEY, storage);
+  }
+  trackerState.enabled = true;
 }
 
 function cleanupTrackerState(state: TrackerState) {

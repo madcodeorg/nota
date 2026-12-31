@@ -10,6 +10,7 @@ export const globalVars = {
    * for dynamic height, use appKeyboardHeight instead
    */
   appKeyboardStaticHeight: createVar('appKeyboardStaticHeight'),
+  editorKeyboardInset: createVar('editorKeyboardInset'),
   appTabHeight: createVar('appTabHeight'),
   appTabSafeArea: createVar('appTabSafeArea'),
 };

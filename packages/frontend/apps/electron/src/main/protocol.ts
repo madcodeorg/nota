@@ -286,54 +286,79 @@ export function registerProtocol() {
   session.defaultSession.webRequest.onHeadersReceived(
     (responseDetails, callback) => {
       const { responseHeaders, url } = responseDetails;
-      (async () => {
-        if (responseHeaders) {
-          const originalCookie =
-            responseHeaders['set-cookie'] || responseHeaders['Set-Cookie'];
+      if (!responseHeaders) {
+        callback({ responseHeaders });
+        return;
+      }
 
-          if (originalCookie) {
-            // save the cookies, to support third party cookies
-            for (const cookies of originalCookie) {
-              const parsedCookies = cookieParser.parse(cookies);
-              for (const parsedCookie of parsedCookies) {
-                if (!parsedCookie.value) {
-                  await session.defaultSession.cookies.remove(
-                    responseDetails.url,
-                    parsedCookie.name
-                  );
-                } else {
-                  await session.defaultSession.cookies.set({
-                    url: responseDetails.url,
-                    domain: parsedCookie.domain,
-                    expirationDate: parsedCookie.expires?.getTime(),
-                    httpOnly: parsedCookie.httpOnly,
-                    secure: parsedCookie.secure,
-                    value: parsedCookie.value,
-                    name: parsedCookie.name,
-                    path: parsedCookie.path,
-                    sameSite: normalizeCookieSameSite(parsedCookie.sameSite),
-                  });
-                }
+      if (url === BUILD_CONFIG.usageReportUrl) {
+        // Keep the receiver's CORS policy and bypass the desktop cookie bridge.
+        for (const name of Object.keys(responseHeaders)) {
+          if (name.toLowerCase() === 'set-cookie') delete responseHeaders[name];
+        }
+        callback({ responseHeaders });
+        return;
+      }
+
+      const originalCookie =
+        responseHeaders['set-cookie'] || responseHeaders['Set-Cookie'];
+
+      // Fast-path local assets:// responses synchronously without allocating a
+      // Promise/URL per JS/CSS/font chunk on startup.
+      if (!originalCookie && url.startsWith('assets://')) {
+        delete responseHeaders['access-control-allow-origin'];
+        delete responseHeaders['access-control-allow-headers'];
+        delete responseHeaders['Access-Control-Allow-Origin'];
+        delete responseHeaders['Access-Control-Allow-Headers'];
+        setHeader(responseHeaders, 'X-Frame-Options', 'SAMEORIGIN');
+        ensureFrameAncestors(responseHeaders, "'self'");
+        callback({ responseHeaders });
+        return;
+      }
+
+      (async () => {
+        if (originalCookie) {
+          // save the cookies, to support third party cookies
+          for (const cookies of originalCookie) {
+            const parsedCookies = cookieParser.parse(cookies);
+            for (const parsedCookie of parsedCookies) {
+              if (!parsedCookie.value) {
+                await session.defaultSession.cookies.remove(
+                  responseDetails.url,
+                  parsedCookie.name
+                );
+              } else {
+                await session.defaultSession.cookies.set({
+                  url: responseDetails.url,
+                  domain: parsedCookie.domain,
+                  expirationDate: parsedCookie.expires?.getTime(),
+                  httpOnly: parsedCookie.httpOnly,
+                  secure: parsedCookie.secure,
+                  value: parsedCookie.value,
+                  name: parsedCookie.name,
+                  path: parsedCookie.path,
+                  sameSite: normalizeCookieSameSite(parsedCookie.sameSite),
+                });
               }
             }
           }
+        }
 
-          const { protocol, hostname } = new URL(url);
+        const { protocol, hostname } = new URL(url);
 
-          // Adjust CORS for assets responses and allow blob redirects on nota domains
-          if (protocol === 'assets:') {
-            delete responseHeaders['access-control-allow-origin'];
-            delete responseHeaders['access-control-allow-headers'];
-            delete responseHeaders['Access-Control-Allow-Origin'];
-            delete responseHeaders['Access-Control-Allow-Headers'];
-            setHeader(responseHeaders, 'X-Frame-Options', 'SAMEORIGIN');
-            ensureFrameAncestors(responseHeaders, "'self'");
-          } else if (
-            (protocol === 'http:' || protocol === 'https:') &&
-            notaDomains.some(regex => regex.test(hostname))
-          ) {
-            allowCors(responseHeaders);
-          }
+        // Adjust CORS for assets responses and allow blob redirects on nota domains
+        if (protocol === 'assets:') {
+          delete responseHeaders['access-control-allow-origin'];
+          delete responseHeaders['access-control-allow-headers'];
+          delete responseHeaders['Access-Control-Allow-Origin'];
+          delete responseHeaders['Access-Control-Allow-Headers'];
+          setHeader(responseHeaders, 'X-Frame-Options', 'SAMEORIGIN');
+          ensureFrameAncestors(responseHeaders, "'self'");
+        } else if (
+          (protocol === 'http:' || protocol === 'https:') &&
+          notaDomains.some(regex => regex.test(hostname))
+        ) {
+          allowCors(responseHeaders);
         }
       })()
         .catch(err => {
@@ -346,6 +371,27 @@ export function registerProtocol() {
   );
 
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (details.url === BUILD_CONFIG.usageReportUrl) {
+      const { requestHeaders } = details;
+      for (const name of Object.keys(requestHeaders)) {
+        if (/^(cookie|authorization|referer)$/i.test(name)) {
+          delete requestHeaders[name];
+        }
+      }
+      callback({ requestHeaders });
+      return;
+    }
+
+    // Fast-path local assets:// requests synchronously without URL parsing or
+    // cookie/referer async lookups across all 200+ startup chunks.
+    if (details.url.startsWith('assets://')) {
+      callback({
+        cancel: false,
+        requestHeaders: details.requestHeaders,
+      });
+      return;
+    }
+
     const url = new URL(details.url);
 
     (async () => {

@@ -3,7 +3,6 @@ import { useI18n } from '@nota/i18n';
 
 import { SettingGroup } from '../group';
 import { RowLayout } from '../row.layout';
-import { DeleteAccount } from './delete-account';
 
 export const OthersGroup = () => {
   const t = useI18n();
@@ -21,7 +20,7 @@ export const OthersGroup = () => {
 
       <RowLayout
         label={t['com.affine.mobile.setting.others.website']()}
-        href={NOTA_LINKS.source}
+        href={NOTA_LINKS.website}
       />
 
       <RowLayout
@@ -33,7 +32,6 @@ export const OthersGroup = () => {
         label={t['com.affine.mobile.setting.others.terms']()}
         href={NOTA_LINKS.terms}
       />
-      <DeleteAccount />
     </SettingGroup>
   );
 };

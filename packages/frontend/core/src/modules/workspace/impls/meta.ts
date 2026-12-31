@@ -29,12 +29,15 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
       const hasKey = (k: string) =>
         e.target === this._yMap && e.changes.keys.has(k);
 
+      const pageChanged = e.target.parent === this.yDocs;
       if (
         e.target === this.yDocs ||
-        e.target.parent === this.yDocs ||
-        hasKey('pages')
+        hasKey('pages') ||
+        (pageChanged && (e.changes.keys.has('id') || !this._docIndexes.size))
       ) {
         this._handleDocMetaEvent();
+      } else if (pageChanged) {
+        this.docMetaUpdated.next();
       }
 
       if (hasKey('name') || hasKey('avatar')) {
@@ -47,7 +50,7 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
   private readonly _doc: Y.Doc;
   private readonly _proxy: MetaState;
   private readonly _yMap: Y.Map<MetaState[keyof MetaState]>;
-  private _prevDocs = new Set<string>();
+  private _docIndexes = new Map<string, number>();
 
   get avatar() {
     return this._proxy.avatar;
@@ -114,25 +117,18 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
   }
 
   private _handleDocMetaEvent() {
-    const { docMetas, _prevDocs } = this;
-
-    const newDocs = new Set<string>();
-
-    docMetas.forEach(docMeta => {
-      if (!_prevDocs.has(docMeta.id)) {
-        this.docMetaAdded.next(docMeta.id);
-      }
-      newDocs.add(docMeta.id);
+    const previous = this._docIndexes;
+    const indexes = new Map<string, number>();
+    this.docMetas.forEach(({ id }, index) => {
+      if (!indexes.has(id)) indexes.set(id, index);
     });
-
-    _prevDocs.forEach(prevDocId => {
-      const isRemoved = newDocs.has(prevDocId) === false;
-      if (isRemoved) {
-        this.docMetaRemoved.next(prevDocId);
-      }
+    this._docIndexes = indexes;
+    indexes.forEach((_, id) => {
+      if (!previous.has(id)) this.docMetaAdded.next(id);
     });
-
-    this._prevDocs = newDocs;
+    previous.forEach((_, id) => {
+      if (!indexes.has(id)) this.docMetaRemoved.next(id);
+    });
 
     this.docMetaUpdated.next();
   }
@@ -151,8 +147,15 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
     }, this._doc.clientID);
   }
 
-  getDocMeta(id: string) {
-    return this.docMetas.find(doc => doc.id === id);
+  private _docIndex(id: string) {
+    const index = this._docIndexes.get(id);
+    // The proxy can change inside a transaction before observeDeep runs.
+    if (index !== undefined && this.docMetas[index]?.id === id) return index;
+    return this.docMetas.findIndex(doc => doc.id === id);
+  }
+
+  getDocMeta(id: string): DocMeta | undefined {
+    return this.docMetas[this._docIndex(id)];
   }
 
   initialize() {
@@ -167,8 +170,7 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
       return;
     }
 
-    const docMeta = this.docMetas;
-    const index = docMeta.findIndex((doc: DocMeta) => id === doc.id);
+    const index = this._docIndex(id);
     if (index === -1) {
       return;
     }
@@ -181,8 +183,7 @@ export class WorkspaceMetaImpl implements WorkspaceMeta {
   }
 
   setDocMeta(id: string, props: Partial<DocMeta>) {
-    const docs = (this.docs as DocMeta[]) ?? [];
-    const index = docs.findIndex((doc: DocMeta) => id === doc.id);
+    const index = this._docIndex(id);
 
     this._doc.transact(() => {
       if (!this.docs) {
