@@ -465,6 +465,10 @@ jobs:
           scene='UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0'
           test "$(/usr/libexec/PlistBuddy -c "Print :$scene:UISceneStoryboardFile" Info.plist)" = Main
           test "$(/usr/libexec/PlistBuddy -c "Print :$scene:UISceneDelegateClassName" Info.plist)" = Nota.SceneDelegate
+          for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+            purpose=$(plutil -extract "$key" raw -expect string -o - Info.plist)
+            test -n "$purpose"
+          done
           NATIVE_BUILD=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist) node - <<'JS'
           const assert = require('node:assert/strict');
           const config = require('./capacitor.config.json');

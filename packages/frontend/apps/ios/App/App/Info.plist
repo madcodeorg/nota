@@ -39,8 +39,12 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Nota uses the camera to scan pairing QR codes and take photos for your notes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nota uses your microphone to record voice notes and meetings when you tap Start recording.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Nota requires access to select photos from your photo library and insert them into your documents</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Nota uses speech recognition to show live captions while you record voice notes and meetings.</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIImageName</key>
