@@ -15,13 +15,12 @@ import { PageHeader } from '@nota/core/mobile/components/page-header';
 import { useTabletShell } from '@nota/core/mobile/hooks/use-tablet-layout';
 import {
   appendMarkdownToTodayJournal,
-  buildMobileWorkspaceContext,
   getMobileAIApiKey,
   getMobileAIProviderMeta,
+  loadMobileWorkspaceContext,
   MOBILE_AI_SETTINGS_CHANGED_EVENT,
   type MobileAISettings,
   type MobileWorkspaceCitation,
-  type MobileWorkspaceDocCandidate,
   readMobileAISettings,
   runMobileAIChat,
   saveMarkdownAsNewNote,
@@ -30,9 +29,10 @@ import { preloadMobileDetailPage } from '@nota/core/mobile/utils/preload-doc';
 import { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import { DocsService } from '@nota/core/modules/doc';
 import { JournalService } from '@nota/core/modules/journal';
+import { GuardService } from '@nota/core/modules/permissions';
 import { WorkbenchService } from '@nota/core/modules/workbench';
 import { WorkspaceService } from '@nota/core/modules/workspace';
-import { useService } from '@nota/infra';
+import { useService, useServiceOptional } from '@nota/infra';
 import { countFeature } from '@nota/track';
 import { nanoid } from 'nanoid';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -95,6 +95,7 @@ export const Component = () => {
   const { isTablet } = useTabletShell();
   const workspace = useService(WorkspaceService).workspace;
   const docsService = useService(DocsService);
+  const guard = useServiceOptional(GuardService);
   const journalService = useService(JournalService);
   const workbench = useService(WorkbenchService).workbench;
   const workspaceDialogService = useService(WorkspaceDialogService);
@@ -142,7 +143,13 @@ export const Component = () => {
     const next = loaded.length > 0 ? loaded : [createEmptySession()];
     setSessions(next);
     setActiveSessionId(next[0].id);
-  }, [workspace.id]);
+    setSending(false);
+    return () => {
+      const controller = abortRef.current;
+      abortRef.current = null;
+      controller?.abort();
+    };
+  }, [workspace]);
 
   const activeSession = useMemo(
     () =>
@@ -153,36 +160,6 @@ export const Component = () => {
   );
 
   const providerMeta = getMobileAIProviderMeta(settings.provider);
-
-  const collectWorkspaceCandidates =
-    useCallback((): MobileWorkspaceDocCandidate[] => {
-      return docMetas
-        .filter(meta => !meta.trash)
-        .map(meta => {
-          const store = workspace.docCollection.getDoc(meta.id)?.getStore();
-          let snippet = '';
-          if (store) {
-            try {
-              snippet = store
-                .getBlocksByFlavour('affine:paragraph')
-                .map(block => {
-                  const text = (block.model.props as { text?: unknown }).text;
-                  return text ? String(text) : '';
-                })
-                .filter(Boolean)
-                .join(' ')
-                .slice(0, 600);
-            } catch {
-              snippet = '';
-            }
-          }
-          return {
-            id: meta.id,
-            title: meta.title || 'Untitled',
-            snippet,
-          };
-        });
-    }, [docMetas, workspace.docCollection]);
 
   const updateSessionTurns = useCallback(
     (
@@ -216,56 +193,78 @@ export const Component = () => {
 
   const handleSend = useCallback(async () => {
     const text = prompt.trim();
-    if (!text || sending) return;
+    if (!text || abortRef.current) return;
 
     const currentSettings = readMobileAISettings();
     setSettings(currentSettings);
-    let apiKey: string | null;
-    try {
-      apiKey = await getMobileAIApiKey(currentSettings.provider);
-    } catch (error) {
-      notify.error({
-        title: 'Could not read the AI provider key',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Check your Nota AI settings.',
-      });
-      return;
-    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSending(true);
+    // Key and storage reads may outlive Stop. Free the composer immediately.
+    const finish = () => {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSending(false);
+      }
+    };
+    controller.signal.onabort = finish;
 
     const userTurn: ChatTurn = { id: nanoid(), role: 'user', content: text };
     const assistantTurnId = nanoid();
     const sessionId = activeSession.id;
     const historyBefore = activeSession.turns;
 
-    const contextResult = currentSettings.useWorkspaceSearch
-      ? buildMobileWorkspaceContext(text, collectWorkspaceCandidates(), 5)
-      : { contextText: '', citations: [] };
-
-    setPrompt('');
-    setSending(true);
-    updateSessionTurns(sessionId, session => ({
-      ...session,
-      title: session.turns.length === 0 ? text.slice(0, 36) : session.title,
-      updatedAt: Date.now(),
-      turns: [
-        ...session.turns,
-        userTurn,
-        {
-          id: assistantTurnId,
-          role: 'assistant',
-          content: '',
-          citations: contextResult.citations,
-        },
-      ],
-    }));
-
-    const controller = new AbortController();
-    abortRef.current = controller;
     let streamedText = '';
 
     try {
+      let apiKey: string | null;
+      try {
+        apiKey = await getMobileAIApiKey(currentSettings.provider);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        notify.error({
+          title: 'Could not read the AI provider key',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Check your Nota AI settings.',
+        });
+        return;
+      }
+      if (controller.signal.aborted) return;
+      const context = currentSettings.useWorkspaceSearch
+        ? await loadMobileWorkspaceContext(
+            text,
+            workspace,
+            docMetas,
+            guard,
+            controller.signal
+          )
+        : null;
+      if (controller.signal.aborted) return;
+      controller.signal.onabort = null;
+      const contextResult =
+        context && readMobileAISettings().useWorkspaceSearch
+          ? context
+          : { contextText: '', citations: [] };
+
+      setPrompt(value => (value === prompt ? '' : value));
+      updateSessionTurns(sessionId, session => ({
+        ...session,
+        title: session.turns.length === 0 ? text.slice(0, 36) : session.title,
+        updatedAt: Date.now(),
+        turns: [
+          ...session.turns,
+          userTurn,
+          {
+            id: assistantTurnId,
+            role: 'assistant',
+            content: '',
+            citations: contextResult.citations,
+          },
+        ],
+      }));
+
       const reply = await runMobileAIChat({
         settings: currentSettings,
         apiKey,
@@ -276,6 +275,7 @@ export const Component = () => {
         })),
         signal: controller.signal,
         onDelta: delta => {
+          if (controller.signal.aborted) return;
           streamedText += delta;
           const nextContent = streamedText;
           setSessions(prev =>
@@ -295,6 +295,7 @@ export const Component = () => {
         },
       });
 
+      controller.signal.throwIfAborted();
       updateSessionTurns(sessionId, session => ({
         ...session,
         updatedAt: Date.now(),
@@ -302,10 +303,11 @@ export const Component = () => {
           turn.id === assistantTurnId ? { ...turn, content: reply } : turn
         ),
       }));
-      if (!controller.signal.aborted && reply.trim()) {
+      if (reply.trim()) {
         countFeature('ai_reply_completed');
       }
     } catch (error) {
+      if (abortRef.current !== controller) return;
       if (controller.signal.aborted) {
         updateSessionTurns(sessionId, session => ({
           ...session,
@@ -338,16 +340,16 @@ export const Component = () => {
         }));
       }
     } finally {
-      abortRef.current = null;
-      setSending(false);
+      finish();
     }
   }, [
     activeSession.id,
     activeSession.turns,
-    collectWorkspaceCandidates,
+    docMetas,
+    guard,
     prompt,
-    sending,
     updateSessionTurns,
+    workspace,
   ]);
 
   const handleSaveAsNote = useCallback(

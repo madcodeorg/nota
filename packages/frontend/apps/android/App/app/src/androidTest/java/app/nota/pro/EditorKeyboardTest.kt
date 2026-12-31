@@ -42,7 +42,13 @@ class EditorKeyboardTest {
             }
             // Navigation is setup. Send this click once, even if a slow renderer delays its callback.
             web.post { web.evaluateJavascript("$button?.click()", null) }
-            tap("affine-paragraph [contenteditable=true]", timeoutMs = 120_000)
+            // Setup loads lazily and can cover the editor even after navigation.
+            val paragraph = "affine-paragraph [contenteditable=true]"
+            val firstTarget = awaitValue("first editable paragraph", paragraph, 120_000) {
+                evaluate("""document.querySelector('[data-testid="mobile-setup-skip"]')?.click()""")
+                screenRect(paragraph, scroll = true)
+            }
+            tap(firstTarget)
 
             val keyboard = checkKeyboardEdge()
             tap("affine-keyboard-toolbar .item-container icon-button")
@@ -110,8 +116,11 @@ class EditorKeyboardTest {
         ).apply { offset(origin[0].toFloat(), origin[1].toFloat()) }
     }
 
-    private fun tap(selector: String, timeoutMs: Long = 60_000) {
-        val rect = awaitValue("native tap target", selector, timeoutMs) { screenRect(selector, scroll = true) }
+    private fun tap(selector: String) {
+        tap(awaitValue("native tap target", selector) { screenRect(selector, scroll = true) })
+    }
+
+    private fun tap(rect: RectF) {
         // Dispatch native touch to this view. Global screen injection can hit a system window during launch.
         instrumentation.runOnMainSync {
             web.requestFocus()

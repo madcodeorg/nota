@@ -57,6 +57,65 @@ function speechResult(transcript: string, isFinal = true) {
   };
 }
 
+test('leaving during microphone permission stops every late track without recording', async () => {
+  const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
+  const permission = Promise.withResolvers<{
+    getTracks: () => typeof tracks;
+  }>();
+  const getUserMedia = vi.fn(() => permission.promise);
+  const startRecorder = vi.fn();
+  const startSpeech = vi.fn();
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      start = startRecorder;
+    }
+  );
+  vi.stubGlobal(
+    'SpeechRecognition',
+    class {
+      start = startSpeech;
+    }
+  );
+
+  const { unmount } = render(<Meetings />);
+  fireEvent.click(screen.getByText('Start recording'));
+  expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+  unmount();
+  permission.resolve({ getTracks: () => tracks });
+  await permission.promise;
+
+  expect(startRecorder).not.toHaveBeenCalled();
+  expect(startSpeech).not.toHaveBeenCalled();
+  for (const track of tracks) expect(track.stop).toHaveBeenCalledOnce();
+});
+
+test('a failed recorder releases the microphone and allows another attempt', async () => {
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop }] }));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      constructor() {
+        throw new Error('Recorder unavailable');
+      }
+    }
+  );
+  render(<Meetings />);
+  const start = screen.getByText('Start recording');
+  fireEvent.click(start);
+  fireEvent.click(start);
+  await screen.findByText('Recorder unavailable');
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(stop).toHaveBeenCalledOnce();
+
+  fireEvent.click(start);
+  await screen.findByText('Recorder unavailable');
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
 test('Pause aborts speech and ignores queued results even after Resume', async () => {
   vi.stubGlobal('navigator', {
     mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },

@@ -93,6 +93,7 @@ export const Component = () => {
     'transcribe' | 'summarize' | 'save-note' | 'save-journal' | null
   >(null);
 
+  const recordingSessionRef = useRef<symbol | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
@@ -100,6 +101,7 @@ export const Component = () => {
   const timerRef = useRef<number | null>(null);
 
   const cleanupMedia = useCallback(() => {
+    recordingSessionRef.current = null;
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -114,7 +116,7 @@ export const Component = () => {
     mediaRecorderRef.current = null;
   }, []);
 
-  useEffect(() => cleanupMedia, [cleanupMedia]);
+  useEffect(() => cleanupMedia, [cleanupMedia, enableMobileMeetings]);
 
   const startTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -168,6 +170,7 @@ export const Component = () => {
   }, []);
 
   const handleStartRecording = useCallback(async () => {
+    if (recordingSessionRef.current) return;
     setErrorMessage(null);
     if (
       typeof navigator === 'undefined' ||
@@ -180,20 +183,29 @@ export const Component = () => {
       return;
     }
 
+    const session = Symbol();
+    recordingSessionRef.current = session;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // The permission prompt can outlive the page that requested it.
+      if (recordingSessionRef.current !== session) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
       const recorder = new MediaRecorder(stream);
       chunksRef.current = [];
-      mediaStreamRef.current = stream;
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = event => {
+        if (recordingSessionRef.current !== session) return;
         if (event.data && event.data.size > 0) {
           chunksRef.current.push(event.data);
         }
       };
 
       recorder.onstop = () => {
+        if (recordingSessionRef.current !== session) return;
         const mime = recorder.mimeType || 'audio/webm';
         if (chunksRef.current.length > 0) {
           setAudioBlob(new Blob(chunksRef.current, { type: mime }));
@@ -212,6 +224,7 @@ export const Component = () => {
       startTimer();
       startSpeechRecognition();
     } catch (error) {
+      if (recordingSessionRef.current !== session) return;
       cleanupMedia();
       setStatus('idle');
       setErrorMessage(
