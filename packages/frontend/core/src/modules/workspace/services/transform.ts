@@ -9,6 +9,7 @@ import type { Workspace } from '../entities/workspace';
 import { getAFFiNEWorkspaceSchema } from '../global-schema';
 import { WorkspaceImpl } from '../impls/workspace';
 import type { WorkspaceMetadata } from '../metadata';
+import type { WorkspaceCreateOptions } from '../providers/flavour';
 import type { WorkspaceDestroyService } from './destroy';
 import type { WorkspaceFactoryService } from './factory';
 
@@ -94,7 +95,8 @@ export class WorkspaceTransformService extends Service {
     for (const item of listedBefore) required.add(item.key);
     for (const key of required) {
       const record =
-        workspace.flavour === 'google-drive'
+        workspace.flavour === 'google-drive' ||
+        workspace.flavour === 'nota-sync'
           ? await workspace.engine.blob.storage.get(key)
           : await workspace.engine.blob.get(key);
       if (!record)
@@ -148,7 +150,8 @@ export class WorkspaceTransformService extends Service {
 
   private readonly copyUserOwnedWorkspace = async (
     source: Workspace,
-    flavour: 'local' | 'google-drive'
+    flavour: 'local' | 'google-drive' | 'nota-sync',
+    options?: WorkspaceCreateOptions
   ): Promise<WorkspaceMetadata> => {
     const captured = await this.captureLocalContent(source);
     return this.factory.create(
@@ -193,7 +196,8 @@ export class WorkspaceTransformService extends Service {
           }
         }
         await captured.assertUnchanged();
-      }
+      },
+      options
     );
   };
 
@@ -205,15 +209,24 @@ export class WorkspaceTransformService extends Service {
     return this.copyUserOwnedWorkspace(workspace, 'local');
   };
 
+  transformNotaSyncToLocal = async (
+    workspace: Workspace
+  ): Promise<WorkspaceMetadata> => {
+    if (workspace.flavour !== 'nota-sync')
+      throw new Error('Only Nota Sync workspaces can be kept as a local copy.');
+    return this.copyUserOwnedWorkspace(workspace, 'local');
+  };
+
   /**
    * helper function to transform local workspace to cloud workspace
    *
-   * @param targetUserId - cloud account id for server-backed workspaces; ignored for google-drive
+   * @param targetUserId - cloud account id for server-backed workspaces; ignored for google-drive / nota-sync
    */
   transformLocalToCloud = async (
     local: Workspace,
     targetUserId: string | null,
-    flavour: string
+    flavour: string,
+    options?: WorkspaceCreateOptions
   ): Promise<WorkspaceMetadata> => {
     if (local.flavour !== 'local') {
       throw new Error(
@@ -221,8 +234,8 @@ export class WorkspaceTransformService extends Service {
       );
     }
 
-    if (flavour === 'google-drive')
-      return this.copyUserOwnedWorkspace(local, 'google-drive');
+    if (flavour === 'google-drive' || flavour === 'nota-sync')
+      return this.copyUserOwnedWorkspace(local, flavour, options);
 
     await local.engine.doc.waitForUpdated();
     const localDocStorage = local.engine.doc.storage;

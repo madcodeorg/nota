@@ -246,7 +246,6 @@ export const BackupSettingPanel = () => {
     <>
       <SettingHeader
         title={t['com.affine.settings.workspace.backup']()}
-        subtitle={t['com.affine.settings.workspace.backup.subtitle']()}
         data-testid="backup-title"
       />
       {isEmpty ? (

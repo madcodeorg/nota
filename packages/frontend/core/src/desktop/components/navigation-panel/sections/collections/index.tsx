@@ -14,7 +14,11 @@ import { NavigationPanelTreeRoot } from '../../tree';
 import { RootEmpty } from './empty';
 import * as styles from './index.css';
 
-export const NavigationPanelCollections = () => {
+export const NavigationPanelCollections = ({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) => {
   const t = useI18n();
   const { collectionService, workbenchService, navigationPanelService } =
     useServices({
@@ -60,6 +64,28 @@ export const NavigationPanelCollections = () => {
     workbenchService.workbench,
   ]);
 
+  const treeContent = (
+    <NavigationPanelTreeRoot
+      placeholder={<RootEmpty onClickCreate={handleCreateCollection} />}
+    >
+      {Array.from(collections.values()).map(collection => (
+        <NavigationPanelCollectionNode
+          key={collection.id}
+          collectionId={collection.id}
+          reorderable={false}
+          location={{
+            at: 'navigation-panel:collection:list',
+          }}
+          parentPath={path}
+        />
+      ))}
+    </NavigationPanelTreeRoot>
+  );
+
+  if (embedded) {
+    return <div data-testid="navigation-panel-collections">{treeContent}</div>;
+  }
+
   return (
     <CollapsibleSection
       path={path}
@@ -79,21 +105,7 @@ export const NavigationPanelCollections = () => {
         </IconButton>
       }
     >
-      <NavigationPanelTreeRoot
-        placeholder={<RootEmpty onClickCreate={handleCreateCollection} />}
-      >
-        {Array.from(collections.values()).map(collection => (
-          <NavigationPanelCollectionNode
-            key={collection.id}
-            collectionId={collection.id}
-            reorderable={false}
-            location={{
-              at: 'navigation-panel:collection:list',
-            }}
-            parentPath={path}
-          />
-        ))}
-      </NavigationPanelTreeRoot>
+      {treeContent}
     </CollapsibleSection>
   );
 };

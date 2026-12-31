@@ -1,4 +1,4 @@
-import { AiIcon, AllDocsIcon, HomeIcon } from '@blocksuite/icons/rc';
+import { BooksIcon, HouseIcon, SparkleIcon } from '@phosphor-icons/react';
 
 import { AppTabCreate } from './create';
 import { AppTabJournal } from './journal';
@@ -8,24 +8,27 @@ export const tabs: Tab[] = [
   {
     key: 'home',
     to: '/home',
-    Icon: HomeIcon,
+    label: 'Home',
+    Icon: HouseIcon,
   },
   {
     key: 'all',
     to: '/all',
-    Icon: AllDocsIcon,
+    label: 'Library',
+    Icon: BooksIcon,
   },
   {
-    key: 'ai',
-    to: '/ai',
-    Icon: AiIcon,
+    key: 'new',
+    custom: AppTabCreate,
   },
   {
     key: 'journal',
     custom: AppTabJournal,
   },
   {
-    key: 'new',
-    custom: AppTabCreate,
+    key: 'ai',
+    to: '/ai',
+    label: 'Nota AI',
+    Icon: SparkleIcon,
   },
 ];

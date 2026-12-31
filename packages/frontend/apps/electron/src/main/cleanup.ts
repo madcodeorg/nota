@@ -8,6 +8,7 @@ const beforeAppQuitRegistry: Array<() => void | Promise<void>> = [];
 const beforeTabCloseRegistry: ((tabId: string) => void)[] = [];
 let didExitAfterWillQuit = false;
 let appQuitCleanupComplete = false;
+let quittingForUpdate = false;
 let appQuitCleanupPromise: Promise<void> | null = null;
 
 export function beforeAppQuit(fn: () => void | Promise<void>) {
@@ -18,12 +19,7 @@ export function beforeTabClose(fn: (tabId: string) => void) {
   beforeTabCloseRegistry.push(fn);
 }
 
-app.on('before-quit', event => {
-  if (appQuitCleanupComplete) {
-    return;
-  }
-
-  event.preventDefault();
+async function runBeforeAppQuitCleanups() {
   appQuitCleanupPromise ??= (async () => {
     // Run in registration order so upstream cleanup that returns a promise can
     // finish before downstream processes are asked to exit.
@@ -35,12 +31,37 @@ app.on('before-quit', event => {
       }
     }
     appQuitCleanupComplete = true;
-    app.quit();
   })();
+  await appQuitCleanupPromise;
+}
+
+/**
+ * Flush async shutdown hooks before invoking electron-updater's quitAndInstall,
+ * and disable the macOS reallyExit(0) bypass so Squirrel.Mac can complete its
+ * NSApplicationWillTerminate handoff and relaunch cleanly.
+ */
+export async function prepareForUpdateQuit() {
+  quittingForUpdate = true;
+  await runBeforeAppQuitCleanups();
+}
+
+app.on('before-quit', event => {
+  if (appQuitCleanupComplete) {
+    return;
+  }
+
+  event.preventDefault();
+  runBeforeAppQuitCleanups()
+    .then(() => app.quit())
+    .catch(error => logger.warn('Failed to quit after cleanup', error));
 });
 
 app.on('will-quit', () => {
-  if (process.platform !== 'darwin' || didExitAfterWillQuit) {
+  if (
+    process.platform !== 'darwin' ||
+    didExitAfterWillQuit ||
+    quittingForUpdate
+  ) {
     return;
   }
 

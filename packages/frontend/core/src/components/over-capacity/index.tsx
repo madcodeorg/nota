@@ -1,16 +1,15 @@
 import { notify } from '@nota/component';
+import { NotaSyncService } from '@nota/core/modules/nota-sync';
 import { WorkspacePermissionService } from '@nota/core/modules/permissions';
 import { WorkspaceService } from '@nota/core/modules/workspace';
+import { getNotaSyncWorkspaceBlobMode } from '@nota/core/modules/workspace-engine/impls/nota-sync';
 import { useLiveData, useService } from '@nota/infra';
 import type { BlobSyncState } from '@nota/nbstore';
-import { debounce } from 'lodash-es';
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
-/**
- * TODO(eyhn): refactor this
- */
 export const OverCapacityNotification = () => {
   const currentWorkspace = useService(WorkspaceService).workspace;
+  const sync = useService(NotaSyncService);
   const permissionService = useService(WorkspacePermissionService);
   const isOwner = useLiveData(permissionService.permission.isOwner$);
   useEffect(() => {
@@ -18,34 +17,49 @@ export const OverCapacityNotification = () => {
     permissionService.permission.revalidate();
   }, [permissionService]);
 
-  // debounce sync engine status
+  const warnFull = useEffectEvent(() => {
+    if (
+      currentWorkspace.flavour === 'nota-sync' &&
+      getNotaSyncWorkspaceBlobMode(currentWorkspace.id) === 'nota-s3'
+    ) {
+      notify.warning({
+        title: 'Nota Cloud storage is full',
+        message:
+          'Files stay on this device. Contact hello@madcode.ai for help.',
+      });
+      return;
+    }
+    notify.warning({
+      title: 'Workspace storage is full',
+      message: isOwner
+        ? 'Free up space to resume file uploads. Nota will retry automatically.'
+        : 'Ask the workspace owner to free up space. Nota will retry automatically.',
+    });
+  });
+
   useEffect(() => {
-    const disposableOverCapacity =
-      currentWorkspace.engine.blob.state$.subscribe(
-        debounce(({ overCapacity }: BlobSyncState) => {
-          const isOver = overCapacity;
-          if (!isOver) {
-            return;
-          }
-          if (isOwner) {
-            notify.warning({
-              title: 'Workspace storage is full',
-              message:
-                'This workspace cannot sync because its connected storage is full. Remove unneeded files or free space in the connected storage, then try again.',
-            });
-          } else {
-            notify.warning({
-              title: 'Workspace storage is full',
-              message:
-                'This workspace cannot sync because its connected storage is full. Ask the workspace owner to free space, then try again.',
-            });
-          }
-        })
-      );
-    return () => {
-      disposableOverCapacity?.unsubscribe();
-    };
-  }, [currentWorkspace, isOwner]);
+    let previous: BlobSyncState | undefined;
+    const subscription = currentWorkspace.engine.blob.state$.subscribe(
+      (state: BlobSyncState) => {
+        if (state.overCapacity && !previous?.overCapacity) warnFull();
+        if (
+          state.overSize > (previous?.overSize ?? 0) &&
+          currentWorkspace.flavour === 'nota-sync' &&
+          getNotaSyncWorkspaceBlobMode(currentWorkspace.id) === 'nota-s3'
+        ) {
+          const limit = sync.quota$.value?.maxBlobBytes;
+          notify.warning({
+            title: 'File too large to sync',
+            message: limit
+              ? `Saved on this device. Nota Cloud allows ${limit / 1024 ** 2} MB per file after encryption.`
+              : 'Saved on this device. This file exceeds your Nota Cloud limit.',
+          });
+        }
+        previous = state;
+      }
+    );
+    return () => subscription.unsubscribe();
+  }, [currentWorkspace, sync]);
 
   return null;
 };

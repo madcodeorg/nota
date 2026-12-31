@@ -1,3 +1,4 @@
+import { routeModulePaths } from '@nota/core/modules/navigation/utils';
 import type { CopilotChatHistoryFragment } from '@nota/graphql';
 
 type SessionListOptions = {
@@ -12,16 +13,9 @@ export interface ChatUrlState {
 }
 
 export type ChatScope =
-  | { kind: 'document'; docId: string }
-  | { kind: 'workspace' };
+  { kind: 'document'; docId: string } | { kind: 'workspace' };
 
-const RESERVED_WORKSPACE_PATHS = new Set([
-  'all',
-  'chat',
-  'journals',
-  'meetings',
-  'trash',
-]);
+const RESERVED_WORKSPACE_PATHS = new Set<string>(routeModulePaths);
 
 const readQueryValue = (params: URLSearchParams, key: string) => {
   const value = params.get(key)?.trim();

@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import type { App } from 'electron';
 
-import { buildType, isDev } from './config';
+import { buildType, isDev, shouldStartHidden } from './config';
 import { logger } from './logger';
 import { uiSubjects } from './ui';
 import {
@@ -45,6 +45,9 @@ export function setupDeepLink(
 
   // on windows & linux, we need to listen for the second-instance event
   app.on('second-instance', (event, commandLine) => {
+    if (shouldStartHidden(commandLine)) {
+      return;
+    }
     beforeOpen()
       .then(() => showMainWindow())
       .then(() => {

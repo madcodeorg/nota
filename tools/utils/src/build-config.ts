@@ -1,6 +1,7 @@
 import type { Package } from '@nota-tools/utils/workspace';
 
 import { PackageToDistribution } from './distribution';
+import { mobileUpdateBuild } from './mobile-update-build';
 import { readReleaseNotes } from './release-notes';
 
 export interface BuildFlags {
@@ -8,13 +9,30 @@ export interface BuildFlags {
   mode: 'development' | 'production';
 }
 
+function usageReportUrl(mode: BuildFlags['mode']) {
+  const value = process.env.NOTA_USAGE_REPORT_URL?.trim();
+  if (!value) return '';
+  const url = new URL(value);
+  const local =
+    mode === 'development' &&
+    url.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (
+    (!local && url.protocol !== 'https:') ||
+    url.href !== url.origin + '/v1/usage'
+  ) {
+    throw new Error(
+      'Expected NOTA_USAGE_REPORT_URL to be https://<host>/v1/usage'
+    );
+  }
+  return url.href;
+}
+
 export function getBuildConfig(
   pkg: Package,
   buildFlags: BuildFlags
 ): BUILD_CONFIG_TYPE {
   const distribution = PackageToDistribution.get(pkg.name);
-  // Sign-in goes straight to Google with a desktop client; set GOOGLE_AUTH_BROKER_URL only to use a broker.
-  const productionGoogleAuthBrokerUrl = '';
 
   if (!distribution) {
     throw new Error(`Distribution for ${pkg.name} is not found`);
@@ -22,6 +40,16 @@ export function getBuildConfig(
 
   const buildPreset: Record<BuildFlags['channel'], BUILD_CONFIG_TYPE> = {
     get stable() {
+      const updates = mobileUpdateBuild(distribution);
+      const notaSyncServerUrl =
+        process.env.NOTA_SYNC_SERVER_URL ?? 'https://api.thenota.app';
+      // Official Android previews exercise Drive through the mobile broker.
+      // Desktop uses its own OAuth client and custom deployments opt in.
+      const officialPreview =
+        updates.mobileUpdateChannel === 'preview' &&
+        updates.mobileUpdateFeedUrl ===
+          'https://thenota.app/updates/mobile/preview/android.json' &&
+        notaSyncServerUrl === 'https://api.thenota.app';
       return {
         debug: buildFlags.mode === 'development',
         distribution,
@@ -44,6 +72,7 @@ export function getBuildConfig(
 
         appBuildType: 'stable' as const,
         appVersion: pkg.version,
+        ...updates,
         // editorVersion: pkg.dependencies['@blocksuite/affine'],
         editorVersion: pkg.version,
         releaseNotes: readReleaseNotes(pkg.version),
@@ -58,7 +87,10 @@ export function getBuildConfig(
         // Google desktop-app client secrets are not confidential; Google's token endpoint still requires one.
         googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
         googleAuthBrokerUrl:
-          process.env.GOOGLE_AUTH_BROKER_URL ?? productionGoogleAuthBrokerUrl,
+          process.env.GOOGLE_AUTH_BROKER_URL?.trim() ||
+          (officialPreview ? notaSyncServerUrl : ''),
+        notaSyncServerUrl,
+        usageReportUrl: usageReportUrl(buildFlags.mode),
       };
     },
     get beta() {
@@ -86,12 +118,14 @@ export function getBuildConfig(
   };
 
   const currentBuild = buildFlags.channel;
-
   if (!(currentBuild in buildPreset)) {
     throw new Error(`BUILD_TYPE ${currentBuild} is not supported`);
   }
 
   const currentBuildPreset = buildPreset[currentBuild];
+  if (currentBuildPreset.debug && currentBuildPreset.mobileUpdateFeedUrl) {
+    throw new Error('Build signed mobile updates in production mode.');
+  }
 
   const environmentPreset = {
     changelogUrl: process.env.CHANGELOG_URL ?? currentBuildPreset.changelogUrl,

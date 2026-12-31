@@ -10,7 +10,8 @@ import { useLiveData, useService } from '@nota/infra';
 import { useEffect, useState } from 'react';
 
 import { Page } from '../../components/page';
-import { AllDocsHeader } from '../../views';
+import { useDocTouchStart } from '../../utils/preload-doc';
+import { AllDocsHeader } from '../../views/all-docs';
 import * as allDocsStyles from '../../views/all-docs/style.css';
 
 const AllDocs = () => {
@@ -31,6 +32,7 @@ const AllDocs = () => {
   );
   const collectionRulesService = useService(CollectionRulesService);
   const groups = useLiveData(explorerContextValue.groups$);
+
   const isEmpty =
     groups.length === 0 ||
     (groups.length && groups.every(group => !group.items.length));
@@ -85,8 +87,9 @@ const AllDocs = () => {
 };
 
 export const Component = () => {
+  const onTouchStart = useDocTouchStart();
   return (
-    <Page header={<AllDocsHeader />} tab>
+    <Page onTouchStartCapture={onTouchStart} header={<AllDocsHeader />} tab>
       <AllDocs />
     </Page>
   );

@@ -10,17 +10,24 @@ export const itemRoot = style({
   textAlign: 'left',
   color: 'inherit',
   width: '100%',
-  minHeight: '30px',
+  minHeight: '38px',
   userSelect: 'none',
   cursor: 'pointer',
-  fontSize: cssVar('fontSm'),
+  fontSize: '14px',
   position: 'relative',
-  marginTop: '6px',
-  padding: '10px 12px',
-  borderRadius: 14,
-  gap: 12,
-  background: 'rgba(235, 228, 213, 0.045)',
-  border: '1px solid rgba(207, 197, 169, 0.08)',
+  marginTop: '2px',
+  padding: '7px 10px',
+  borderRadius: 10,
+  gap: 10,
+  background: 'transparent',
+  border: 'none',
+  transition: 'background-color 140ms ease',
+  ':hover': {
+    background: 'var(--affine-hover-color)',
+  },
+  ':active': {
+    background: 'var(--affine-hover-color)',
+  },
   selectors: {
     '&[data-disabled="true"]': {
       cursor: 'default',
@@ -46,7 +53,7 @@ export const collapsedIconContainer = style({
   justifyContent: 'center',
   borderRadius: '2px',
   transition: 'transform 0.2s',
-  color: 'rgba(235, 228, 213, 0.62)',
+  color: 'var(--affine-icon-color)',
   fontSize: 16,
   selectors: {
     '&[data-collapsed="true"]': {
@@ -73,18 +80,19 @@ export const itemMain = style({
   width: 0,
   flex: 1,
   position: 'relative',
-  gap: 12,
+  gap: 10,
 });
 
 export const iconContainer = style({
   display: 'flex',
   justifyContent: 'center',
   alignItems: 'center',
-  color: '#aeb165',
+  color: 'var(--affine-icon-color)',
 
-  width: 32,
-  height: 32,
-  fontSize: 24,
+  width: 24,
+  height: 24,
+  fontSize: 18,
+  flexShrink: 0,
 });
 
 export const itemContent = style([
@@ -95,7 +103,7 @@ export const itemContent = style([
     whiteSpace: 'nowrap',
     alignItems: 'center',
     flex: 1,
-    color: '#ebe4d5',
+    color: 'var(--affine-text-primary-color)',
     letterSpacing: '0',
   },
 ]);

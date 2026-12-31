@@ -39,6 +39,9 @@ describe('universal chat context', () => {
   test('detects document context only on a direct document route', () => {
     expect(getContextDocIdFromPathname('/doc-2')).toBe('doc-2');
     expect(getContextDocIdFromPathname('/all')).toBeUndefined();
+    expect(getContextDocIdFromPathname('/home')).toBeUndefined();
+    expect(getContextDocIdFromPathname('/tasks')).toBeUndefined();
+    expect(getContextDocIdFromPathname('/collection')).toBeUndefined();
     expect(getContextDocIdFromPathname('/chat')).toBeUndefined();
     expect(getContextDocIdFromPathname('/doc%2F2')).toBe('doc/2');
     expect(getContextDocIdFromPathname('/doc-2/blocks')).toBeUndefined();

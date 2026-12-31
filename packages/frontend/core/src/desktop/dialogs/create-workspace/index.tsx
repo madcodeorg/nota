@@ -11,6 +11,7 @@ import {
   GlobalDialogService,
 } from '@nota/core/modules/dialogs';
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
+import { NotaSyncService } from '@nota/core/modules/nota-sync';
 import { WorkspacesService } from '@nota/core/modules/workspace';
 import { buildShowcaseWorkspace } from '@nota/core/utils/first-app-data';
 import { useI18n } from '@nota/i18n';
@@ -45,18 +46,23 @@ export const CreateWorkspaceDialog = ({
   const t = useI18n();
   const googleAuthService = useService(GoogleAuthService);
   const googleStatus = useLiveData(googleAuthService.session.status$);
+  const notaSyncService = useService(NotaSyncService);
+  const notaSyncStatus = useLiveData(notaSyncService.status$);
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [inputServerId, setInputServerId] = useState(() =>
     initialWorkspaceCreationTarget(serverId, {
       googleConnected: googleStatus === 'connected',
+      notaSyncUnlocked: notaSyncStatus === 'unlocked',
       isElectron: BUILD_CONFIG.isElectron,
     })
   );
 
   const serversService = useService(ServersService);
   const server = useLiveData(
-    inputServerId && inputServerId !== 'google-drive'
+    inputServerId &&
+      inputServerId !== 'google-drive' &&
+      inputServerId !== 'nota-sync'
       ? serversService.server$(inputServerId)
       : null
   );
@@ -143,6 +149,8 @@ const CustomConfirmButton = ({
   const loginStatus = useLiveData(session.status$);
   const googleAuthService = useService(GoogleAuthService);
   const googleStatus = useLiveData(googleAuthService.session.status$);
+  const notaSyncService = useService(NotaSyncService);
+  const notaSyncStatus = useLiveData(notaSyncService.status$);
   const globalDialogService = useService(GlobalDialogService);
   const workspacesService = useService(WorkspacesService);
 
@@ -182,6 +190,14 @@ const CustomConfirmButton = ({
   }, [loading, onCreated, selectedTargetId, workspaceName, workspacesService]);
 
   const handleCheckSessionAndConfirm = useCallback(() => {
+    if (selectedTargetId === 'nota-sync' && notaSyncStatus !== 'unlocked') {
+      notify.error({
+        title: 'Unlock Nota Sync first',
+        message:
+          'Open Settings → Backup & Sync to sign in and unlock your sync passphrase.',
+      });
+      return;
+    }
     if (selectedTargetId === 'google-drive' && googleStatus !== 'connected') {
       return openSignInModal();
     }
@@ -193,6 +209,7 @@ const CustomConfirmButton = ({
     googleStatus,
     handleConfirm,
     loginStatus,
+    notaSyncStatus,
     openSignInModal,
     selectedTargetId,
     server,

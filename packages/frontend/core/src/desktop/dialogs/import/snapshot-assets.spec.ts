@@ -509,15 +509,19 @@ describe('native snapshots require their local assets', () => {
     expect(set).not.toHaveBeenCalled();
     expect(destination.docs.size).toBe(0);
 
-    const small = await archiveSnapshots([snapshot]);
-    const bytes = new Uint8Array(await small.arrayBuffer());
+    // fflate checks the maximum DEFLATE ratio (1032:1) before calling
+    // Nota's size filter. Use enough compressed data to reach the filter.
+    const archive = new Zip();
+    const data = Uint32Array.from({ length: 512 * 1024 }, (_, i) => i);
+    await archive.file('assets/blob.bin', new Blob([data]));
+    await archive.file('page.snapshot.json', JSON.stringify(snapshot));
+    const blob = await archive.generate();
+    const bytes = new Uint8Array(await blob.arrayBuffer());
     const view = new DataView(bytes.buffer);
-    for (let i = 0; i < bytes.length - 28; i++) {
-      if (view.getUint32(i, true) === 0x02014b50) {
-        view.setUint32(i + 24, 600 * 1024 * 1024, true);
-        break;
-      }
-    }
+    // The comment-free ZIP footer points to the first central directory entry.
+    const directory = view.getUint32(bytes.length - 6, true);
+    expect(view.getUint32(directory, true)).toBe(0x02014b50);
+    view.setUint32(directory + 24, 600 * 1024 * 1024, true);
     await expect(
       ZipTransformer.importDocs(
         destination,

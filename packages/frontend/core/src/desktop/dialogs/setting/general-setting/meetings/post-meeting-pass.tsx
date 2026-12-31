@@ -145,7 +145,7 @@ export const PostMeetingPassRow = () => {
   return (
     <SettingRow
       name="Improve transcripts after meetings"
-      desc={`After you stop, re-transcribe the meeting on this device with ${describeModel(state)}. It fixes names and missed words but takes a few minutes. ${postMeetingPassStatus(state)}.`}
+      desc={`Runs ${describeModel(state)} on this device for a few minutes. ${postMeetingPassStatus(state)}.`}
     >
       <Switch
         aria-label="Improve transcripts after meetings"
@@ -185,8 +185,8 @@ export function usePostMeetingPassPrompt(meetingStopped: boolean) {
           return;
         }
         openConfirmModal({
-          title: 'Improve this transcript after meetings?',
-          children: `Nota can re-transcribe each meeting on your device with ${describeModel(state)} once you stop. It takes a few minutes, fixes names and missed words, and nothing leaves your computer. You can change this later in Settings > Meetings.`,
+          title: 'Improve transcripts after meetings?',
+          children: `Nota transcribes each recording again on this device with ${describeModel(state)}. This takes a few minutes per meeting.`,
           confirmText: 'Turn on',
           cancelText: 'Not now',
           onConfirm: async () => {

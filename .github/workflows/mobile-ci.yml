@@ -1,0 +1,498 @@
+name: Mobile CI
+
+on:
+  push:
+    branches: [main, beta]
+    paths:
+      - '.github/workflows/mobile-ci.yml'
+      - 'packages/frontend/apps/mobile/**'
+      - 'packages/frontend/apps/mobile-shared/**'
+      - 'packages/frontend/apps/ios/**'
+      - 'packages/frontend/apps/android/**'
+      - 'packages/frontend/component/**'
+      - 'packages/frontend/core/**'
+      - 'packages/frontend/mobile-native/**'
+      - 'blocksuite/affine/widgets/keyboard-toolbar/**'
+      - 'packages/common/**'
+      - 'tools/cli/**'
+      - 'tools/utils/src/mobile-update-build.ts'
+      - 'scripts/mobile-updates.mjs'
+      - 'scripts/tests/mobile-*.test.mjs'
+  pull_request:
+    paths:
+      - '.github/workflows/mobile-ci.yml'
+      - 'packages/frontend/apps/mobile/**'
+      - 'packages/frontend/apps/mobile-shared/**'
+      - 'packages/frontend/apps/ios/**'
+      - 'packages/frontend/apps/android/**'
+      - 'packages/frontend/component/**'
+      - 'packages/frontend/core/**'
+      - 'packages/frontend/mobile-native/**'
+      - 'blocksuite/affine/widgets/keyboard-toolbar/**'
+      - 'packages/common/**'
+      - 'tools/cli/**'
+      - 'tools/utils/src/mobile-update-build.ts'
+      - 'scripts/mobile-updates.mjs'
+      - 'scripts/tests/mobile-*.test.mjs'
+  workflow_dispatch:
+    inputs:
+      verify_updates:
+        description: 'Exercise signed editor updates, rollback and native APK upgrades on Android'
+        type: boolean
+        default: false
+      build_beta:
+        description: 'Prepare an unsigned durable Nota Beta APK for offline signing'
+        type: boolean
+        default: false
+      smoke_beta_run:
+        description: 'Optional existing Mobile CI run with the unsigned Beta APK to exercise on the emulator'
+        type: string
+      fixtures_run:
+        description: 'Replay Android device tests using the APKs and signed fixtures from this Mobile CI run'
+        type: string
+      mobile_build:
+        description: 'Increasing Android version code for the durable build'
+        type: string
+      mobile_version:
+        description: 'User-visible version for the durable build'
+        type: string
+      update_feed_url:
+        description: 'HTTPS feed URL to embed in Nota Beta'
+        type: string
+      update_public_key:
+        description: 'Public RSA PEM for the feed and bundles, never a private key'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  NOTA_USAGE_REPORT_URL: ${{ vars.NOTA_USAGE_REPORT_URL }}
+  # Public endpoint only. OAuth web credentials stay on the broker.
+  GOOGLE_AUTH_BROKER_URL: ${{ vars.NOTA_GOOGLE_AUTH_BROKER_URL }}
+
+concurrency:
+  group: mobile-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  mobile-web-bundles:
+    if: ${{ !inputs.fixtures_run || inputs.build_beta }}
+    name: Mobile web bundles & unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          electron-install: false
+          full-cache: true
+      - run: yarn nota @nota/i18n build
+      - name: Run mobile & auth unit tests
+        run: >-
+          yarn vitest --run
+          packages/frontend/core/src/modules/google-auth
+          packages/frontend/core/src/modules/nota-sync
+          packages/frontend/core/src/mobile/__tests__
+          packages/frontend/core/src/mobile/dialogs
+          packages/frontend/apps/mobile-shared/src
+          packages/frontend/apps/android/src/plugins/nbstore
+          packages/frontend/apps/android/src/plugins/export
+      - name: Test signed release packaging and native runtime configuration
+        run: node --test scripts/tests/mobile-updates.test.mjs scripts/tests/mobile-runtime.test.mjs
+      - name: Build mobile web bundles
+        env:
+          BUILD_TYPE: stable
+        run: |
+          yarn nota @nota/mobile build
+          yarn nota @nota/ios build
+          yarn nota @nota/android build
+
+  android-build:
+    needs: mobile-web-bundles
+    if: ${{ !inputs.fixtures_run || inputs.build_beta }}
+    name: Android native debug build
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - name: Free disk space on Ubuntu runner
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/share/swift \
+            /opt/ghc \
+            /opt/az \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost
+          df -h
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          electron-install: false
+          full-cache: true
+      - name: Use Node.js 24 LTS for Capacitor 9 CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Read Rust toolchain version
+        id: rustup-version
+        run: |
+          RUST_TOOLCHAIN_VERSION="$(grep 'channel' rust-toolchain.toml | head -1 | awk -F '"' '{print $2}')"
+          echo "RUST_TOOLCHAIN_VERSION=$RUST_TOOLCHAIN_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.rustup-version.outputs.RUST_TOOLCHAIN_VERSION }}
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-mobile-native
+      - name: Ensure Android SDK platform and NDK
+        run: |
+          ANDROID_SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            PACKAGES=("platforms;android-37.0" "build-tools;37.0.0")
+            if [ ! -d "$ANDROID_SDK/ndk" ] || [ -z "$(ls -A "$ANDROID_SDK/ndk" 2>/dev/null)" ]; then
+              PACKAGES+=("ndk;27.2.12479018")
+            fi
+            yes | "$SDKMANAGER" --install "${PACKAGES[@]}" >/dev/null || true
+          fi
+      - run: yarn nota @nota/i18n build
+      - name: Build Android web assets and sync Capacitor
+        if: ${{ !inputs.fixtures_run }}
+        env:
+          BUILD_TYPE: stable
+        run: |
+          yarn nota @nota/android build
+          yarn --cwd packages/frontend/apps/android sync
+      - name: Assemble Android debug APKs and keyboard test
+        if: ${{ !inputs.fixtures_run }}
+        working-directory: packages/frontend/apps/android/App
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleStableDebug :app:assembleInternalDebug :app:assembleInternalDebugAndroidTest --no-daemon
+      - name: Check 16 KB page alignment for Google Play
+        if: ${{ !inputs.fixtures_run }}
+        working-directory: packages/frontend/apps/android/App/app/build/outputs/apk/stable/debug
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 app-stable-debug.apk
+          unzip -q app-stable-debug.apk 'lib/arm64-v8a/*.so' -d "$RUNNER_TEMP/nota-libs"
+          for lib in "$RUNNER_TEMP"/nota-libs/lib/arm64-v8a/*.so; do
+            readelf -lW "$lib" | awk '$1 == "LOAD" {print $NF}' | while read -r alignment; do
+              if (( alignment < 16384 )); then
+                echo "$lib has a load segment aligned to $alignment"
+                exit 1
+              fi
+            done
+          done
+      - name: Upload Android Debug APK
+        if: ${{ !inputs.fixtures_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-stable-debug-apk
+          path: packages/frontend/apps/android/App/app/build/outputs/apk/stable/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload side-by-side Nota Preview
+        if: ${{ !inputs.fixtures_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-preview-debug-apk
+          path: packages/frontend/apps/android/App/app/build/outputs/apk/internal/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload matching instrumentation APK
+        if: ${{ !inputs.fixtures_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-preview-instrumentation
+          path: packages/frontend/apps/android/App/app/build/outputs/apk/androidTest/internal/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Prepare durable beta APK
+        if: ${{ inputs.build_beta }}
+        env:
+          BUILD_TYPE: stable
+          NOTA_MOBILE_BUILD: ${{ inputs.mobile_build }}
+          VERSION_NAME: ${{ inputs.mobile_version }}
+          NOTA_MOBILE_UPDATE_FEED_URL: ${{ inputs.update_feed_url }}
+          NOTA_MOBILE_UPDATE_PUBLIC_KEY: ${{ inputs.update_public_key }}
+          NOTA_MOBILE_UPDATE_CHANNEL: preview
+          NOTA_MOBILE_UPDATE_SEQUENCE: '0'
+          NOTA_ANDROID_PRIVATE_REPO: ${{ github.event.repository.private && github.repository || '' }}
+        run: |
+          set -euo pipefail
+          : "${VERSION_NAME:?mobile_version required}"
+          yarn nota @nota/android build
+          yarn --cwd packages/frontend/apps/android cap sync android
+          (cd packages/frontend/apps/android/App && ./gradlew :app:assembleBetaRelease --no-daemon)
+          mkdir -p "$RUNNER_TEMP/nota-beta"
+          cp packages/frontend/apps/android/App/app/build/outputs/apk/beta/release/*-unsigned.apk "$RUNNER_TEMP/nota-beta/"
+          cp packages/frontend/apps/android/dist/nota-mobile-update.json "$RUNNER_TEMP/nota-beta/"
+          "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/apkanalyzer" dex code \
+            --class androidx.work.impl.WorkDatabase_Impl --method '<init>()V' "$RUNNER_TEMP"/nota-beta/*.apk > /dev/null
+      - name: Upload durable beta for offline signing
+        if: ${{ inputs.build_beta }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-beta-unsigned
+          path: ${{ runner.temp }}/nota-beta/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build signed update fixtures
+        if: ${{ inputs.verify_updates && !inputs.fixtures_run }}
+        run: bash packages/frontend/apps/android/ota-qa/prepare.sh
+      - name: Retain emulator inputs for independent retries
+        if: ${{ inputs.verify_updates && !inputs.fixtures_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-update-fixtures
+          path: |
+            ${{ runner.temp }}/nota-ota-qa/beta-*.apk
+            ${{ runner.temp }}/nota-ota-qa/test-*.apk
+            ${{ runner.temp }}/nota-ota-qa/native/feed.json
+            ${{ runner.temp }}/nota-ota-qa/good/feed.json
+            ${{ runner.temp }}/nota-ota-qa/broken/feed.json
+            ${{ runner.temp }}/nota-ota-qa/site/*.zip
+            ${{ runner.temp }}/nota-ota-qa/server.crt
+            ${{ runner.temp }}/nota-ota-qa/server.key
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  android-updates:
+    name: Android 14 live and native update acceptance
+    if: ${{ !cancelled() && inputs.verify_updates && (needs.android-build.result == 'success' || (inputs.fixtures_run && !inputs.build_beta)) }}
+    needs: android-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: packages/frontend/apps/android/ota-qa
+      - uses: actions/download-artifact@v4
+        with:
+          name: nota-android-update-fixtures
+          run-id: ${{ inputs.fixtures_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nota-ota-qa
+      - name: Download the release candidate for the optimized app smoke test
+        if: ${{ inputs.build_beta || inputs.smoke_beta_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: nota-android-beta-unsigned
+          run-id: ${{ inputs.build_beta && github.run_id || inputs.smoke_beta_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nota-beta
+      - name: Enable hardware acceleration for update acceptance test
+        run: |
+          mkdir -p "$RUNNER_TEMP/nota-ota-reports"
+          df -h "$RUNNER_TEMP" | tee "$RUNNER_TEMP/nota-ota-reports/runner-space.txt"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify live and native updates preserve the workspace
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          NOTA_QA_RELEASE_SMOKE: ${{ inputs.build_beta || inputs.smoke_beta_run != '' }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: bash packages/frontend/apps/android/ota-qa/verify.sh
+      - name: Upload mobile update test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-android-update-acceptance
+          path: ${{ runner.temp }}/nota-ota-reports/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+  android-keyboard:
+    name: Android 14 editor keyboard
+    needs: android-build
+    if: ${{ !cancelled() && (needs.android-build.result == 'success' || inputs.fixtures_run) }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: nota-android-preview-debug-apk
+          run-id: ${{ inputs.fixtures_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: preview
+      - uses: actions/download-artifact@v4
+        with:
+          name: nota-android-preview-instrumentation
+          run-id: ${{ inputs.fixtures_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: instrumentation
+      - name: Run keyboard instrumentation against the distributed APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          enable-hw-keyboard: false
+          ram-size: 4096M
+          disable-animations: true
+          script: |
+            adb shell pm disable-user --user 0 com.google.android.gms
+            adb shell settings put global hide_error_dialogs 1
+            adb shell wm dismiss-keyguard
+            adb install preview/*.apk
+            adb install -t instrumentation/*.apk
+            adb shell cmd package compile -f -m speed com.google.android.webview
+            adb shell cmd package compile -f -m speed app.nota.pro.preview
+            timeout 3m adb shell am wait-for-broadcast-idle
+            adb shell am instrument -w app.nota.pro.preview.test/androidx.test.runner.AndroidJUnitRunner | tee keyboard-test.txt
+            adb logcat -d -s EditorKeyboardTest AndroidRuntime ActivityManager > keyboard-log.txt
+            grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' keyboard-test.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-keyboard-test-results
+          path: |
+            keyboard-test.txt
+            keyboard-log.txt
+          retention-days: 7
+
+  ios-build:
+    needs: mobile-web-bundles
+    if: ${{ !inputs.fixtures_run }}
+    name: iOS / iPadOS simulator build
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-node
+        with:
+          electron-install: false
+          full-cache: true
+      - name: Use Node.js 24 LTS for Capacitor 9 CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Read Rust toolchain version
+        id: rustup-version
+        run: |
+          RUST_TOOLCHAIN_VERSION="$(grep 'channel' rust-toolchain.toml | head -1 | awk -F '"' '{print $2}')"
+          echo "RUST_TOOLCHAIN_VERSION=$RUST_TOOLCHAIN_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.rustup-version.outputs.RUST_TOOLCHAIN_VERSION }}
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-mobile-native
+      - name: Check TestFlight build selection offline
+        run: ruby packages/frontend/apps/ios/App/fastlane/build_number_test.rb
+      - name: Check App Store icon formats
+        run: |
+          for icon in packages/frontend/apps/ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png; do
+            sips -g hasAlpha "$icon" | grep -q 'hasAlpha: no'
+          done
+      - name: Build iOS web assets and copy to Capacitor container
+        env:
+          BUILD_TYPE: stable
+          VERIFY_UPDATES: ${{ inputs.verify_updates }}
+        run: |
+          if [[ "$VERIFY_UPDATES" == true ]]; then
+            export NOTA_MOBILE_UPDATE_CHANNEL=stable
+            export NOTA_MOBILE_UPDATE_FEED_URL=https://updates.example.invalid/ios.json
+            NOTA_MOBILE_BUILD=$(awk '/CURRENT_PROJECT_VERSION =/{gsub(/;/,"",$3); print $3; exit}' packages/frontend/apps/ios/App/App.xcodeproj/project.pbxproj)
+            NOTA_MOBILE_UPDATE_PUBLIC_KEY=$(openssl genrsa 2048 2>/dev/null | openssl rsa -RSAPublicKey_out 2>/dev/null)
+            export NOTA_MOBILE_BUILD NOTA_MOBILE_UPDATE_PUBLIC_KEY
+          fi
+          yarn nota @nota/i18n build
+          yarn nota @nota/ios build
+          yarn --cwd packages/frontend/apps/ios cap copy ios
+      - name: Install CocoaPods
+        working-directory: packages/frontend/apps/ios/App
+        run: pod install
+      - name: Build iOS & iPadOS universal Simulator app
+        working-directory: packages/frontend/apps/ios/App
+        run: |
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Verify iOS native build and signed UI update configuration
+        env:
+          VERIFY_UPDATES: ${{ inputs.verify_updates }}
+        working-directory: packages/frontend/apps/ios/App/build/DerivedData/Build/Products/Debug-iphonesimulator/Nota.app
+        run: |
+          test -s "$GITHUB_WORKSPACE/target/aarch64-apple-ios-sim/debug/libnota_mobile_native.a"
+          scene='UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0'
+          test "$(/usr/libexec/PlistBuddy -c "Print :$scene:UISceneStoryboardFile" Info.plist)" = Main
+          test "$(/usr/libexec/PlistBuddy -c "Print :$scene:UISceneDelegateClassName" Info.plist)" = Nota.SceneDelegate
+          NATIVE_BUILD=$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' Info.plist) node - <<'JS'
+          const assert = require('node:assert/strict');
+          const config = require('./capacitor.config.json');
+          assert(Number(process.env.NATIVE_BUILD) > 0);
+          assert.notEqual(config.ios?.webContentsDebuggingEnabled, true);
+          assert(config.packageClassList.includes('AppPlugin'));
+          const enabled = process.env.VERIFY_UPDATES === 'true';
+          assert.equal(config.packageClassList.includes('CapacitorUpdaterPlugin'), enabled);
+          assert.equal(require('node:fs').existsSync('public/nota-mobile-update.json'), enabled);
+          const updater = config.plugins.CapacitorUpdater;
+          if (enabled) {
+            const stamp = require('./public/nota-mobile-update.json');
+            assert.equal(stamp.platform, 'ios');
+            assert.equal(stamp.channel, 'stable');
+            assert.equal(stamp.appId, 'app.nota.pro');
+            assert.equal(stamp.sequence, 0);
+            assert.equal(stamp.nativeBuild, Number(process.env.NATIVE_BUILD));
+            assert.equal(updater.version, `0.${stamp.nativeBuild}.0`);
+            assert.equal(updater.autoUpdate, false);
+            assert.equal(updater.statsUrl, '');
+          } else {
+            assert.equal(updater, undefined);
+          }
+          JS
+      - name: Upload iOS / iPadOS Simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: nota-ios-simulator-app
+          path: packages/frontend/apps/ios/App/build/DerivedData/Build/Products/Debug-iphonesimulator/Nota.app
+          if-no-files-found: error
+          retention-days: 14

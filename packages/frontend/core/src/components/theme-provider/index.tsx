@@ -1,4 +1,4 @@
-import { DEFAULT_ACCENT_COLOR } from '@nota/component';
+import { DEFAULT_ACCENT_COLOR } from '@nota/component/theme/brand';
 import { AppThemeService } from '@nota/core/modules/theme';
 import { appSettingAtom, useService } from '@nota/infra';
 import { useAtomValue } from 'jotai';
@@ -32,12 +32,18 @@ function AccentObserver() {
   return null;
 }
 
-export const ThemeProvider = ({ children }: PropsWithChildren) => {
+export const WindowThemeProvider = ({ children }: PropsWithChildren) => {
   return (
     <NextThemeProvider themes={themes} enableSystem={true}>
       {children}
-      <ThemeObserver />
       <AccentObserver />
     </NextThemeProvider>
   );
 };
+
+export const ThemeProvider = ({ children }: PropsWithChildren) => (
+  <WindowThemeProvider>
+    {children}
+    <ThemeObserver />
+  </WindowThemeProvider>
+);

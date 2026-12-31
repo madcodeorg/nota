@@ -73,6 +73,41 @@ function mockTransactions(
   return transaction;
 }
 
+test('defers small edits and atomically compacts only the observed updates', async () => {
+  await storage.pushDocUpdate(update);
+  await storage.getDoc(update.docId);
+  await storage.pushDocUpdate(update);
+  await storage.getDoc(update.docId);
+  expect(await storage.db.count('updates')).toBe(1);
+  for (let i = 1; i < 16; i++) await storage.pushDocUpdate(update);
+
+  const merge = vi.spyOn(storage as any, 'mergeUpdates');
+  merge.mockImplementationOnce(async () => {
+    await storage.pushDocUpdate(update);
+    return update.bin;
+  });
+  const merged = await storage.getDoc(update.docId);
+  expect(await storage.db.count('updates')).toBe(1);
+  expect((await storage.db.get('snapshots', update.docId))?.updatedAt).toEqual(
+    merged?.timestamp
+  );
+  expect(
+    (await storage.getDocTimestamp(update.docId))!.timestamp.getTime()
+  ).toBeGreaterThan(merged!.timestamp.getTime());
+});
+
+test('deleting a page during an asynchronous merge cannot recreate its snapshot', async () => {
+  await storage.pushDocUpdate(update);
+  await storage.pushDocUpdate(update);
+  vi.spyOn(storage as any, 'mergeUpdates').mockImplementationOnce(async () => {
+    await storage.deleteDoc(update.docId);
+    return update.bin;
+  });
+  await storage.getDoc(update.docId);
+  expect(await storage.getDoc(update.docId)).toBeNull();
+  expect(await storage.db.count('snapshots')).toBe(0);
+});
+
 describe('IndexedDB document update acknowledgements', () => {
   test('waits for transaction completion before returning or notifying observers', async () => {
     const { broadcast, listener } = observeUpdates();

@@ -1,11 +1,11 @@
 import { style } from '@vanilla-extract/css';
 
 export const page = style({
-  width: '100dvw',
+  width: '100%',
   height: '100dvh',
   overflow: 'hidden',
   display: 'flex',
   flexDirection: 'column',
-  background: 'linear-gradient(180deg, #171914 0%, #10110f 52%, #0d0d0c 100%)',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
 });

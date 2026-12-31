@@ -131,7 +131,6 @@ const NewHighlightSetting = () => {
       <IntegrationSettingToggle
         checked={!!syncNewHighlights}
         name={t['com.affine.integration.readwise.setting.sync-new-name']()}
-        desc={t['com.affine.integration.readwise.setting.sync-new-desc']()}
         onChange={toggle}
       />
     </li>
@@ -193,7 +192,6 @@ const UpdateStrategySetting = () => {
         <IntegrationSettingToggle
           checked={!!updateStrategy}
           name={t['com.affine.integration.readwise.setting.update-name']()}
-          desc={t['com.affine.integration.readwise.setting.update-desc']()}
           onChange={toggle}
         />
       </li>
@@ -232,7 +230,6 @@ const StartImport = ({ onImport }: { onImport: () => void }) => {
   return (
     <IntegrationSettingItem
       name={t['com.affine.integration.readwise.setting.start-import-name']()}
-      desc={t['com.affine.integration.readwise.setting.start-import-desc']()}
     >
       <Button onClick={handleImport}>
         {t['com.affine.integration.readwise.setting.start-import-button']()}

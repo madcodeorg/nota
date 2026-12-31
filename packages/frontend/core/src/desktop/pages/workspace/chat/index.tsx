@@ -12,6 +12,7 @@ import {
   configureAIChatToolbar,
   getOrCreateAIChatToolbar,
 } from '@nota/core/blocksuite/ai/components/ai-chat-toolbar';
+import { registerAIAppEffects } from '@nota/core/blocksuite/ai/effects/app';
 import type { PromptKey } from '@nota/core/blocksuite/ai/provider/prompt';
 import { NotificationServiceImpl } from '@nota/core/blocksuite/view-extensions/editor-view/notification-service';
 import { useAIChatConfig } from '@nota/core/components/hooks/nota/use-ai-chat-config';
@@ -64,6 +65,8 @@ import {
 } from '../detail-page/tabs/chat-panel-session';
 import { useActionProposalHandlers } from '../use-action-proposal-handlers';
 import * as styles from './index.css';
+
+registerAIAppEffects();
 
 type CopilotSession = Awaited<ReturnType<CopilotClient['getSession']>>;
 function useCopilotClient() {

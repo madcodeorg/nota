@@ -1,5 +1,5 @@
 import type { EditorHost } from '@blocksuite/affine/std';
-import { BehaviorSubject, Subject } from 'rxjs';
+import { BehaviorSubject, skip, Subject } from 'rxjs';
 
 import type { ChatContextValue } from '../components/ai-chat-content';
 import {
@@ -54,6 +54,23 @@ export type ActionEventType =
   | 'result:discard'
   | 'result:retry';
 
+// Selection extraction can finish after the originating note was hidden or
+// evicted. Discard it before the replay slot can retain the old editor host.
+class EditorChatRequest<
+  T extends AIChatParams,
+> extends BehaviorSubject<T | null> {
+  override next(request: T | null) {
+    if (
+      request &&
+      (!request.host.isConnected ||
+        request.host.closest('[inert], [data-editor-active="false"]'))
+    ) {
+      return;
+    }
+    super.next(request);
+  }
+}
+
 /**
  * AI provider for the block suite
  *
@@ -65,6 +82,26 @@ export type ActionEventType =
 export class AIProvider {
   static get slots() {
     return AIProvider.instance.slots;
+  }
+
+  static onEditorChatRequest(host: EditorHost, openChat: () => void) {
+    const slots = AIProvider.slots;
+    const handle = (params: AIChatParams | null) => {
+      if (params?.host === host) openChat();
+    };
+    // The chat UI needs replay, but reactivating an editor isn't a new request.
+    const open = slots.requestOpenWithChat.pipe(skip(1)).subscribe(handle);
+    const send = slots.requestSendWithChat.pipe(skip(1)).subscribe(handle);
+    return () => {
+      open.unsubscribe();
+      send.unsubscribe();
+      if (slots.requestOpenWithChat.value?.host === host) {
+        slots.requestOpenWithChat.next(null);
+      }
+      if (slots.requestSendWithChat.value?.host === host) {
+        slots.requestSendWithChat.next(null);
+      }
+    };
   }
 
   static get actions() {
@@ -135,8 +172,8 @@ export class AIProvider {
     // use case: when user selects "continue in chat" in an ask ai result panel
     // do we need to pass the context to the chat panel?
     /* eslint-disable rxjs/finnish */
-    requestOpenWithChat: new BehaviorSubject<AIChatParams | null>(null),
-    requestSendWithChat: new BehaviorSubject<AISendParams | null>(null),
+    requestOpenWithChat: new EditorChatRequest<AIChatParams>(null),
+    requestSendWithChat: new EditorChatRequest<AISendParams>(null),
     requestInsertTemplate: new Subject<{
       template: string;
       mode: 'page' | 'edgeless';

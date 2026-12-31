@@ -3,6 +3,7 @@ import type { ReadonlySignal } from '@preact/signals-core';
 
 export interface VirtualKeyboardProvider {
   readonly visible$: ReadonlySignal<boolean>;
+  /** Keyboard overlap within the layout viewport, in CSS pixels. */
   readonly height$: ReadonlySignal<number>;
   /**
    * The static height of the keyboard, it should record the last non-zero height of virtual keyboard

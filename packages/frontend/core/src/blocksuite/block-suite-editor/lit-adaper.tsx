@@ -39,7 +39,7 @@ import {
   forwardRef,
   Fragment,
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from 'react';
@@ -100,8 +100,7 @@ const usePatchSpecs = (mode: DocMode, shared?: boolean) => {
 
   const patchedSpecs = useMemo(() => {
     const manager = getViewManager()
-      .config.init()
-      .foundation(framework)
+      .config.foundation(framework)
       .ai(enableAI, framework)
       .theme(framework)
       .editorConfig(framework)
@@ -185,7 +184,12 @@ export const BlocksuiteDocEditor = forwardRef<
   const titleRef = useRef<DocTitle | null>(null);
   const docRef = useRef<PageEditor | null>(null);
   const journalService = useService(JournalService);
-  const isJournal = !!useLiveData(journalService.journalDate$(page.id));
+  const isJournal = !!useLiveData(
+    useMemo(
+      () => journalService.journalDate$(page.id),
+      [journalService, page.id]
+    )
+  );
 
   const editorSettingService = useService(EditorSettingService);
 
@@ -220,13 +224,23 @@ export const BlocksuiteDocEditor = forwardRef<
   const [specs, portals] = usePatchSpecs('page', shared);
 
   const displayBiDirectionalLink = useLiveData(
-    editorSettingService.editorSetting.settings$.selector(
-      s => s.displayBiDirectionalLink
+    useMemo(
+      () =>
+        editorSettingService.editorSetting.settings$.selector(
+          s => s.displayBiDirectionalLink
+        ),
+      [editorSettingService]
     )
   );
 
   const displayDocInfo = useLiveData(
-    editorSettingService.editorSetting.settings$.selector(s => s.displayDocInfo)
+    useMemo(
+      () =>
+        editorSettingService.editorSetting.settings$.selector(
+          s => s.displayDocInfo
+        ),
+      [editorSettingService]
+    )
   );
 
   const onPropertyChange = useCallback((property: DocCustomPropertyInfo) => {
@@ -312,10 +326,11 @@ export const BlocksuiteDocEditor = forwardRef<
 });
 export const BlocksuiteEdgelessEditor = forwardRef<
   EdgelessEditor,
-  BlocksuiteEditorProps
->(function BlocksuiteEdgelessEditor({ page }, ref) {
+  BlocksuiteEditorProps & { active?: boolean }
+>(function BlocksuiteEdgelessEditor({ page, active = true }, ref) {
   const [specs, portals] = usePatchSpecs('edgeless');
   const editorRef = useRef<EdgelessEditor | null>(null);
+  const activated = useRef(false);
 
   const onDocRef = useCallback(
     (el: EdgelessEditor) => {
@@ -331,18 +346,28 @@ export const BlocksuiteEdgelessEditor = forwardRef<
     [ref]
   );
 
-  useEffect(() => {
-    if (editorRef.current) {
-      editorRef.current.updateComplete
-        .then(() => {
-          // make sure editor can get keyboard events on showing up
-          editorRef.current
-            ?.querySelector<HTMLElement>('affine-edgeless-root')
-            ?.click();
-        })
-        .catch(console.error);
-    }
-  }, []);
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!active || !editor || activated.current) return;
+    let canceled = false;
+    editor.updateComplete
+      .then(() => {
+        if (
+          canceled ||
+          !editor.isConnected ||
+          globalThis.currentEditor?.std !== editor.std
+        ) {
+          return;
+        }
+        activated.current = true;
+        // Make sure the active canvas can receive keyboard events.
+        editor.querySelector<HTMLElement>('affine-edgeless-root')?.click();
+      })
+      .catch(console.error);
+    return () => {
+      canceled = true;
+    };
+  }, [active]);
 
   return (
     <div className={styles.affineEdgelessDocViewport}>

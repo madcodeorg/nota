@@ -163,7 +163,7 @@ export class PageClipboard extends ReadOnlyClipboard {
 
     // If no valid selection target exists (for example, stale block selection
     // right after cut), create/focus the default paragraph and paste after it.
-    const firstParagraphId = document
+    const firstParagraphId = this.std.host
       .querySelector('affine-page-root')
       ?.focusFirstParagraph?.()?.id;
     const parentModel = firstParagraphId

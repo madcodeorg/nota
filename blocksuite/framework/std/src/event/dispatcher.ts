@@ -109,7 +109,8 @@ export class UIEventDispatcher extends LifeCycleWatcher {
   }
 
   get active() {
-    return this._active.peek();
+    // A cached host can become inert before another dispatcher takes focus.
+    return this._active.peek() && !this.host.closest('[inert]');
   }
 
   get active$() {
@@ -327,6 +328,14 @@ export class UIEventDispatcher extends LifeCycleWatcher {
   private _setActive(active: boolean) {
     if (active) {
       if (UIEventDispatcher._activeDispatcher !== this) {
+        // A deferred selection or focus command can outlive its editor view.
+        if (
+          this.disposables.disposed ||
+          !this.host.isConnected ||
+          this.host.closest('[inert]')
+        ) {
+          return;
+        }
         if (UIEventDispatcher._activeDispatcher) {
           UIEventDispatcher._activeDispatcher._active.value = false;
         }
@@ -447,6 +456,7 @@ export class UIEventDispatcher extends LifeCycleWatcher {
   }
 
   override unmounted() {
+    this._setActive(false);
     this.disposables.dispose();
   }
 }

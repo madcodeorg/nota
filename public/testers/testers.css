@@ -1,0 +1,77 @@
+.site-header {
+  justify-content: space-between;
+}
+[hidden] {
+  display: none;
+}
+main {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  align-items: center;
+  gap: clamp(32px, 6vw, 88px);
+  min-height: 70vh;
+  padding-block: clamp(40px, 6vw, 84px);
+}
+section {
+  max-width: 44ch;
+}
+h1 {
+  max-width: 10ch;
+  font-size: clamp(50px, 6.5vw, 90px);
+  text-wrap: balance;
+}
+form {
+  margin-top: 32px;
+}
+label {
+  font-size: 16px;
+  font-weight: 600;
+}
+input {
+  display: block;
+  margin-block: 6px 14px;
+  width: 100%;
+  padding: 14px 18px;
+  border: 1px solid var(--olive);
+  border-radius: 14px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+input:focus-visible {
+  outline: 3px solid var(--olive);
+  outline-offset: 3px;
+}
+button {
+  width: 100%;
+  cursor: pointer;
+}
+p {
+  margin-block: 18px;
+  color: var(--muted);
+}
+.fine-print,
+footer {
+  font-size: 14px;
+}
+.landscape-art {
+  width: 100%;
+  height: clamp(260px, 38vw, 500px);
+  object-fit: cover;
+  border-radius: 22px;
+}
+footer {
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
+  section {
+    max-width: 54ch;
+  }
+  .landscape-art {
+    height: auto;
+  }
+}

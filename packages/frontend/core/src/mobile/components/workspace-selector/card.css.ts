@@ -3,15 +3,35 @@ import { style } from '@vanilla-extract/css';
 
 export const card = style({
   display: 'flex',
+  width: '100%',
   alignItems: 'center',
-  gap: 12,
-  minHeight: 58,
-  padding: '9px 12px',
-  borderRadius: 18,
-  border: '1px solid rgba(207, 197, 169, 0.16)',
-  background: 'rgba(26, 27, 23, 0.82)',
-  boxShadow: '0 18px 50px rgba(0, 0, 0, 0.24)',
-  backdropFilter: 'blur(12px)',
+  gap: 10,
+  minHeight: 48,
+  padding: '6px 10px',
+  borderRadius: 12,
+  border: '1px solid var(--affine-border-color)',
+  background: 'var(--affine-background-secondary-color)',
+  boxShadow: 'var(--nota-panel-shadow)',
+  cursor: 'pointer',
+});
+
+export const compactCard = style({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: 44,
+  maxWidth: '100%',
+  padding: '0 4px',
+  borderRadius: 10,
+  border: '1px solid transparent',
+  background: 'transparent',
+  cursor: 'pointer',
+  transition: 'background-color 150ms ease',
+  ':active': {
+    background: 'var(--affine-hover-color)',
+  },
+  ':focus-visible': {
+    outline: '2px solid var(--nota-accent)',
+  },
 });
 
 export const label = style([
@@ -19,17 +39,31 @@ export const label = style([
   {
     display: 'flex',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     minWidth: 0,
-    color: '#ebe4d5',
-    fontSize: 18,
-    lineHeight: '24px',
-    fontWeight: 700,
-    letterSpacing: '0',
+    color: 'var(--affine-text-primary-color)',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+    selectors: {
+      [`${compactCard} &`]: {
+        fontSize: 14,
+        fontWeight: 550,
+        letterSpacing: '-0.02em',
+      },
+    },
   },
 ]);
 
+export const labelText = style({
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+});
+
 export const dropdownIcon = style({
-  fontSize: 24,
-  color: 'rgba(235, 228, 213, 0.56)',
+  fontSize: 16,
+  flexShrink: 0,
+  color: 'var(--affine-icon-secondary)',
 });

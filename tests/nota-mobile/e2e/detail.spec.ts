@@ -1,4 +1,4 @@
-import { test } from '@nota-test/kit/mobile';
+import { test } from '@nota-test/kit/playwright';
 import { expect, type Page } from '@playwright/test';
 
 const openDocInfoModal = async (page: Page) => {
@@ -10,7 +10,10 @@ const openDocInfoModal = async (page: Page) => {
 };
 
 test.beforeEach(async ({ page }) => {
-  const docsTab = page.locator('#app-tabs').getByRole('tab', { name: 'all' });
+  await page.goto('/');
+  const docsTab = page
+    .locator('#app-tabs')
+    .getByRole('tab', { name: 'Library' });
   await expect(docsTab).toBeVisible();
   await docsTab.click();
   await page.getByTestId('doc-list-item').first().click();

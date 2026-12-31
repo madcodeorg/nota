@@ -1,125 +1,257 @@
-import { railColumnStyle } from '@nota/core/modules/app-sidebar/views/index.css';
 import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
 import { globalStyle, style } from '@vanilla-extract/css';
 
+const border = '1px solid ' + cssVarV2('layer/insideBorder/border');
+const compact = '[data-compact="true"] &';
+const accent = 'var(--nota-accent)';
+
 export const shell = style({
   display: 'flex',
   flex: '1 1 auto',
+  flexDirection: 'column',
   minHeight: 0,
   margin: '0 -8px -8px',
 });
 
-export const rail = style({
-  flex: '0 0 52px',
-  width: 52,
+export const navigation = style({
   display: 'flex',
-  flexDirection: 'column',
-  justifyContent: 'space-between',
-  alignItems: 'center',
-  padding: '56px 0 10px',
-  borderRight: `0.5px solid ${cssVarV2('layer/insideBorder/border')}`,
-  transition: 'border-right-color .15s',
-  selectors: {
-    '&[data-electron="true"]': {
-      padding: '6px 0 10px',
-    },
-    // the hover panel floats beside the rail, so the edge line would sit in the gap
-    [`${railColumnStyle}[data-floating="true"] &`]: {
-      borderRightColor: 'transparent',
-    },
-  },
-});
-
-export const railGroup = style({
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  gap: 4,
-});
-
-export const railButton = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 36,
-  height: 36,
-  padding: 0,
-  border: 0,
-  borderRadius: 10,
-  background: 'transparent',
-  color: cssVarV2('text/secondary'),
-  cursor: 'pointer',
-  selectors: {
-    '&:hover': {
-      color: cssVarV2('text/primary'),
-      background: cssVarV2('layer/background/hoverOverlay'),
-    },
-    '&[data-active="true"]': {
-      color: cssVarV2('text/primary'),
-      background: 'var(--nota-sidebar-active)',
-    },
-  },
-});
-
-export const railDivider = style({
-  width: 20,
-  height: 1,
-  margin: '6px 0',
-  background: cssVarV2('layer/insideBorder/border'),
-});
-
-export const railAvatar = style({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  marginTop: 6,
-});
-
-// The rail's buttons laid out in a row inside the docked panel.
-export const navBar = style({
-  display: 'flex',
-  padding: '2px 2px 6px',
-});
-globalStyle(`${navBar} > ${railGroup}`, {
-  flexDirection: 'row',
-  flexWrap: 'wrap',
-  gap: 2,
-});
-
-export const footerBar = style({
-  marginTop: 'auto',
-  padding: '6px 2px 0',
-  borderTop: `0.5px solid ${cssVarV2('layer/insideBorder/border')}`,
-});
-globalStyle(`${footerBar} > ${railGroup}`, {
-  flexDirection: 'row',
-  gap: 2,
-});
-globalStyle(`${footerBar} ${railAvatar}`, {
-  marginTop: 0,
-  marginLeft: 'auto',
-});
-globalStyle(`${navBar} ${railButton}, ${footerBar} ${railButton}`, {
-  width: 32,
-  height: 32,
-  borderRadius: 'var(--nota-control-radius, 8px)',
-});
-globalStyle(`${navBar} ${railDivider}`, {
-  width: 1,
-  height: 18,
-  margin: '0 4px',
-  alignSelf: 'center',
-});
-
-export const panel = style({
   flex: '1 1 auto',
+  flexDirection: 'column',
+  minHeight: 0,
   minWidth: 0,
+  padding: '4px 12px 0',
+  fontSize: 14,
+  color: cssVarV2('text/primary'),
+  selectors: {
+    '&[data-compact="true"]': { padding: '4px 7px 0' },
+  },
+});
+
+export const brand = style({
+  display: 'flex',
+  flexShrink: 0,
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  padding: '4px 6px',
+  minHeight: 42,
+  selectors: { [compact]: { justifyContent: 'center' } },
+});
+
+export const workspace = style({
+  selectors: {
+    [navigation + ' &']: {
+      height: 38,
+      flexShrink: 0,
+      borderRadius: 9,
+      padding: '0 8px',
+    },
+    [navigation + '[data-compact="true"] &']: { padding: '0 6px' },
+  },
+});
+
+export const actions = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  margin: '8px 0 12px',
+  flex: '0 0 auto',
+  selectors: {
+    [compact]: { flexDirection: 'column', gap: 6 },
+  },
+});
+
+export const compose = style({
+  selectors: {
+    [actions + ' &']: {
+      flexShrink: 0,
+      width: 36,
+      height: 36,
+      minWidth: 36,
+      padding: 0,
+      borderRadius: 10,
+      background: accent,
+      border: 'none',
+      color: 'white',
+    },
+    [actions + ' &:hover']: {
+      background: 'color-mix(in srgb, var(--nota-accent) 92%, black)',
+    },
+  },
+});
+globalStyle(actions + ' ' + compose + ' svg', { color: 'white' });
+
+export const scrollArea = style({
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  scrollbarWidth: 'thin',
+  scrollbarColor: 'transparent transparent',
+  margin: '0 -8px 6px',
+  padding: '0 8px',
+  selectors: {
+    '&:hover': { scrollbarColor: cssVar('hoverColor') + ' transparent' },
+    [compact]: { margin: '0 0 4px', padding: 0, scrollbarWidth: 'none' },
+  },
+});
+
+export const primary = style({
   display: 'flex',
   flexDirection: 'column',
-  rowGap: 6,
-  padding: '0 8px 8px',
+  gap: 2,
 });
+
+export const sections = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 10,
+  padding: '10px 0 8px',
+  marginTop: 12,
+  borderTop: border,
+});
+
+export const favoriteTarget = style({
+  borderRadius: 9,
+  selectors: {
+    '&[data-dragged-over="true"]': { boxShadow: 'inset 0 0 0 1px ' + accent },
+  },
+});
+
+export const navRow = style({
+  display: 'flex',
+  position: 'relative',
+  flexShrink: 0,
+  alignItems: 'center',
+  minHeight: 36,
+  borderRadius: 9,
+  fontWeight: 470,
+  color: cssVarV2('text/primary'),
+  selectors: {
+    '&:hover, &[data-menu-open="true"]': { background: cssVar('hoverColor') },
+    '&[data-active="true"]': {
+      background: 'color-mix(in srgb, var(--nota-accent) 13%, transparent)',
+      color:
+        'color-mix(in srgb, var(--nota-accent) 76%, ' +
+        cssVarV2('text/primary') +
+        ')',
+      fontWeight: 615,
+    },
+    [compact]: { minHeight: 38 },
+    [sections + ' &']: { minHeight: 33 },
+  },
+});
+
+const button = style({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minWidth: 0,
+  font: 'inherit',
+  border: 0,
+  padding: 0,
+  color: 'inherit',
+  borderRadius: 8,
+  background: 'transparent',
+  cursor: 'pointer',
+  ':focus-visible': { outline: '2px solid ' + accent, outlineOffset: -2 },
+});
+
+export const navLink = style([
+  button,
+  {
+    flex: 1,
+    gap: 12,
+    padding: '0 10px',
+    minHeight: 'inherit',
+    justifyContent: 'flex-start',
+    selectors: {
+      [compact]: { padding: 0, justifyContent: 'center' },
+      [sections + ' &']: { padding: '0 8px', gap: 10 },
+    },
+  },
+]);
+globalStyle(navLink + ' svg', { flexShrink: 0, strokeWidth: 1.8 });
+globalStyle(navLink + ':not([aria-current]) > svg', {
+  color: cssVarV2('icon/secondary'),
+});
+
+export const rowTitle = style({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  textAlign: 'left',
+});
+
+export const thumbnail = style({
+  selectors: {
+    [navLink + ' &']: {
+      flex: '0 0 20px',
+      width: 20,
+      height: 20,
+      overflow: 'hidden',
+      borderRadius: 5,
+      objectFit: 'cover',
+    },
+  },
+});
+
+export const rowAction = style([
+  button,
+  {
+    flex: '0 0 24px',
+    height: 24,
+    marginRight: 6,
+    opacity: 0,
+    selectors: {
+      [navRow + ':is(:hover,:focus-within,[data-menu-open="true"]) &']: {
+        opacity: 1,
+      },
+      '&:hover': { background: cssVar('hoverColor') },
+    },
+    '@media': { '(hover: none)': { opacity: 1 } },
+  },
+]);
+
+export const back = style([
+  button,
+  {
+    margin: 8,
+    minHeight: 34,
+    gap: 8,
+    fontSize: 14,
+    fontWeight: 500,
+    ':hover': { background: cssVar('hoverColor') },
+  },
+]);
+
+export const footer = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  borderTop: border,
+  padding: '8px 2px 4px',
+  marginTop: 6,
+  flexShrink: 0,
+  selectors: {
+    [compact]: { flexDirection: 'column', gap: 10, paddingTop: 12 },
+  },
+});
+
+export const settings = style([
+  button,
+  {
+    flex: '0 0 32px',
+    width: 32,
+    height: 32,
+    color: cssVarV2('text/secondary'),
+    ':hover': {
+      color: cssVarV2('text/primary'),
+      background: cssVar('hoverColor'),
+    },
+  },
+]);
 
 export const pagePanel = style({
   height: '100%',
@@ -127,20 +259,6 @@ export const pagePanel = style({
 });
 globalStyle(`${pagePanel} [data-testid="right-sidebar-close"]`, {
   display: 'none',
-});
-
-export const panelGroup = style({
-  display: 'flex',
-  flexDirection: 'column',
-  marginTop: 8,
-});
-
-export const panelGroupLabel = style({
-  padding: '6px 2px',
-  color: cssVarV2('text/tertiary'),
-  fontSize: 12,
-  fontWeight: 500,
-  lineHeight: '16px',
 });
 
 export const aiPanelHost = style({
@@ -164,45 +282,6 @@ export const aiPanel = style({
 
 export const aiPanelFallback = style({
   padding: '0 6px',
-});
-
-export const workspaceWrapper = style({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  width: 'calc(100% + 12px)',
-  height: 42,
-  paddingRight: 14,
-  alignSelf: 'center',
-});
-
-globalStyle(`${workspaceWrapper} > :first-child`, {
-  flex: 1,
-  minWidth: 0,
-});
-
-export const historyNewButton = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 24,
-  height: 24,
-  border: 0,
-  borderRadius: 6,
-  background: 'transparent',
-  color: cssVar('textSecondaryColor'),
-  cursor: 'pointer',
-  padding: 0,
-  selectors: {
-    '&:hover': {
-      background: cssVar('hoverColor'),
-      color: cssVar('textPrimaryColor'),
-    },
-    '&:disabled': {
-      cursor: 'default',
-      opacity: 0.5,
-    },
-  },
 });
 
 export const historyRoot = style({
@@ -341,21 +420,29 @@ export const searchBar = style({
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  width: '100%',
-  height: 32,
-  margin: '2px 0 6px',
-  padding: '0 6px 0 10px',
-  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
-  borderRadius: 999,
+  flex: '1 1 auto',
+  minWidth: 0,
+  height: 36,
+  padding: '0 10px',
+  border: 'none',
+  borderRadius: 'var(--nota-control-radius, 8px)',
   background: cssVarV2('layer/background/primary'),
-  color: cssVarV2('text/tertiary'),
-  fontSize: 13,
+  boxShadow: 'inset 0 0 0 1px ' + cssVarV2('layer/insideBorder/border'),
+  color: cssVarV2('text/secondary'),
+  fontFamily: 'inherit',
+  fontSize: 14,
   cursor: 'pointer',
-  transition: 'border-color .12s ease, color .12s ease',
+  transition: 'background-color 140ms ease, color 140ms ease',
   selectors: {
+    [compact]: {
+      width: 36,
+      flex: '0 0 36px',
+      padding: 0,
+      justifyContent: 'center',
+    },
     '&:hover': {
-      color: cssVarV2('text/secondary'),
-      borderColor: cssVarV2('layer/insideBorder/blackBorder'),
+      color: cssVarV2('text/primary'),
+      background: 'var(--nota-sidebar-active)',
     },
     '&:focus-visible': {
       outline: `2px solid ${cssVarV2('layer/insideBorder/primaryBorder')}`,
@@ -366,7 +453,7 @@ export const searchBar = style({
 
 export const searchBarIcon = style({
   flexShrink: 0,
-  color: cssVarV2('icon/secondary'),
+  color: cssVarV2('icon/primary'),
 });
 
 export const searchBarLabel = style({
@@ -379,11 +466,12 @@ export const searchBarLabel = style({
 
 export const searchBarShortcut = style({
   flexShrink: 0,
-  padding: '1px 6px',
-  borderRadius: 6,
-  border: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
+  padding: 0,
+  border: 'none',
+  background: 'transparent',
   color: cssVarV2('text/tertiary'),
   fontFamily: 'inherit',
   fontSize: 11,
+  fontWeight: 500,
   lineHeight: '16px',
 });

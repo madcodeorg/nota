@@ -1,4 +1,11 @@
 import {
+  decryptBlob,
+  decryptBlobKeyTag,
+  deriveRemoteBlobId,
+  encryptBlob,
+  encryptBlobKeyTag,
+} from '../../e2ee';
+import {
   type BlobRecord,
   BlobStorageBase,
   type ListedBlobRecord,
@@ -15,6 +22,46 @@ interface GoogleDriveBlobStorageOptions {
   id: string;
   tokens?: GoogleDriveTokens | null;
   accountId?: string;
+  /** Pinned encryption mode. When `'e2ee'`, operations fail closed if `workspaceKey` is missing. */
+  encryptionMode?: 'e2ee' | 'plaintext';
+  /** Optional 256-bit workspace key; when set, blobs and their identities/MIME are E2E encrypted. */
+  workspaceKey?: Uint8Array;
+}
+
+const DRIVE_KEY_PROP_CHUNK = 110;
+const MAX_DRIVE_KEY_PROP_CHUNKS = 4;
+
+function splitKeyTagProperties(tag: string): Record<string, string> {
+  if (tag.length <= DRIVE_KEY_PROP_CHUNK) {
+    return { ek: tag };
+  }
+  const chunkCount = Math.ceil(tag.length / DRIVE_KEY_PROP_CHUNK);
+  if (chunkCount > MAX_DRIVE_KEY_PROP_CHUNKS) {
+    throw new Error(
+      'Encrypted blob key tag exceeds Google Drive property limit.'
+    );
+  }
+  const props: Record<string, string> = {};
+  for (let i = 0; i < chunkCount; i++) {
+    props[`ek${i}`] = tag.slice(
+      i * DRIVE_KEY_PROP_CHUNK,
+      (i + 1) * DRIVE_KEY_PROP_CHUNK
+    );
+  }
+  return props;
+}
+
+function readKeyTagProperties(
+  properties?: Record<string, string>
+): string | null {
+  if (!properties) return null;
+  if (properties['ek']) return properties['ek'];
+  if (!properties['ek0']) return null;
+  let combined = '';
+  for (let i = 0; i < MAX_DRIVE_KEY_PROP_CHUNKS && properties[`ek${i}`]; i++) {
+    combined += properties[`ek${i}`];
+  }
+  return combined;
 }
 
 export class GoogleDriveBlobStorage extends BlobStorageBase {
@@ -25,10 +72,16 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
   readonly connection: GoogleDriveConnection;
 
   private readonly spaceId: string;
+  private readonly encryptionMode?: 'e2ee' | 'plaintext';
+  private workspaceKey?: Uint8Array;
 
   constructor(options: GoogleDriveBlobStorageOptions) {
     super();
     this.spaceId = options.id;
+    this.encryptionMode = options.encryptionMode;
+    this.workspaceKey = options.workspaceKey
+      ? options.workspaceKey.slice()
+      : undefined;
     this.connection = getOrCreateGoogleDriveConnection({
       tokens: options.tokens,
       accountId: options.accountId,
@@ -36,7 +89,31 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
     });
   }
 
-  private blobName(key: string): string {
+  setWorkspaceKey(workspaceKey: Uint8Array | null): void {
+    this.workspaceKey = workspaceKey ? workspaceKey.slice() : undefined;
+  }
+
+  private requireWorkspaceKeyIfEncrypted(): Uint8Array | undefined {
+    if (this.encryptionMode === 'e2ee' && !this.workspaceKey) {
+      throw new Error(
+        'Encrypted Google Drive workspace is locked. Unlock your sync key first.'
+      );
+    }
+    return this.workspaceKey;
+  }
+
+  private async blobName(
+    key: string,
+    workspaceKey: Uint8Array | undefined
+  ): Promise<string> {
+    if (workspaceKey) {
+      const remoteId = await deriveRemoteBlobId(
+        workspaceKey,
+        this.spaceId,
+        key
+      );
+      return `ws_${this.spaceId}_blob_e2ee_${remoteId}`;
+    }
     return `ws_${this.spaceId}_blob_${key}`;
   }
 
@@ -44,7 +121,8 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
     key: string,
     _signal?: AbortSignal
   ): Promise<BlobRecord | null> {
-    const name = this.blobName(key);
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
+    const name = await this.blobName(key, workspaceKey);
     const files = await this.connection.searchFiles(
       `name = '${driveQueryValue(name)}' and trashed = false`
     );
@@ -52,30 +130,45 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
     if (!files.length) return null;
 
     const file = files[0];
-    const data = await this.connection.downloadFile(file.id);
+    const raw = await this.connection.downloadFile(file.id);
     if (
       file.properties?.['sha256'] &&
-      (await driveContentHash(data)) !== file.properties['sha256']
+      (await driveContentHash(raw)) !== file.properties['sha256']
     )
       throw new Error('Drive attachment content does not match its identity.');
-    const mime = file.properties?.['mime'] ?? 'application/octet-stream';
     const createdAt = file.modifiedTime
       ? new Date(file.modifiedTime)
       : undefined;
 
-    return { key, data, mime, createdAt };
+    if (workspaceKey) {
+      const decrypted = await decryptBlob(workspaceKey, this.spaceId, key, raw);
+      return {
+        key,
+        data: decrypted.data,
+        mime: decrypted.mime,
+        createdAt,
+      };
+    }
+
+    const mime = file.properties?.['mime'] ?? 'application/octet-stream';
+    return { key, data: raw, mime, createdAt };
   }
 
   override async set(blob: BlobRecord, _signal?: AbortSignal): Promise<void> {
-    const name = this.blobName(blob.key);
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
+    const name = await this.blobName(blob.key, workspaceKey);
     const existing = await this.connection.searchFiles(
       `name = '${driveQueryValue(name)}' and trashed = false`
     );
 
     if (existing.length) {
-      const data = await this.connection.downloadFile(existing[0].id);
+      const raw = await this.connection.downloadFile(existing[0].id);
+      const existingData = workspaceKey
+        ? (await decryptBlob(workspaceKey, this.spaceId, blob.key, raw)).data
+        : raw;
       if (
-        (await driveContentHash(data)) !== (await driveContentHash(blob.data))
+        (await driveContentHash(existingData)) !==
+        (await driveContentHash(blob.data))
       )
         throw new Error(
           'Drive attachment identity contains conflicting data. Original local media retained.'
@@ -85,6 +178,29 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
         await this.connection.updateFileProperties(existing[0].id, {
           unusedSince: null,
         });
+    } else if (workspaceKey) {
+      const encrypted = await encryptBlob(
+        workspaceKey,
+        this.spaceId,
+        blob.key,
+        blob.data,
+        { mime: blob.mime }
+      );
+      const keyTag = await encryptBlobKeyTag(
+        workspaceKey,
+        this.spaceId,
+        blob.key
+      );
+      await this.connection.createFile(
+        name,
+        encrypted,
+        'application/octet-stream',
+        {
+          e2ee: '1',
+          sha256: await driveContentHash(encrypted),
+          ...splitKeyTagProperties(keyTag),
+        }
+      );
     } else {
       await this.connection.createFile(name, blob.data, blob.mime, {
         mime: blob.mime,
@@ -108,13 +224,40 @@ export class GoogleDriveBlobStorage extends BlobStorageBase {
   }
 
   override async list(_signal?: AbortSignal): Promise<ListedBlobRecord[]> {
+    const workspaceKey = this.requireWorkspaceKeyIfEncrypted();
+    const e2eePrefix = `ws_${this.spaceId}_blob_e2ee_`;
+    if (workspaceKey) {
+      const files = await this.connection.searchFiles(
+        `name contains '${driveQueryValue(e2eePrefix)}' and trashed = false`
+      );
+      const records: ListedBlobRecord[] = [];
+      for (const file of files) {
+        if (!file.name.startsWith(e2eePrefix)) continue;
+        const tag = readKeyTagProperties(file.properties);
+        if (!tag) continue;
+        const key = await decryptBlobKeyTag(workspaceKey, this.spaceId, tag);
+        records.push({
+          key,
+          mime: 'application/octet-stream',
+          size: file.size ? Number(file.size) : 0,
+          createdAt: file.modifiedTime
+            ? new Date(file.modifiedTime)
+            : undefined,
+        });
+      }
+      return records;
+    }
+
     const prefix = `ws_${this.spaceId}_blob_`;
     const files = await this.connection.searchFiles(
       `name contains '${driveQueryValue(prefix)}' and trashed = false`
     );
 
     return files
-      .filter(file => file.name.startsWith(prefix))
+      .filter(
+        file =>
+          file.name.startsWith(prefix) && !file.name.startsWith(e2eePrefix)
+      )
       .map(file => {
         const key = file.name.slice(prefix.length);
         const mime = file.properties?.['mime'] ?? 'application/octet-stream';

@@ -3,5 +3,5 @@
     <string name="app_name">Nota</string>
     <string name="title_activity_main">Nota</string>
     <string name="package_name">app.nota.pro</string>
-    <string name="custom_url_scheme">app.nota.pro</string>
+    <string name="custom_url_scheme">nota</string>
 </resources>

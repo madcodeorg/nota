@@ -7,7 +7,7 @@ import { BehaviorSubject, map, shareReplay } from 'rxjs';
 import { mainWindowOrigin } from '../../shared/internal-origin';
 import { isLinux, isMacOS, isWindows, resourcesPath } from '../../shared/utils';
 import { beforeAppQuit } from '../cleanup';
-import { buildType } from '../config';
+import { buildType, startHidden } from '../config';
 import { ensureHelperProcess } from '../helper-process';
 import { logger } from '../logger';
 import { MenubarStateKey, MenubarStateSchema } from '../shared-state-schema';
@@ -47,7 +47,6 @@ export class MainWindowManager {
   mainWindow$ = new BehaviorSubject<BrowserWindow | undefined>(undefined);
 
   private backgroundRequested = false;
-  private hiddenMacWindow: BrowserWindow | undefined;
   private isAppQuitting = false;
   private lastDockShowAt = 0;
   private pendingDockHide: ReturnType<typeof setTimeout> | undefined;
@@ -73,28 +72,13 @@ export class MainWindowManager {
     return this.mainWindow$.value;
   }
 
-  // #region private methods
-  private preventMacAppQuit() {
-    if (!this.hiddenMacWindow && isMacOS()) {
-      this.hiddenMacWindow = new BrowserWindow({
-        show: false,
-        width: 100,
-        height: 100,
-        webPreferences: buildWebPreferences(),
-      });
-      this.hiddenMacWindow.on('close', () => {
-        this.cleanupWindows();
-      });
-    }
-  }
-
+  // Keep MainWindowManager free of hidden macOS keep-alive BrowserWindows:
+  // `window-all-closed` in main/index.ts already keeps the app alive on macOS.
   private cleanupWindows() {
     this.cancelPendingDockHide();
     closeAllWindows();
     this.mainWindowReady = undefined;
     this.mainWindow$.next(undefined);
-    this.hiddenMacWindow?.destroy();
-    this.hiddenMacWindow = undefined;
   }
 
   private cancelPendingDockHide() {
@@ -193,6 +177,7 @@ export class MainWindowManager {
       minHeight: 480,
       visualEffectState: 'active',
       vibrancy: 'under-window',
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#ffffff',
       // backgroundMaterial: 'mica',
       height: mainWindowState.height,
       show: false, // Use 'ready-to-show' event to show window
@@ -215,8 +200,12 @@ export class MainWindowManager {
       );
     }
 
-    nativeTheme.themeSource = 'light';
-    mainWindowState.manage(browserWindow);
+    // manage() can immediately maximize the window or enter a fullscreen Space.
+    if (startHidden) {
+      browserWindow.once('show', () => mainWindowState.manage(browserWindow));
+    } else {
+      mainWindowState.manage(browserWindow);
+    }
 
     this.bindEvents(browserWindow);
     return browserWindow;
@@ -307,7 +296,6 @@ export class MainWindowManager {
       this.mainWindowReady = creating;
       try {
         this.mainWindow$.next(await creating);
-        this.preventMacAppQuit();
       } catch (error) {
         if (this.mainWindowReady === creating) this.mainWindowReady = undefined;
         throw error;
@@ -333,8 +321,6 @@ export class MainWindowManager {
     ) {
       await this.showMainWindow();
     }
-
-    this.preventMacAppQuit();
 
     return mainWindow;
   }

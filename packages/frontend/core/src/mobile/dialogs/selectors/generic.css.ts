@@ -36,6 +36,9 @@ export const scrollArea = style({
 export const list = style({
   padding: '0 8px',
   position: 'relative',
+  width: '100%',
+  maxWidth: 680,
+  margin: '0 auto',
 });
 export const quickSelect = style({
   width: 32 + 8 * 2,
@@ -92,6 +95,8 @@ export const footer = style({
 });
 export const actions = style({
   width: '100%',
+  maxWidth: 680,
+  margin: '0 auto',
   padding: '8px 16px',
 });
 export const actionButton = style({

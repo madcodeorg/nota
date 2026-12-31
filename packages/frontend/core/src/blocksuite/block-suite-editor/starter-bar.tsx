@@ -6,10 +6,6 @@ import {
   TemplateColoredIcon,
 } from '@blocksuite/icons/rc';
 import { MenuSeparator } from '@nota/component';
-import {
-  handleInlineAskAIAction,
-  pageAIGroups,
-} from '@nota/core/blocksuite/ai';
 import { useEnableAI } from '@nota/core/components/hooks/nota/use-enable-ai';
 import { DocsService } from '@nota/core/modules/doc';
 import { EditorService } from '@nota/core/modules/editor';
@@ -92,25 +88,43 @@ const StarterBarNotEmpty = ({ doc }: { doc: Store }) => {
   }, []);
 
   const startWithAI = useCallback(() => {
-    const std = editorService.editor.editorContainer$.value?.std;
-    if (!std) return;
+    if (!BUILD_CONFIG.isMobileEdition) {
+      const editor = editorService.editor;
+      const std = editor.editorContainer$.value?.std;
+      if (!std) return;
 
-    const rootBlockId = std.host.store.root?.id;
-    if (!rootBlockId) return;
+      const rootBlockId = std.host.store.root?.id;
+      if (!rootBlockId) return;
 
-    const rootComponent = std.view.getBlock(rootBlockId);
-    if (!(rootComponent instanceof PageRootBlockComponent)) return;
+      const rootComponent = std.view.getBlock(rootBlockId);
+      if (!(rootComponent instanceof PageRootBlockComponent)) return;
 
-    const { id, created } = rootComponent.focusFirstParagraph();
-    if (created) {
-      const subscription = std.view.viewUpdated.subscribe(v => {
-        if (v.id === id) {
-          subscription.unsubscribe();
-          handleInlineAskAIAction(std.host, pageAIGroups);
-        }
-      });
-    } else {
-      handleInlineAskAIAction(std.host, pageAIGroups);
+      const triggerAskAI = () => {
+        import('@nota/core/blocksuite/ai')
+          .then(({ handleInlineAskAIAction, pageAIGroups }) => {
+            if (
+              !editor.isActive ||
+              editor.editorContainer$.value?.std !== std
+            ) {
+              return;
+            }
+            handleInlineAskAIAction(std.host, pageAIGroups);
+          })
+          .catch(console.error);
+      };
+
+      const { id, created } = rootComponent.focusFirstParagraph();
+      if (created) {
+        const subscription = std.view.viewUpdated.subscribe(v => {
+          if (v.id === id) {
+            subscription.unsubscribe();
+            triggerAskAI();
+          }
+        });
+        std.host.disposables.add(subscription);
+      } else {
+        triggerAskAI();
+      }
     }
   }, [editorService.editor]);
 

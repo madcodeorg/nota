@@ -2,7 +2,7 @@
   "name": "@nota/track",
   "type": "module",
   "private": true,
-  "version": "0.1.17",
+  "version": "0.1.18",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,7 +11,7 @@
     "nanoid": "^5.1.16"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "vitest": "^4.1.12"
   }
 }

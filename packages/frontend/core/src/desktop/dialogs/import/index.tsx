@@ -46,7 +46,7 @@ import {
 import { DebugLogger } from '@nota/debug';
 import { useI18n } from '@nota/i18n';
 import { useService } from '@nota/infra';
-import track from '@nota/track';
+import track, { countFeature } from '@nota/track';
 import { cssVar } from '@toeverything/theme';
 import { cssVarV2 } from '@toeverything/theme/v2';
 import {
@@ -223,7 +223,7 @@ function applyFolderHierarchy(
   }
 }
 
-type ImportType =
+export type ImportType =
   | 'csv'
   | 'markdown'
   | 'markdownZip'
@@ -975,7 +975,10 @@ const ErrorStatus = ({
 
 export const ImportDialog = ({
   close,
-}: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA['import']>) => {
+  renderTrigger,
+}: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA['import']> & {
+  renderTrigger?: (onImport: (type: ImportType) => void) => ReactElement;
+}) => {
   const t = useI18n();
   const [status, setStatus] = useState<Status>('idle');
   const [importError, setImportError] = useState<string | null>(null);
@@ -1034,6 +1037,7 @@ export const ImportDialog = ({
             if (payload) {
               // Notify the source workspace before navigation unmounts its
               // dialog, so onboarding can resume after this successful import.
+              countFeature('import_completed');
               close({ docIds: [], isWorkspaceFile: true });
               handleCreatedWorkspace({ metadata: payload.workspace });
               resolve(payload.workspace);
@@ -1081,7 +1085,8 @@ export const ImportDialog = ({
               : await openFilesWith(acceptType, multiple);
         request.signal.throwIfAborted();
 
-        if (!files || (files.length === 0 && acceptType !== 'Skip')) {
+        if (!files) return;
+        if (files.length === 0 && acceptType !== 'Skip') {
           throw new Error(
             t['com.affine.import.status.failed.message.no-file-selected']()
           );
@@ -1117,6 +1122,7 @@ export const ImportDialog = ({
           ...(report ?? []),
         ]);
         setStatus('success');
+        if (type !== 'dotaffinefile') countFeature('import_completed');
         track.$.importModal.$.import({
           type,
           status: 'success',
@@ -1155,10 +1161,15 @@ export const ImportDialog = ({
   );
 
   const handleComplete = useCallback(() => {
+    importController.current?.abort();
+    setStatus('idle');
+    setCsvFile(null);
+    setImportResult(null);
     close(importResult || undefined);
   }, [importResult, close]);
 
   const handleRetry = () => {
+    setCsvFile(null);
     setStatus('idle');
   };
 
@@ -1169,7 +1180,7 @@ export const ImportDialog = ({
         bytes={csvFile.bytes}
         fileName={csvFile.name}
         workspace={docCollection}
-        onCancel={() => setStatus('idle')}
+        onCancel={handleRetry}
         onImported={job => {
           setImportResult({ docIds: [job.docId], entryId: job.docId });
           setImportReport([
@@ -1177,6 +1188,7 @@ export const ImportDialog = ({
             ...job.warnings,
           ]);
           setStatus('success');
+          countFeature('import_completed');
           track.$.importModal.$.import({
             type: 'csv',
             status: 'success',
@@ -1199,24 +1211,27 @@ export const ImportDialog = ({
     error: <ErrorStatus error={importError} onRetry={handleRetry} />,
   };
 
-  return (
+  const modal = (
     <Modal
       open
       onOpenChange={(open: boolean) => {
-        if (!open) {
-          importController.current?.abort();
-          close(importResult || undefined);
-        }
+        if (!open) handleComplete();
       }}
       width={status === 'csv' ? 760 : 480}
       contentOptions={{
         ['data-testid' as string]: 'import-modal',
+        className: BUILD_CONFIG.isMobileEdition ? style.mobileModal : undefined,
         style: {
           maxHeight: '85vh',
-          maxWidth: '70vw',
+          maxWidth: BUILD_CONFIG.isMobileEdition
+            ? 'calc(100dvw - 20px)'
+            : '70vw',
           minHeight: '126px',
           padding: 0,
-          overflow: status === 'csv' ? 'auto' : 'hidden',
+          overflow:
+            BUILD_CONFIG.isMobileEdition || status === 'csv'
+              ? 'auto'
+              : 'hidden',
           display: 'flex',
           background: cssVarV2('layer/background/primary'),
         },
@@ -1227,9 +1242,24 @@ export const ImportDialog = ({
       withoutCloseButton={status === 'importing'}
       persistent={status === 'importing'}
     >
-      <div className={style.importModalContainer} data-testid="import-dialog">
+      <div
+        className={
+          BUILD_CONFIG.isMobileEdition
+            ? style.mobileImportContainer
+            : style.importModalContainer
+        }
+        data-testid="import-dialog"
+      >
         {statusComponents[status]}
       </div>
     </Modal>
+  );
+
+  if (!renderTrigger) return modal;
+  return (
+    <>
+      {renderTrigger(handleImport)}
+      {status !== 'idle' ? modal : null}
+    </>
   );
 };

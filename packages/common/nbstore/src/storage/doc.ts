@@ -39,6 +39,8 @@ export type DocClocks = Record<string, Date>;
 export interface DocRecord extends DocClock {
   bin: Uint8Array;
   editor?: string;
+  /** A subscription payload containing all updates through its timestamp. */
+  isFullSnapshot?: boolean;
 }
 
 export interface DocDiff extends DocClock {
@@ -71,6 +73,8 @@ export interface DocStorage extends Storage {
   readonly storageType: 'doc';
   readonly isReadonly: boolean;
   readonly spaceId: string;
+  /** Push receipts and individual live updates can skip earlier changes. */
+  readonly requiresVerifiedPull?: boolean;
   /**
    * Get a doc record with latest binary.
    */
@@ -149,33 +153,44 @@ export abstract class DocStorageBase<Opts = {}> implements DocStorage {
 
   constructor(protected readonly options: Opts & DocStorageOptions) {}
 
+  // Compact pending incremental updates into the snapshot once enough updates
+  // accumulate, instead of forcing two blocking storage writes on every cold
+  // note open after a single small edit.
+  private static readonly COMPACT_UPDATE_COUNT = 16;
+  private static readonly COMPACT_UPDATE_BYTES = 64 * 1024;
+
   async getDoc(docId: string) {
     await using _lock = this.isReadonly
       ? undefined
       : await this.lockDocForUpdate(docId);
 
-    const snapshot = await this.getDocSnapshot(docId);
-    const updates = await this.getDocUpdates(docId);
+    const { snapshot, updates } = await this.getDocSnapshotAndUpdates(docId);
 
     if (updates.length) {
       const { timestamp, bin, editor } = await this.squash(
         snapshot ? [snapshot, ...updates] : updates
       );
 
+      // A concurrent legacy compactor can install a newer snapshot between
+      // the two reads. Keep its clock and avoid writing back an older merge.
+      const newerSnapshot = snapshot && snapshot.timestamp > timestamp;
       const newSnapshot = {
         spaceId: this.spaceId,
         docId,
         bin,
-        timestamp,
+        timestamp: newerSnapshot ? snapshot.timestamp : timestamp,
         editor,
       };
 
-      // if is readonly, we will not set the new snapshot
-      if (!this.isReadonly) {
-        await this.setDocSnapshot(newSnapshot, snapshot);
-
-        // always mark updates as merged unless throws
-        await this.markUpdatesMerged(docId, updates);
+      if (
+        !this.isReadonly &&
+        !newerSnapshot &&
+        (!snapshot ||
+          updates.length >= DocStorageBase.COMPACT_UPDATE_COUNT ||
+          updates.reduce((size, u) => size + u.bin.byteLength, 0) >=
+            DocStorageBase.COMPACT_UPDATE_BYTES)
+      ) {
+        await this.persistMergedSnapshot(newSnapshot, snapshot, updates);
       }
 
       return newSnapshot;
@@ -247,6 +262,26 @@ export abstract class DocStorageBase<Opts = {}> implements DocStorage {
 
   protected off(event: string, callback: (...args: any[]) => void): void {
     this.event.off(event, callback);
+  }
+
+  protected async getDocSnapshotAndUpdates(
+    docId: string
+  ): Promise<{ snapshot: DocRecord | null; updates: DocRecord[] }> {
+    // Legacy bridges install a snapshot before removing its inputs. Read the
+    // inputs first so a concurrent compaction can only repeat Yjs updates.
+    const updates = await this.getDocUpdates(docId);
+    const snapshot = await this.getDocSnapshot(docId);
+    return { snapshot, updates };
+  }
+
+  protected async persistMergedSnapshot(
+    merged: DocRecord,
+    snapshot: DocRecord | null,
+    updates: DocRecord[]
+  ) {
+    if (await this.setDocSnapshot(merged, snapshot)) {
+      await this.markUpdatesMerged(merged.docId, updates);
+    }
   }
 
   /**

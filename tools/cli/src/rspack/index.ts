@@ -8,12 +8,14 @@ import { getBuildConfig } from '@nota-tools/utils/build-config';
 import { Path, ProjectRoot } from '@nota-tools/utils/path';
 import { Package } from '@nota-tools/utils/workspace';
 import rspack, {
+  type Compiler,
   type Configuration as RspackConfiguration,
 } from '@rspack/core';
 import { VanillaExtractPlugin } from '@vanilla-extract/webpack-plugin';
 import cssnano from 'cssnano';
 import { compact, merge } from 'lodash-es';
 
+import { mobileFonts } from '../postcss/mobile-fonts.js';
 import { queuedashScopePostcssPlugin } from '../postcss/queuedash-scope.js';
 import { productionCacheGroups } from '../rspack-shared/cache-group.js';
 import {
@@ -24,15 +26,20 @@ import {
 const require = createRequire(import.meta.url);
 
 /**
- * Production source maps. The packaged Electron app strips `*.map` (see
- * forge.config.mjs `ignore`), so generating them only slows the build and
- * bloats the CI artifact. Keep them for web builds, or opt in for Electron
- * with `NOTA_SOURCEMAP=true`.
+ * Production source maps. Packaged Electron and Capacitor native mobile apps
+ * do not ship `*.map` debugging artifacts, so generating them only slows the
+ * build and bloats the APK/IPA/CI artifacts. Keep them for web builds, or opt
+ * in with `NOTA_SOURCEMAP=true`.
  */
-function productionDevtool(buildConfig: { isElectron: boolean }) {
+function productionDevtool(buildConfig: {
+  isElectron: boolean;
+  isNative: boolean;
+}) {
   if (process.env.NOTA_SOURCEMAP === 'true') return 'source-map' as const;
   if (process.env.NOTA_SOURCEMAP === 'false') return false as const;
-  return buildConfig.isElectron ? (false as const) : ('source-map' as const);
+  return buildConfig.isElectron || buildConfig.isNative
+    ? (false as const)
+    : ('source-map' as const);
 }
 
 function cacheEnabled() {
@@ -137,6 +144,7 @@ export function createHTMLTargetConfig(
   );
 
   const buildConfig = getBuildConfigFromEnv(pkg);
+  const useModernFonts = buildConfig.isMobileEdition || buildConfig.isElectron;
 
   console.log(
     `Building [${pkg.name}] for [${buildConfig.appBuildType}] channel in [${buildConfig.debug ? 'development' : 'production'}] mode.`
@@ -196,6 +204,25 @@ export function createHTMLTargetConfig(
           '@preact',
           'signals-core'
         ).value,
+        ...(buildConfig.isMobileEdition
+          ? (() => {
+              const mobileStub = ProjectRoot.join(
+                'packages',
+                'frontend',
+                'core',
+                'src',
+                'blocksuite',
+                'mobile-disabled-stubs.ts'
+              ).value;
+              return {
+                '@nota/core/blocksuite/ai/effects/editor$': mobileStub,
+                '@nota/core/blocksuite/block-suite-editor/register-templates$':
+                  mobileStub,
+                '@nota/core/blocksuite/view-extensions/ai$': mobileStub,
+                '@nota/core/blocksuite/view-extensions/electron$': mobileStub,
+              };
+            })()
+          : {}),
       },
     },
     //#endregion
@@ -284,6 +311,18 @@ export function createHTMLTargetConfig(
               test: /\.(png|jpg|gif|svg|webp|mp4|zip)$/,
               type: 'asset/resource',
             },
+            // CopyRspackPlugin already ships these at /fonts for BlockSuite.
+            ...(useModernFonts
+              ? [
+                  {
+                    test: /\.woff2$/,
+                    include: new Package('@nota/core').join('public/fonts')
+                      .value,
+                    type: 'asset/resource',
+                    generator: { filename: 'fonts/[name][ext]', emit: false },
+                  },
+                ]
+              : []),
             { test: /\.(ttf|eot|woff|woff2)$/, type: 'asset/resource' },
             { test: /\.txt$/, type: 'asset/source' },
             { test: /\.inline\.svg$/, type: 'asset/inline' },
@@ -319,6 +358,7 @@ export function createHTMLTargetConfig(
                               : []),
                           ]
                         : [
+                            ...(useModernFonts ? [mobileFonts] : []),
                             cssnano({
                               preset: ['default', { convertValues: false }],
                             }),
@@ -339,6 +379,31 @@ export function createHTMLTargetConfig(
     plugins: compact([
       SHOW_PROGRESS && new rspack.ProgressPlugin(),
       ...createHTMLPlugins(buildConfig, htmlConfig),
+      buildConfig.mobileUpdateFeedUrl && {
+        apply(compiler: Compiler) {
+          compiler.hooks.thisCompilation.tap(
+            'NotaMobileUpdates',
+            compilation => {
+              compilation.hooks.processAssets.tap('NotaMobileUpdates', () => {
+                const stamp = {
+                  schema: 1,
+                  platform: buildConfig.distribution,
+                  channel: buildConfig.mobileUpdateChannel,
+                  appId: buildConfig.mobileUpdateAppId,
+                  nativeBuild: buildConfig.mobileUpdateNativeBuild,
+                  sequence: buildConfig.mobileUpdateSequence,
+                  publicKey: buildConfig.mobileUpdatePublicKey,
+                  feedUrl: buildConfig.mobileUpdateFeedUrl,
+                };
+                compilation.emitAsset(
+                  'nota-mobile-update.json',
+                  new rspack.sources.RawSource(JSON.stringify(stamp))
+                );
+              });
+            }
+          );
+        },
+      },
       new rspack.DefinePlugin({
         'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV),
         ...Object.entries(buildConfig).reduce(
@@ -362,6 +427,16 @@ export function createHTMLTargetConfig(
             {
               // copy the shared public assets into dist
               from: new Package('@nota/core').join('public').value,
+              ...(buildConfig.isNative || buildConfig.isElectron
+                ? {
+                    globOptions: {
+                      ignore: [
+                        '**/static/templates/**',
+                        '**/imgs/screenshot*.png',
+                      ],
+                    },
+                  }
+                : {}),
             },
           ],
         }),
@@ -405,14 +480,15 @@ export function createHTMLTargetConfig(
       runtimeChunk: { name: 'runtime' },
       splitChunks: {
         chunks: 'all',
-        minSize: 1,
+        minSize: 30_000,
         minChunks: 1,
-        maxInitialRequests: Number.MAX_SAFE_INTEGER,
-        maxAsyncRequests: Number.MAX_SAFE_INTEGER,
+        maxInitialRequests: 25,
+        maxAsyncRequests: 30,
         cacheGroups: {
           ...productionCacheGroups,
-          // Rspack tends to pull async node_modules into the initial vendor chunk
-          // when `vendor` is configured as `chunks: 'all'`.
+          // Keep initial shared node_modules scoped to modules actually shared
+          // across entries, instead of forcing a single monolithic vendor chunk
+          // onto lightweight entries like shell.html and background-worker.html.
           vendor: {
             ...productionCacheGroups.vendor,
             chunks: 'initial',

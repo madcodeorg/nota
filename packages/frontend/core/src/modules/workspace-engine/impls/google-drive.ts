@@ -7,6 +7,7 @@ import {
   type DocStorage,
   type ListedBlobRecord,
 } from '@nota/nbstore';
+import type { WrappedWorkspaceKey } from '@nota/nbstore/e2ee';
 import {
   driveQueryValue,
   GoogleDriveConnection,
@@ -41,6 +42,13 @@ import type {
   WorkspaceProfileInfo,
 } from '../../workspace';
 import { WorkspaceImpl } from '../../workspace/impls/workspace';
+import {
+  createDriveEnvelope,
+  driveManifestPrefix,
+  encryptedDriveId,
+  readDriveKey,
+  unlockDriveKey,
+} from './google-drive-keys';
 import { getWorkspaceProfileWorker } from './out-worker';
 import {
   dedupeWorkspaceIds,
@@ -61,6 +69,7 @@ type GoogleDriveWorkerTokens = GoogleDriveTokens;
 type GoogleDriveWorkspaceMeta = {
   id: string;
   accountId?: string;
+  envelope?: WrappedWorkspaceKey;
   syncPaused?: boolean;
   hidden?: boolean;
   name?: string;
@@ -158,6 +167,56 @@ export function setGoogleDriveWorkspaceSyncPaused(
     ...current,
     [id]: { ...current[id], id, syncPaused: paused },
   }));
+  const channel = new BroadcastChannel(
+    GOOGLE_DRIVE_WORKSPACE_CHANGED_BROADCAST_CHANNEL_KEY
+  );
+  channel.postMessage(id);
+  channel.close();
+}
+
+export async function getGoogleDriveWorkspaceKey(
+  id: string,
+  accountId: string
+) {
+  const meta = getGoogleDriveWorkspaceMetadata()[id];
+  if (
+    !encryptedDriveId.test(id) ||
+    meta?.accountId !== accountId ||
+    !meta.envelope ||
+    meta.hidden
+  )
+    return null;
+  return readDriveKey({ accountId, workspaceId: id }, meta.envelope);
+}
+
+export function lockedDriveWorkspaces(accountId: string) {
+  const unlocked = new Set(getGoogleDriveWorkspaceIds());
+  return Object.values(getGoogleDriveWorkspaceMetadata()).filter(
+    meta =>
+      meta.accountId === accountId &&
+      encryptedDriveId.test(meta.id) &&
+      meta.envelope &&
+      !meta.hidden &&
+      !unlocked.has(meta.id)
+  );
+}
+
+export async function unlockGoogleDriveWorkspace(
+  id: string,
+  accountId: string,
+  code: string
+) {
+  const meta = getGoogleDriveWorkspaceMetadata()[id];
+  if (
+    !encryptedDriveId.test(id) ||
+    meta?.accountId !== accountId ||
+    !meta.envelope ||
+    meta.hidden
+  ) {
+    throw new Error('Connect the Google account that owns this workspace.');
+  }
+  await unlockDriveKey({ accountId, workspaceId: id }, meta.envelope, code);
+  setGoogleDriveWorkspaceIds(ids => [...ids, id]);
   const channel = new BroadcastChannel(
     GOOGLE_DRIVE_WORKSPACE_CHANGED_BROADCAST_CHANNEL_KEY
   );
@@ -378,13 +437,22 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
       throw new Error(
         'Google workspace owner changed. Metadata was not uploaded.'
       );
-    const name = this.workspaceMetaName(meta.id);
-    const content = new TextEncoder().encode(JSON.stringify(meta));
+    const encrypted = encryptedDriveId.test(meta.id);
+    if (encrypted && !meta.envelope)
+      throw new Error('Missing Drive key envelope.');
+    const name = encrypted
+      ? driveManifestPrefix + meta.id + '.json'
+      : this.workspaceMetaName(meta.id);
+    const content = new TextEncoder().encode(
+      JSON.stringify(encrypted ? { envelope: meta.envelope } : meta)
+    );
     const existing = await this.driveConnection.searchFiles(
       `name = '${driveQueryValue(name)}' and trashed = false`
     );
 
     if (existing.length > 0) {
+      // Key manifests are immutable. A retry must never overwrite another key.
+      if (encrypted) return;
       await this.driveConnection.updateFile(
         existing[0].id,
         content,
@@ -399,30 +467,51 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
   private async listRemoteWorkspaceMetas(): Promise<
     GoogleDriveWorkspaceMeta[]
   > {
-    const files = await this.driveConnection.searchFiles(
-      `name contains '_meta.json' and trashed = false`
-    );
+    const [legacy, encrypted] = await Promise.all([
+      this.driveConnection.searchFiles(
+        `name contains '_meta.json' and trashed = false`
+      ),
+      this.driveConnection.searchFiles(
+        `name contains '${driveManifestPrefix}' and trashed = false`
+      ),
+    ]);
+    const files = [...legacy, ...encrypted];
 
     const metas: GoogleDriveWorkspaceMeta[] = [];
 
     for (const file of files) {
-      const match = /^ws_(.+)_meta\.json$/.exec(file.name);
-      if (!match) {
+      const isManifest =
+        file.name.startsWith(driveManifestPrefix) &&
+        file.name.endsWith('.json');
+      const workspaceId = isManifest
+        ? file.name.slice(driveManifestPrefix.length, -5)
+        : /^ws_(.+)_meta\.json$/.exec(file.name)?.[1];
+      if (!workspaceId || isManifest !== encryptedDriveId.test(workspaceId))
         continue;
-      }
-
-      const workspaceId = match[1];
       try {
         const content = await this.driveConnection.downloadFile(file.id);
         const parsed = JSON.parse(
           new TextDecoder().decode(content)
         ) as Partial<GoogleDriveWorkspaceMeta>;
+        const envelope = parsed.envelope;
+        if (
+          isManifest &&
+          (!envelope ||
+            envelope.version !== 1 ||
+            envelope.keyVersion !== 1 ||
+            typeof envelope.ivBase64 !== 'string' ||
+            envelope.ivBase64.length !== 16 ||
+            typeof envelope.ciphertextBase64 !== 'string' ||
+            envelope.ciphertextBase64.length !== 64)
+        )
+          continue;
         const modifiedAt = file.modifiedTime ?? new Date().toISOString();
         metas.push({
           id: workspaceId,
           accountId: this.googleAuthService.session.userInfo$.value?.sub,
-          name: parsed.name,
-          avatar: parsed.avatar,
+          ...(isManifest
+            ? { envelope }
+            : { name: parsed.name, avatar: parsed.avatar }),
           createdAt: parsed.createdAt ?? modifiedAt,
           updatedAt: parsed.updatedAt ?? modifiedAt,
         });
@@ -453,6 +542,8 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
         for (const meta of Object.values(getGoogleDriveWorkspaceMetadata())) {
           if (
             meta.accountId === accountId &&
+            (!encryptedDriveId.test(meta.id) ||
+              getGoogleDriveWorkspaceIds().includes(meta.id)) &&
             !meta.hidden &&
             !meta.syncPaused &&
             !remote.some(item => item.id === meta.id)
@@ -471,19 +562,22 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
           (!getGoogleDriveWorkspaceOwner(meta.id) ||
             getGoogleDriveWorkspaceOwner(meta.id) === accountId)
       );
-      setGoogleDriveWorkspaceIds(ids => [
-        ...ids,
-        ...accepted.map(meta => meta.id),
-      ]);
       setGoogleDriveWorkspaceMetadata(current => ({
         ...current,
         ...Object.fromEntries(
           accepted.map(meta => [
             meta.id,
-            { ...meta, syncPaused: current[meta.id]?.syncPaused },
+            current[meta.id]?.envelope
+              ? current[meta.id]
+              : { ...meta, syncPaused: current[meta.id]?.syncPaused },
           ])
         ),
       }));
+      // A locked remote must not open a blank editable local workspace.
+      setGoogleDriveWorkspaceIds(ids => [
+        ...ids,
+        ...accepted.filter(meta => !meta.envelope).map(meta => meta.id),
+      ]);
     } catch (error) {
       logger.error('Failed to sync Google Drive workspace index', error);
     } finally {
@@ -504,7 +598,7 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
       throw new Error(
         'Connect Google Drive before creating a synced workspace.'
       );
-    const id = nanoid();
+    const id = 'gd1-' + nanoid();
 
     // Initialise local storage for the new workspace
     const docStorage = new this.DocStorageType({
@@ -566,6 +660,7 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
         );
       const workspaceMeta = {
         ...this.workspaceMetaFromDocCollection(id, docCollection),
+        envelope: await createDriveEnvelope({ workspaceId: id, accountId }),
         accountId,
       };
       docList.add(docCollection.doc);
@@ -585,11 +680,11 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
           'Google account changed while copying. Original workspace retained.'
         );
       // Persist workspace id locally
-      setGoogleDriveWorkspaceIds(ids => [...ids, id]);
       setGoogleDriveWorkspaceMetadata(current => ({
         ...current,
         [id]: workspaceMeta,
       }));
+      setGoogleDriveWorkspaceIds(ids => [...ids, id]);
 
       try {
         await this.withDriveConnection(async () => {
@@ -702,8 +797,13 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
 
   getEngineWorkerInitOptions(workspaceId: string): WorkerInitOptions {
     const accountId = getGoogleDriveWorkspaceOwner(workspaceId);
+    const encryptionMode = encryptedDriveId.test(workspaceId)
+      ? 'e2ee'
+      : 'plaintext';
     const tokens = this.getGoogleTokens();
+    // Encrypted workers receive tokens only after the device key is restored.
     const allowedTokens =
+      encryptionMode === 'plaintext' &&
       accountId &&
       tokens?.accountId === accountId &&
       !isGoogleDriveWorkspaceSyncPaused(workspaceId)
@@ -776,6 +876,7 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
               type: 'workspace',
               deviceId: getGoogleDriveDeviceId(),
               accountId,
+              encryptionMode,
               tokens: allowedTokens,
             },
           },
@@ -784,6 +885,7 @@ export class GoogleDriveWorkspaceFlavourProvider implements WorkspaceFlavourProv
             opts: {
               id: workspaceId,
               accountId,
+              encryptionMode,
               tokens: allowedTokens,
             },
           },

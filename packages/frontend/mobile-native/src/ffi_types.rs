@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use nota_nbstore::{
   Blob as NbBlob, Data, DocClock as NbDocClock, DocRecord as NbDocRecord, DocUpdate as NbDocUpdate,
   ListedBlob as NbListedBlob, SetBlob as NbSetBlob,
-  indexer::{NativeBlockInfo, NativeCrawlResult, NativeMatch, NativeSearchHit},
+  indexer::{NativeMatch, NativeSearchHit},
 };
 
 use crate::{
@@ -177,37 +177,11 @@ pub struct BlockInfo {
   pub additional: Option<String>,
 }
 
-impl From<NativeBlockInfo> for BlockInfo {
-  fn from(value: NativeBlockInfo) -> Self {
-    Self {
-      block_id: value.block_id,
-      flavour: value.flavour,
-      content: value.content,
-      blob: value.blob,
-      ref_doc_id: value.ref_doc_id,
-      ref_info: value.ref_info,
-      parent_flavour: value.parent_flavour,
-      parent_block_id: value.parent_block_id,
-      additional: value.additional,
-    }
-  }
-}
-
 #[derive(uniffi::Record)]
 pub struct CrawlResult {
   pub blocks: Vec<BlockInfo>,
   pub title: String,
   pub summary: String,
-}
-
-impl From<NativeCrawlResult> for CrawlResult {
-  fn from(value: NativeCrawlResult) -> Self {
-    Self {
-      blocks: value.blocks.into_iter().map(Into::into).collect(),
-      title: value.title,
-      summary: value.summary,
-    }
-  }
 }
 
 #[derive(uniffi::Record)]

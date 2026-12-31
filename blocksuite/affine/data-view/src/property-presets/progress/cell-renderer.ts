@@ -69,7 +69,11 @@ export class ProgressCell extends BaseCellRenderer<number, number> {
     disposables.addFromEvent(this._progressBg, 'pointerdown', this.startDrag);
 
     disposables.addFromEvent(window, 'keydown', evt => {
-      if (!this.isEditing$.value) {
+      if (
+        !this.isEditing$.value ||
+        this.closest('[inert]') ||
+        this.closest('editor-host')?.event.active === false
+      ) {
         return;
       }
       if (evt.key === 'ArrowDown' || evt.key === 'ArrowLeft') {
@@ -131,15 +135,17 @@ export class ProgressCell extends BaseCellRenderer<number, number> {
               style=${bgStyles}
             >
               <div class="${progressFgStyle}" style=${fgStyles}></div>
-              ${this.isEditing$.value
-                ? html` <div
-                    class="${progressDragHandleStyle}"
-                    data-testid="progress-drag-handle"
-                    style=${styleMap({
-                      left: `calc(${progress}% - 3px)`,
-                    })}
-                  ></div>`
-                : ''}
+              ${
+                this.isEditing$.value
+                  ? html` <div
+                      class="${progressDragHandleStyle}"
+                      data-testid="progress-drag-handle"
+                      style=${styleMap({
+                        left: `calc(${progress}% - 3px)`,
+                      })}
+                    ></div>`
+                  : ''
+              }
             </div>
           </div>
           <span class="${progressNumberStyle}" data-testid="progress"

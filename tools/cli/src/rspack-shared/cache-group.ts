@@ -3,6 +3,12 @@ function testPackageName(regexp: RegExp): (module: any) => boolean {
     module.nameForCondition && regexp.test(module.nameForCondition());
 }
 
+// Heavy on-demand packages that should stay in dedicated lazy chunks so they
+// never inflate core/initial chunks, while small async packages coalesce cleanly
+// instead of exploding startup into 200+ tiny concurrent chunk fetches.
+const HEAVY_ASYNC_VENDOR_RE =
+  /[\\/]node_modules[\\/](mermaid|@mermaid-js|pdfmake|@shikijs|cytoscape|katex|mammoth|recharts|lottie-web|@lottiefiles|parse5|jszip|@vanilla-extract)[\\/]/;
+
 // https://hackernoon.com/the-100-correct-way-to-split-your-chunks-with-webpack-f8a9df5b7758
 export const productionCacheGroups = {
   i18n: {
@@ -19,7 +25,19 @@ export const productionCacheGroups = {
     enforce: true,
   },
   asyncVendor: {
-    test: /[\\/]node_modules[\\/]/,
+    test: (module: any) => {
+      const modulePath =
+        module?.nameForCondition?.() || module?.context || module?.resource;
+      if (!modulePath || typeof modulePath !== 'string') {
+        return false;
+      }
+      // Keep Shiki's per-language and per-theme dynamic imports as small
+      // on-demand chunks instead of collapsing ~200 languages into one 9 MB chunk.
+      if (/[\\/]@shikijs[\\/](langs|themes)[\\/]/.test(modulePath)) {
+        return false;
+      }
+      return HEAVY_ASYNC_VENDOR_RE.test(modulePath);
+    },
     name(module: any) {
       const modulePath =
         module?.nameForCondition?.() || module?.context || module?.resource;
@@ -28,21 +46,18 @@ export const productionCacheGroups = {
         return 'app-async';
       }
 
-      // monorepo linked in node_modules, so it's not a npm package
-      if (!modulePath.includes('node_modules')) {
-        return `app-async`;
-      }
       const name = modulePath.match(
         /[\\/]node_modules[\\/](.*?)([\\/]|$)/
       )?.[1];
-      return `npm-async-${name}`;
+      return name ? `npm-async-${name}` : 'app-async';
     },
-    priority: Number.MAX_SAFE_INTEGER,
+    priority: 500,
     chunks: 'async' as const,
   },
   blocksuite: {
     name: `npm-blocksuite`,
     test: testPackageName(/[\\/]node_modules[\\/](@blocksuite)[\\/]/),
+    chunks: 'async' as const,
     priority: 200,
     enforce: true,
   },
@@ -79,10 +94,10 @@ export const productionCacheGroups = {
     enforce: true,
   },
   vendor: {
-    name: 'vendor',
     test: /[\\/]node_modules[\\/]/,
+    minChunks: 2,
     priority: 190,
-    enforce: true,
+    reuseExistingChunk: true,
   },
   styles: {
     name: 'styles',

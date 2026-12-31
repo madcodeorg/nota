@@ -1,3 +1,4 @@
+import type { MobileHistoryPlugin } from '@nota/mobile-shared/nbstore/history';
 import type { CrawlResult, DocIndexedClock } from '@nota/nbstore';
 
 export interface Blob {
@@ -28,7 +29,7 @@ export interface DocClock {
   timestamp: number;
 }
 
-export interface NbStorePlugin {
+export interface NbStorePlugin extends MobileHistoryPlugin {
   connect: (options: {
     id: string;
     spaceId: string;

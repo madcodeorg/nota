@@ -1,18 +1,21 @@
 import './setup';
 
-import { Telemetry } from '@nota/core/components/telemetry';
-import { bindNativeDBApis } from '@nota/nbstore/sqlite';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { App } from './app';
-import { NbStoreNativeDBApis } from './plugins/nbstore';
+import { getOrCreateNbstoreWorker } from './nbstore-worker-boot';
 
-bindNativeDBApis(NbStoreNativeDBApis);
+async function mountApp() {
+  // Spawn the nbstore worker immediately so it boots in parallel with the app bundle.
+  getOrCreateNbstoreWorker();
 
-function mountApp() {
-  // oxlint-disable-next-line no-non-null-assertion
+  // oxlint-disable-next-line @typescript-eslint/no-non-null-assertion
   const root = document.getElementById('app')!;
+  const [{ Telemetry }, { App }] = await Promise.all([
+    import('@nota/core/components/telemetry'),
+    import('./app'),
+  ]);
+
   createRoot(root).render(
     <StrictMode>
       <Telemetry />
@@ -21,8 +24,6 @@ function mountApp() {
   );
 }
 
-try {
-  mountApp();
-} catch (err) {
+mountApp().catch(err => {
   console.error('Failed to bootstrap app', err);
-}
+});

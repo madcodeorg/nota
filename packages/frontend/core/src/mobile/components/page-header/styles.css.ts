@@ -1,15 +1,28 @@
-import { cssVarV2 } from '@toeverything/theme/v2';
 import { createVar, style } from '@vanilla-extract/css';
 
 export const root = style({
   width: '100%',
   position: 'fixed',
   top: 0,
-  zIndex: 1,
-  backgroundColor: cssVarV2('layer/background/secondary'),
+  zIndex: 10,
+  backgroundColor: 'var(--affine-background-primary-color)',
+  borderBottom: '1px solid var(--affine-border-color)',
+});
+export const rootTablet = style({
+  position: 'sticky',
 });
 export const headerSpacer = style({
   height: 44,
+});
+// If the toolbar disappears during a focus change, restore the navigation row
+// immediately. The SafeArea parents of the row and its spacer stay in place.
+export const collapseWhileTyping = style({
+  selectors: {
+    'body:has(affine-keyboard-toolbar affine-keyboard-tool-panel[data-keyboard-visible]) &':
+      {
+        display: 'none',
+      },
+  },
 });
 export const inner = style({
   height: 44,
@@ -51,7 +64,7 @@ export const spacer = style({
 export const prefix = style({
   display: 'flex',
   alignItems: 'center',
-  gap: 0,
+  gap: 4,
 });
 export const suffix = style({
   display: 'flex',

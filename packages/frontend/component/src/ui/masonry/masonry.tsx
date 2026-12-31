@@ -130,6 +130,8 @@ export const Masonry = forwardRef<MasonryRef, MasonryProps>(function Masonry(
     return groups.find(group => group.id === stickyGroupId);
   }, [groups, stickyGroupId]);
 
+  const rafIdRef = useRef<number | null>(null);
+
   const updateActiveMap = useCallback(
     (layoutMap: Map<MasonryItem['id'], MasonryItemXYWH>, _scrollY?: number) => {
       if (!virtualScroll) return;
@@ -137,19 +139,44 @@ export const Masonry = forwardRef<MasonryRef, MasonryProps>(function Masonry(
       const rootEl = rootRef.current;
       if (!rootEl) return;
 
-      requestAnimationFrame(() => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
+
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
         const scrollY = _scrollY ?? rootEl.scrollTop;
-        const activeMap = calcActive({
+        const nextActiveMap = calcActive({
           viewportHeight: rootEl.clientHeight,
           scrollY,
           layoutMap,
           preloadHeight,
         });
-        setActiveMap(activeMap);
+        setActiveMap(prev => {
+          if (prev.size === nextActiveMap.size) {
+            let same = true;
+            for (const [k, v] of nextActiveMap) {
+              if (prev.get(k) !== v) {
+                same = false;
+                break;
+              }
+            }
+            if (same) return prev;
+          }
+          return nextActiveMap;
+        });
       });
     },
     [preloadHeight, virtualScroll]
   );
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
+    };
+  }, []);
 
   const calculateLayout = useCallback(() => {
     const rootEl = rootRef.current;
@@ -229,8 +256,9 @@ export const Masonry = forwardRef<MasonryRef, MasonryProps>(function Masonry(
           onStickyGroupChange?.(stickyGroupId);
         }
       }, 50);
-      rootEl.addEventListener('scroll', handler);
+      rootEl.addEventListener('scroll', handler, { passive: true });
       return () => {
+        handler.cancel();
         rootEl.removeEventListener('scroll', handler);
       };
     }

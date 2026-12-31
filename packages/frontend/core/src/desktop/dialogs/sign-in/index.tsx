@@ -29,8 +29,8 @@ export const SignInDialog = ({
         ['data-testid' as string]: 'auth-modal',
         style: {
           padding: '44px 40px 20px',
-          minHeight: 550,
-          maxHeight: 650,
+          maxHeight: 'min(90dvh, 700px)',
+          overflowY: 'auto',
         },
       }}
     >

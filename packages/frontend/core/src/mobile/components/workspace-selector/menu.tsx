@@ -1,14 +1,14 @@
 import {
-  AccountIcon,
   CloseIcon,
   CollaborationIcon,
   DeleteIcon,
   MoreHorizontalIcon,
-  SelfhostIcon,
+  PlusIcon,
   SignOutIcon,
 } from '@blocksuite/icons/rc';
 import { Divider, IconButton, Menu, MenuItem } from '@nota/component';
 import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
+import { useAttachmentSyncStatus } from '@nota/core/components/hooks/use-attachment-sync-status';
 import { useNavigateHelper } from '@nota/core/components/hooks/use-navigate-helper';
 import { useWorkspaceInfo } from '@nota/core/components/hooks/use-workspace-info';
 import { WorkspaceAvatar } from '@nota/core/components/workspace-avatar';
@@ -20,12 +20,21 @@ import {
 } from '@nota/core/modules/cloud';
 import { GlobalDialogService } from '@nota/core/modules/dialogs';
 import { GlobalContextService } from '@nota/core/modules/global-context';
+import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import {
   type WorkspaceMetadata,
+  WorkspaceService,
   WorkspacesService,
 } from '@nota/core/modules/workspace';
+import { isServerBackedWorkspaceFlavour } from '@nota/core/modules/workspace/metadata';
+import { isGoogleDriveWorkspaceSyncPaused } from '@nota/core/modules/workspace-engine/impls/google-drive';
 import { useI18n } from '@nota/i18n';
-import { FrameworkScope, useLiveData, useService } from '@nota/infra';
+import {
+  FrameworkScope,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from '@nota/infra';
 import clsx from 'clsx';
 import { type HTMLAttributes, useCallback, useMemo } from 'react';
 
@@ -39,6 +48,10 @@ const WorkspaceItem = ({
   const info = useWorkspaceInfo(workspace);
   const name = info?.name;
   const isOwner = info?.isOwner;
+  const current = useServiceOptional(WorkspaceService)?.workspace;
+  const files = useAttachmentSyncStatus(
+    current?.id === workspace.id ? current : null
+  );
 
   return (
     <li className={styles.wsItem}>
@@ -52,7 +65,12 @@ const WorkspaceItem = ({
           name={name}
           colorfulFallback
         />
-        <div className={styles.wsName}>{name}</div>
+        <div className={styles.wsName}>
+          {name}
+          {files?.warning ? (
+            <div className={styles.fileStatus}>{files.label}</div>
+          ) : null}
+        </div>
         {!isOwner ? <CollaborationIcon fontSize={24} /> : null}
       </button>
     </li>
@@ -62,8 +80,6 @@ const WorkspaceItem = ({
 interface WorkspaceListProps {
   items: WorkspaceMetadata[];
   onClick: (workspace: WorkspaceMetadata) => void;
-  onSettingClick?: (workspace: WorkspaceMetadata) => void;
-  onEnableCloudClick?: (meta: WorkspaceMetadata) => void;
 }
 export const WorkspaceList = (props: WorkspaceListProps) => {
   const workspaceList = props.items;
@@ -77,25 +93,12 @@ export const WorkspaceList = (props: WorkspaceListProps) => {
   ));
 };
 
-const CloudSignIn = ({ onClick }: { onClick: () => void }) => {
-  const t = useI18n();
-  return (
-    <li className={styles.wsItem}>
-      <button className={styles.wsCard} onClick={onClick}>
-        <div className={styles.signInIcon}>
-          <AccountIcon />
-        </div>
-        <div className={styles.wsName}>{t['Sign in']()}</div>
-      </button>
-    </li>
-  );
-};
-
 const WorkspaceServerInfo = ({
   server,
   name,
   account,
   accountStatus,
+  statusLabel,
   onDeleteServer,
   onSignOut,
 }: {
@@ -103,26 +106,30 @@ const WorkspaceServerInfo = ({
   name: string;
   account?: AuthAccountInfo | null;
   accountStatus?: 'authenticated' | 'unauthenticated';
+  statusLabel?: string | null;
   onDeleteServer?: () => void;
   onSignOut?: () => void;
 }) => {
   const t = useI18n();
-  const isCloud = server !== 'local';
+  const isCloud = server !== 'local' && server !== 'google-drive';
   const accountEmail = account?.email ?? null;
 
   const menuItems = useMemo(
     () =>
       [
-        server !== 'nota-cloud' && server !== 'local' && (
-          <MenuItem
-            prefixIcon={<DeleteIcon />}
-            type="danger"
-            key="delete-server"
-            onClick={onDeleteServer}
-          >
-            {t['com.affine.server.delete']()}
-          </MenuItem>
-        ),
+        onDeleteServer &&
+          server !== 'nota-cloud' &&
+          server !== 'local' &&
+          server !== 'google-drive' && (
+            <MenuItem
+              prefixIcon={<DeleteIcon />}
+              type="danger"
+              key="delete-server"
+              onClick={onDeleteServer}
+            >
+              {t['com.affine.server.delete']()}
+            </MenuItem>
+          ),
         accountStatus === 'authenticated' && (
           <MenuItem
             prefixIcon={<SignOutIcon />}
@@ -140,8 +147,10 @@ const WorkspaceServerInfo = ({
   return (
     <div className={styles.serverInfo}>
       <div className={styles.serverName}>{name}</div>
-      {isCloud && accountEmail ? (
-        <div className={styles.serverAccount}>- {accountEmail}</div>
+      {statusLabel ? (
+        <div className={styles.serverAccount}>&nbsp;- {statusLabel}</div>
+      ) : isCloud && accountEmail ? (
+        <div className={styles.serverAccount}>&nbsp;- {accountEmail}</div>
       ) : null}
       <div className={styles.spaceX} />
       {menuItems.length ? (
@@ -156,13 +165,9 @@ const WorkspaceServerInfo = ({
 const LocalWorkspaces = ({
   workspaces,
   onClickWorkspace,
-  onClickWorkspaceSetting,
-  onClickEnableCloud,
 }: {
   workspaces: WorkspaceMetadata[];
   onClickWorkspace: (workspaceMetadata: WorkspaceMetadata) => void;
-  onClickWorkspaceSetting?: (workspaceMetadata: WorkspaceMetadata) => void;
-  onClickEnableCloud?: (meta: WorkspaceMetadata) => void;
 }) => {
   const t = useI18n();
   if (workspaces.length === 0) {
@@ -174,12 +179,66 @@ const LocalWorkspaces = ({
         server="local"
         name={t['com.affine.workspaceList.workspaceListType.local']()}
       />
-      <WorkspaceList
-        items={workspaces}
-        onClick={onClickWorkspace}
-        onSettingClick={onClickWorkspaceSetting}
-        onEnableCloudClick={onClickEnableCloud}
+      <WorkspaceList items={workspaces} onClick={onClickWorkspace} />
+    </>
+  );
+};
+
+const GoogleDriveWorkspaces = ({
+  workspaces,
+  userEmail,
+  connected,
+  onClickWorkspace,
+  onCreateSynced,
+  onConnectDrive,
+}: {
+  workspaces: WorkspaceMetadata[];
+  userEmail?: string | null;
+  connected: boolean;
+  onClickWorkspace: (workspaceMetadata: WorkspaceMetadata) => void;
+  onCreateSynced: () => void;
+  onConnectDrive: () => void;
+}) => {
+  if (!connected && workspaces.length === 0) {
+    return null;
+  }
+
+  const allPaused =
+    workspaces.length > 0 &&
+    workspaces.every(ws => isGoogleDriveWorkspaceSyncPaused(ws.id));
+  const statusLabel = connected
+    ? allPaused
+      ? `${userEmail ?? 'Connected'} (paused)`
+      : (userEmail ?? 'Connected')
+    : 'Offline cache';
+
+  return (
+    <>
+      <WorkspaceServerInfo
+        server="google-drive"
+        name="Google Drive"
+        statusLabel={statusLabel}
       />
+      {workspaces.length > 0 ? (
+        <WorkspaceList items={workspaces} onClick={onClickWorkspace} />
+      ) : (
+        <button
+          type="button"
+          className={styles.driveActionButton}
+          onClick={onCreateSynced}
+        >
+          Create synced workspace
+        </button>
+      )}
+      {!connected && workspaces.length > 0 ? (
+        <button
+          type="button"
+          className={styles.driveActionButton}
+          onClick={onConnectDrive}
+        >
+          Reconnect Google Drive
+        </button>
+      ) : null}
     </>
   );
 };
@@ -188,16 +247,16 @@ const CloudWorkSpaceList = ({
   server,
   workspaces,
   onClickWorkspace,
-  onClickEnableCloud,
 }: {
   server: Server;
   workspaces: WorkspaceMetadata[];
   onClickWorkspace: (workspaceMetadata: WorkspaceMetadata) => void;
-  onClickEnableCloud?: (meta: WorkspaceMetadata) => void;
 }) => {
   const globalContextService = useService(GlobalContextService);
   const globalDialogService = useService(GlobalDialogService);
-  const serverName = useLiveData(server.config$.selector(c => c.serverName));
+  const serverName = useLiveData(
+    useMemo(() => server.config$.selector(c => c.serverName), [server.config$])
+  );
   const authService = useService(AuthService);
   const serversService = useService(ServersService);
   const account = useLiveData(authService.session.account$);
@@ -247,54 +306,39 @@ const CloudWorkSpaceList = ({
         onSignOut={handleSignOut}
       />
       {accountStatus === 'unauthenticated' ? (
-        <CloudSignIn onClick={handleSignIn} />
+        <button
+          type="button"
+          className={styles.driveActionButton}
+          onClick={handleSignIn}
+        >
+          {tSignInLabel()}
+        </button>
       ) : (
-        <WorkspaceList
-          items={workspaces}
-          onClick={onClickWorkspace}
-          onEnableCloudClick={onClickEnableCloud}
-        />
+        <WorkspaceList items={workspaces} onClick={onClickWorkspace} />
       )}
     </>
   );
 };
 
-const AddServer = () => {
-  const globalDialogService = useService(GlobalDialogService);
-
-  const onAddServer = useCallback(() => {
-    globalDialogService.open('sign-in', { step: 'addSelfhosted' });
-  }, [globalDialogService]);
-
-  if (!BUILD_CONFIG.isNative) {
-    return null;
-  }
-
-  return <IconButton onClick={onAddServer} size="24" icon={<SelfhostIcon />} />;
-};
+function tSignInLabel() {
+  return 'Sign in';
+}
 
 export const SelectorMenu = ({ onClose }: { onClose?: () => void }) => {
   const workspacesService = useService(WorkspacesService);
   const workspaces = useLiveData(workspacesService.list.workspaces$);
-  const serversService = useService(ServersService);
+  const currentWorkspace = useServiceOptional(WorkspaceService)?.workspace;
+  const serversService = useServiceOptional(ServersService);
+  const globalDialogService = useService(GlobalDialogService);
+  const googleAuthService = useServiceOptional(GoogleAuthService);
+  const googleUser = useLiveData(googleAuthService?.session.userInfo$);
+  const googleStatus = useLiveData(googleAuthService?.session.status$);
   const { jumpToPage } = useNavigateHelper();
 
-  const servers = useLiveData(serversService.servers$);
-  const notaCloudServer = useMemo(
-    () => servers.find(s => s.id === 'nota-cloud') as Server,
-    [servers]
-  );
+  const servers = useLiveData(serversService?.servers$);
   const selfhostServers = useMemo(
-    () => servers.filter(s => s.id !== 'nota-cloud'),
+    () => (servers ?? []).filter(s => s.id !== 'nota-cloud'),
     [servers]
-  );
-
-  const cloudWorkspaces = useMemo(
-    () =>
-      workspaces.filter(
-        ({ flavour }) => flavour !== 'local'
-      ) as WorkspaceMetadata[],
-    [workspaces]
   );
 
   const localWorkspaces = useMemo(
@@ -302,6 +346,24 @@ export const SelectorMenu = ({ onClose }: { onClose?: () => void }) => {
       workspaces.filter(
         ({ flavour }) => flavour === 'local'
       ) as WorkspaceMetadata[],
+    [workspaces]
+  );
+
+  const googleDriveWorkspaces = useMemo(
+    () =>
+      workspaces.filter(
+        ({ flavour }) => flavour === 'google-drive'
+      ) as WorkspaceMetadata[],
+    [workspaces]
+  );
+
+  const notaWorkspaces = useMemo(
+    () => workspaces.filter(ws => ws.flavour === 'nota-sync'),
+    [workspaces]
+  );
+
+  const cloudWorkspaces = useMemo(
+    () => workspaces.filter(ws => isServerBackedWorkspaceFlavour(ws.flavour)),
     [workspaces]
   );
 
@@ -313,40 +375,65 @@ export const SelectorMenu = ({ onClose }: { onClose?: () => void }) => {
       }
       onClose?.();
     },
-    [onClose, jumpToPage]
+    [currentWorkspace?.id, jumpToPage, onClose]
   );
 
+  const handleCreateWorkspace = useCallback(
+    (serverId?: string) => {
+      onClose?.();
+      globalDialogService.open('create-workspace', { serverId });
+    },
+    [globalDialogService, onClose]
+  );
+
+  const handleConnectDrive = useAsyncCallback(async () => {
+    if (!googleAuthService) return;
+    await googleAuthService.connect();
+    workspacesService.list.revalidate();
+  }, [googleAuthService, workspacesService.list]);
+
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-testid="mobile-workspace-selector-menu">
       <header className={styles.head}>
         Workspace
         <div className={styles.headActions}>
-          <AddServer />
           <IconButton onClick={onClose} size="24" icon={<CloseIcon />} />
         </div>
       </header>
       <div className={styles.divider} />
       <main className={styles.body}>
-        {/* 1. nota-cloud  */}
-        <FrameworkScope key={notaCloudServer.id} scope={notaCloudServer.scope}>
-          <CloudWorkSpaceList
-            server={notaCloudServer}
-            workspaces={cloudWorkspaces.filter(
-              ({ flavour }) => flavour === notaCloudServer.id
-            )}
-            onClickWorkspace={handleClickWorkspace}
-          />
-        </FrameworkScope>
-        {(localWorkspaces.length > 0 || selfhostServers.length > 0) && (
-          <Divider size="thinner" />
-        )}
         <LocalWorkspaces
           workspaces={localWorkspaces}
           onClickWorkspace={handleClickWorkspace}
         />
+
+        {notaWorkspaces.length > 0 ? (
+          <>
+            {localWorkspaces.length > 0 && <Divider size="thinner" />}
+            <WorkspaceServerInfo server="nota-sync" name="Nota Cloud" />
+            <WorkspaceList
+              items={notaWorkspaces}
+              onClick={handleClickWorkspace}
+            />
+          </>
+        ) : null}
+
+        {(googleStatus === 'connected' || googleDriveWorkspaces.length > 0) &&
+        (localWorkspaces.length > 0 || notaWorkspaces.length > 0) ? (
+          <Divider size="thinner" />
+        ) : null}
+
+        <GoogleDriveWorkspaces
+          workspaces={googleDriveWorkspaces}
+          userEmail={googleUser?.email}
+          connected={googleStatus === 'connected'}
+          onClickWorkspace={handleClickWorkspace}
+          onCreateSynced={() => handleCreateWorkspace('google-drive')}
+          onConnectDrive={handleConnectDrive}
+        />
+
         {selfhostServers.length > 0 && <Divider size="thinner" />}
 
-        {/* 3. selfhost */}
         {selfhostServers.map((server, index) => (
           <FrameworkScope key={server.id} scope={server.scope}>
             <CloudWorkSpaceList
@@ -360,6 +447,17 @@ export const SelectorMenu = ({ onClose }: { onClose?: () => void }) => {
           </FrameworkScope>
         ))}
       </main>
+      <div className={styles.footer}>
+        <button
+          type="button"
+          className={styles.createWorkspaceButton}
+          data-testid="mobile-create-workspace-button"
+          onClick={() => handleCreateWorkspace()}
+        >
+          <PlusIcon />
+          <span>New Workspace</span>
+        </button>
+      </div>
     </div>
   );
 };

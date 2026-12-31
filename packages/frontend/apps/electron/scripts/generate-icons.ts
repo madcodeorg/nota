@@ -110,6 +110,7 @@ function composeCenteredIcon(options: {
   outputPath: string;
   overlayPath: string;
   overlaySize: number;
+  opaque?: boolean;
 }) {
   const { backgroundColor, canvasSize, outputPath, overlayPath, overlaySize } =
     options;
@@ -130,6 +131,7 @@ function composeCenteredIcon(options: {
     '1',
     '-update',
     '1',
+    ...(options.opaque ? ['-pix_fmt', 'rgb24'] : []),
     outputPath,
   ]);
 }
@@ -259,12 +261,21 @@ function generateTrayIcon() {
 }
 
 function generateIosAssets() {
-  fs.copyFileSync(appIconSourcePath, path.join(iosAppIconDir, 'light.png'));
-  fs.copyFileSync(appIconSourcePath, path.join(iosAppIconDir, 'dark@1024.png'));
-  fs.copyFileSync(
-    trayIconSourcePath,
-    path.join(iosAppIconDir, 'dark@trans.png')
-  );
+  // Apple masks the icon and rejects a PNG alpha channel, even if fully opaque.
+  for (const [filename, backgroundColor, overlayPath] of [
+    ['light.png', '0xF9F7F3', glyphIconSourcePath],
+    ['dark@1024.png', '0x0C0C0C', trayIconSourcePath],
+    ['dark@trans.png', '0x000000', trayIconSourcePath],
+  ] as const) {
+    composeCenteredIcon({
+      backgroundColor,
+      canvasSize: 1024,
+      outputPath: path.join(iosAppIconDir, filename),
+      overlayPath,
+      overlaySize: 1024,
+      opaque: true,
+    });
+  }
 
   for (const splashSize of [128, 256, 512]) {
     composeCenteredIcon({
@@ -279,6 +290,18 @@ function generateIosAssets() {
 
 function generateAndroidAssets() {
   const drawableNoDpiDir = path.join(androidResDir, 'drawable-nodpi');
+
+  // Play applies its own mask to the flattened Android launcher artwork.
+  composeCenteredIcon({
+    backgroundColor: '0xFFFFFF',
+    canvasSize: 512,
+    outputPath: path.join(
+      path.dirname(androidResDir),
+      'ic_launcher-playstore.png'
+    ),
+    overlayPath: glyphIconSourcePath,
+    overlaySize: 512,
+  });
 
   fs.ensureDirSync(drawableNoDpiDir);
   fs.copyFileSync(

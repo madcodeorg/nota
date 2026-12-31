@@ -1,4 +1,3 @@
-import { ZipTransformer } from '@blocksuite/affine/widgets/linked-doc';
 import { notify } from '@nota/component';
 import { Button } from '@nota/component/ui/button';
 import {
@@ -50,6 +49,9 @@ export const LocalPersistenceStatus = () => {
         .map(doc => doc.getStore())
         .filter(store => store.root);
       if (!pages.length) throw new Error('No open page content is available.');
+      const { ZipTransformer } = await import(
+        '@blocksuite/affine/widgets/linked-doc'
+      );
       await ZipTransformer.exportDocs(
         workspace.docCollection,
         getAFFiNEWorkspaceSchema(),

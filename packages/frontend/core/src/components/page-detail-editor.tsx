@@ -2,7 +2,7 @@ import './page-detail-editor.css';
 
 import { useLiveData, useService } from '@nota/infra';
 import clsx from 'clsx';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import type { AffineEditorContainer } from '../blocksuite/block-suite-editor';
 import { BlockSuiteEditor } from '../blocksuite/block-suite-editor';
@@ -21,6 +21,7 @@ export type OnLoadEditor = (
 ) => (() => void) | void;
 
 export interface PageDetailEditorProps {
+  active?: boolean;
   onLoad?: OnLoadEditor;
   readonly?: boolean;
 }
@@ -30,6 +31,7 @@ type DocMetaWithHeaderImage = {
 };
 
 export const PageDetailEditor = ({
+  active,
   onLoad,
   readonly,
 }: PageDetailEditorProps) => {
@@ -46,11 +48,15 @@ export const PageDetailEditor = ({
   const isSharedMode = editor.isSharedMode;
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
-    editorSetting.settings$.selector(s => ({
-      fontFamily: s.fontFamily,
-      customFontFamily: s.customFontFamily,
-      fullWidthLayout: s.fullWidthLayout,
-    }))
+    useMemo(
+      () =>
+        editorSetting.settings$.selector(s => ({
+          fontFamily: s.fontFamily,
+          customFontFamily: s.customFontFamily,
+          fullWidthLayout: s.fullWidthLayout,
+        })),
+      [editorSetting.settings$]
+    )
   );
   const fullWidthLayout = pageWidth
     ? pageWidth === 'fullWidth'
@@ -77,6 +83,7 @@ export const PageDetailEditor = ({
       )}
 
       <BlockSuiteEditor
+        active={active}
         className={clsx(styles.editor, {
           'full-screen': !isSharedMode && fullWidthLayout,
           'small-text': !isSharedMode && smallText,

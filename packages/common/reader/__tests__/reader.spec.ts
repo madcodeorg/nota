@@ -12,10 +12,10 @@ import {
 
 import {
   parsePageDoc,
-  readAllBlocksFromDoc,
   readAllDocIdsFromRootDoc,
   readAllDocsFromRootDoc,
 } from '../src';
+import { readAllBlocksFromDoc } from '../src/reader';
 
 const rootDocSnapshot = readFileSync(
   path.join(import.meta.dirname, './__fixtures__/test-root-doc.snapshot.bin')

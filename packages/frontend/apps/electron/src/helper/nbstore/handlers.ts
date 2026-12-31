@@ -38,6 +38,14 @@ export const nbstoreHandlers: NativeDBApis = {
   getDocSnapshot: POOL.getDocSnapshot.bind(POOL),
   setDocSnapshot: POOL.setDocSnapshot.bind(POOL),
   getDocUpdates: POOL.getDocUpdates.bind(POOL),
+  ...(typeof POOL.compactDoc === 'function'
+    ? { compactDoc: POOL.compactDoc.bind(POOL) }
+    : {}),
+  ...(typeof POOL.getDocSnapshotAndUpdates === 'function'
+    ? {
+        getDocSnapshotAndUpdates: POOL.getDocSnapshotAndUpdates.bind(POOL),
+      }
+    : {}),
   markUpdatesMerged: POOL.markUpdatesMerged.bind(POOL),
   deleteDoc: POOL.deleteDoc.bind(POOL),
   getDocClocks: POOL.getDocClocks.bind(POOL),
@@ -65,7 +73,16 @@ export const nbstoreHandlers: NativeDBApis = {
   // Use nbstore's existing JS crawler; the removed EE parser is not bundled.
   crawlDocData: async () => null,
   ftsAddDocument: POOL.ftsAddDocument.bind(POOL),
+  ...(typeof POOL.ftsReplaceDocBlocks === 'function'
+    ? { ftsReplaceDocBlocks: POOL.ftsReplaceDocBlocks.bind(POOL) }
+    : {}),
+  ...(typeof POOL.ftsAddDocuments === 'function'
+    ? { ftsAddDocuments: POOL.ftsAddDocuments.bind(POOL) }
+    : {}),
   ftsDeleteDocument: POOL.ftsDeleteDocument.bind(POOL),
+  ...(typeof POOL.ftsDeleteDocuments === 'function'
+    ? { ftsDeleteDocuments: POOL.ftsDeleteDocuments.bind(POOL) }
+    : {}),
   ftsSearch: POOL.ftsSearch.bind(POOL),
   ftsGetDocument: POOL.ftsGetDocument.bind(POOL),
   ftsGetMatches: POOL.ftsGetMatches.bind(POOL),

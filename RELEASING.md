@@ -62,7 +62,7 @@ Linux CI builds on Ubuntu 22.04/GCC11 and checks packaged ELF requirements
 (GLIBC <= 2.35 / GLIBCXX <= 3.4.30 with current libstdc++ security updates).
 It launches ZIP, extraction-mode AppImage and an installed Debian package under
 Xvfb; Debian installation/removal and metainfo cleanup are blocking checks.
-macOS/Windows packaged launch checks remain controlled by `SMOKE_TEST_BLOCKING`.
+macOS and Windows must launch the packaged app successfully before release.
 Headless startup checks do not prove live recording, models, user-data recovery,
 permissions or real update installation. Those remain device acceptance tests.
 
@@ -92,10 +92,164 @@ profiles can remain offline. Checks do not block opening notes.
 The Site workflow publishes independent per-platform feeds after publication,
 retaining usable older platform feeds for historical partial releases. It never
 puts a canary into beta/stable feeds. macOS feed eligibility requires a ZIP.
+For thenota.app on S3 and CloudFront, also run the private deployment's
+`publish-site` operation after publishing a release. Verify the live download
+catalog and all three channel feeds against the published version.
 
 Legacy `2026.*-canary.*` versions are not renamed or offered as stable/beta.
 Their version sorts above `0.x`; install the normal beta manually once to leave
 that legacy channel. Never globally enable downgrades to work around this.
+
+## Mobile updates
+
+Google Play and the App Store deliver native releases and changes to features
+or functionality. Use Play closed testing and TestFlight for store candidates.
+Compatible UI fixes can ship as signed web bundles for that exact native build.
+Nota checks after the workspace opens and on return to the foreground after
+30 minutes. It queues a verified fix for the next background transition.
+If the new workspace fails to open within 30 seconds, the updater restores
+the last working bundle. About shows the installed app version.
+
+### Store shells
+
+Set `BUILD_TYPE=stable`, `NOTA_MOBILE_UPDATE_CHANNEL=stable`,
+`NOTA_MOBILE_UPDATE_SEQUENCE=0` and `NOTA_MOBILE_BUILD` to the native build
+number. Set `NOTA_MOBILE_UPDATE_FEED_URL` to a separate permanent HTTPS URL
+for each platform and `NOTA_MOBILE_UPDATE_PUBLIC_KEY` to the OTA signer's
+public RSA PEM. Keep `NOTA_ANDROID_PRIVATE_REPO` unset. Set
+`GOOGLE_AUTH_BROKER_URL` for Drive. A build without OTA configuration
+needs a new native release to enable updates.
+
+For Android, set `VERSION_NAME` and increment `NOTA_MOBILE_BUILD`. Run
+`yarn nota @nota/android build`, then `yarn --cwd packages/frontend/apps/android cap sync android`
+before `:app:bundleStableRelease` to replace any preview assets and plugins.
+For iOS, update the Xcode marketing version and build number, build
+`@nota/ios`, sync the iOS shell and archive it in Xcode. For TestFlight,
+choose a build number above the latest upload before building web assets.
+Fastlane uses the build number in the copied update stamp during archive and export.
+
+### Android closed testing
+
+1. In Play Console, select the dedicated **Nota Android closed testers**
+   email list for the `app.nota.pro` [closed testing track](https://support.google.com/googleplay/android-developer/answer/9845334).
+   Upload the signed stable AAB to that track.
+2. Update the [signup script](scripts/create-android-tester-form.gs) in the
+   existing Workspace Apps Script project. For initial setup, enable the Admin
+   SDK Directory advanced service and run `createAndroidTesterForm`. Publish
+   the form with **Restricted** responder access for the owner alone and
+   enable **Accepting responses**.
+3. Set the script property `testerAccess` to `emailList`. Deploy a new version
+   of the existing web app running as the owner. Allow anyone to submit.
+   Keep the project and its settings private. Add confirmed addresses from
+   the private form to the Play list, then email those testers the published
+   **Join on the web** link once access is available.
+4. The [former signup page](public/testers/index.html) currently shows iOS
+   availability. To reopen registration, restore the form and its `testers.js`
+   reference, update the privacy notice and site tests, and set
+   `data-signup-url` to the deployed `/exec` URL. Deploy the site route before
+   publishing the page. Test with an external Google Play account through email
+   confirmation, list access and installation. Only the final Play opt-in
+   counts toward testing requirements.
+
+Play rejected the Workspace group for this developer account. Only switch to
+group enrollment after Play accepts the group and the signup and privacy
+pages describe membership. Set `testerGroup` to the group address and
+`playOptInUrl` to the published track's verified package URL, then remove
+`testerAccess`. Restrict membership changes and member visibility to managers.
+
+### Android preview APKs
+
+For Android preview, distribute **Nota Beta** (`app.nota.pro.beta`) with a
+durable APK signing key. The earlier CI debug apps use other IDs and temporary
+keys. Keep them installed with their existing notes. Future Beta APKs must
+use the same application ID and signing key and increase the version code.
+Keep a backed-up APK keystore and a separate RSA OTA signing key of at least
+2048 bits in the release environment. The device needs only the OTA public key.
+
+For a private Android beta, set `NOTA_ANDROID_PRIVATE_REPO=owner/repository`
+when building the native preview. Mobile CI sets this for private repositories.
+Keep the preview identity, signing key and sequence zero. Settings → Updates →
+View releases opens GitHub in the tester's browser. Testers need repository
+access and install each signed APK in place. These builds skip feed checks.
+
+Keep the same feed URL for every build on the channel. Official Android
+previews use the Nota Drive broker. For a custom deployment, set
+`GOOGLE_AUTH_BROKER_URL` to your own broker to enable Drive.
+Sequence zero marks the editor shipped in the native binary.
+
+```sh
+export NOTA_MOBILE_UPDATE_CHANNEL=preview
+export NOTA_MOBILE_UPDATE_FEED_URL=https://thenota.app/updates/mobile/preview/android.json
+export NOTA_MOBILE_UPDATE_PUBLIC_KEY="$(cat "$OTA_PUBLIC_KEY_FILE")"
+export NOTA_MOBILE_BUILD=101 NOTA_MOBILE_UPDATE_SEQUENCE=0 VERSION_NAME=1.0.0
+BUILD_TYPE=stable yarn nota @nota/android build
+yarn --cwd packages/frontend/apps/android sync
+(cd packages/frontend/apps/android/App && ./gradlew :app:assembleBetaRelease)
+```
+
+For Gradle APK signing, supply `NOTA_ANDROID_KEYSTORE_PATH`,
+`NOTA_ANDROID_KEYSTORE_PASSWORD`, `NOTA_ANDROID_KEYSTORE_ALIAS`, and
+`NOTA_ANDROID_KEYSTORE_ALIAS_PASSWORD` from the release environment. Check the
+final APK with `apksigner verify --print-certs` against the enrolled certificate.
+
+### Stage a signed UI update
+
+Skip this section for private GitHub APKs. For store builds set
+`NATIVE_URL` to `https://play.google.com/store/apps/details?id=app.nota.pro`
+or the app's exact `https://apps.apple.com/…/id…` listing. Use the installed
+marketing version for `VERSION_NAME`. For a feed-based Android preview,
+use a versioned HTTPS APK URL. The example uses the Android web build.
+For iOS, use `packages/frontend/apps/ios/dist` and the iOS feed.
+
+For a live fix, keep the installed native build number, increase
+`NOTA_MOBILE_UPDATE_SEQUENCE` and rebuild the web app. For native changes,
+increment `NOTA_MOBILE_BUILD`, reset the sequence to zero and build the new
+signed native app. The packager reads the generated
+`dist/nota-mobile-update.json`, checks the signing key against its public key
+pin, and uses the official Capgo CLI to prepare signed, encrypted live bundles.
+
+```sh
+node scripts/mobile-updates.mjs \
+  --dist packages/frontend/apps/android/dist \
+  --native-version "$VERSION_NAME" --native-url "$NATIVE_URL" \
+  --key "$OTA_PRIVATE_KEY_FILE" --out ./mobile-release-101-1 \
+  --previous ./current-feed.json
+```
+
+Use `--initial` for the first publication to an empty feed. For later releases,
+fetch the current signed feed from the configured URL for `--previous`. Supply
+a new output directory. For offline packaging, `--cli` accepts the path to an
+installed `@capgo/cli@8.128.0/dist/index.js`. By default live ZIPs are resolved
+beside the feed. `--asset-base https://cdn.example.com/mobile/` selects a
+separate asset directory.
+
+Upload any ZIP and any preview APK first, verify the uploaded bytes,
+then place `feed.json` at the exact baked feed URL. Keep versioned asset URLs
+immutable. Serialize publication or replace the feed conditionally against the
+previous ETag so a slower publisher cannot replace a newer release. Serve the
+feed with revalidation and allow the mobile WebView origins to read it. The
+packaging command only stages files locally. Publish stable feeds separately
+for each platform. Routine website uploads preserve existing mobile feeds.
+
+The private AWS Android preview publisher handles only
+`https://thenota.app/updates/mobile/preview/android.json`. Feed-based
+previews require publicly downloadable APK and ZIP URLs. For the GitHub
+Pages fallback only, place the same signed preview file at
+`public/updates/mobile/preview/android.json` in the publication snapshot.
+
+For each store candidate, create a note and serve a compatible signed UI fix.
+Verify that it downloads automatically, background the app, then reopen the
+note offline. Serve a test bundle that never acknowledges readiness and
+confirm the previous editor can still open the same note after rollback.
+
+Mobile CI with `verify_updates` checks iOS registration and exercises manual
+downloads, rollback and in-place APK upgrades on Android Beta.
+Select `build_beta` to smoke-test a new release candidate,
+or set `smoke_beta_run` to the run that produced the existing candidate. The
+emulator uses a temporary signer for its test copy.
+To repeat device checks against those same compiled APKs and signed bundles,
+set `fixtures_run` to their originating Mobile CI run. Rebuild the fixtures
+when the app or its native instrumentation changes.
 
 ## Signing and caching
 

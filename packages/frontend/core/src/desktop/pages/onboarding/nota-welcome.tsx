@@ -13,6 +13,7 @@ import {
   NotionIcon,
   PageIcon,
 } from '@blocksuite/icons/rc';
+import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
 import { GoogleAuthService } from '@nota/core/modules/google-auth';
 import { useLiveData, useServiceOptional } from '@nota/infra';
 import {
@@ -49,7 +50,7 @@ const order: CardStep[] = [
 ];
 const labels: Record<CardStep, string> = {
   welcome: 'Welcome',
-  drive: 'Drive and login',
+  drive: 'Google Drive',
   transcription: 'Transcription',
   chat: 'Chat',
   permissions: 'Permissions',
@@ -64,16 +65,12 @@ const titles: Record<CardStep, string> = {
   import: 'Bring your notes',
 };
 const copy: Record<CardStep, string> = {
-  welcome:
-    'A local-first workspace for your pages, meetings and AI. Everything starts on this device.',
-  drive:
-    'Sign in to keep a synced copy of your workspace in your own Google Drive.',
-  transcription:
-    'Choose the model that turns meeting recordings into text on this device.',
-  chat: 'Choose local AI or connect your ChatGPT plan for Nota AI, note actions and meeting summaries.',
-  permissions:
-    'Allow recording and calendar access now, or later when you start a meeting.',
-  import: 'Start with a fresh workspace, or bring pages over from another app.',
+  welcome: 'Your notes start on this device. No account needed.',
+  drive: 'Keep notes on this device or sync a copy to Drive.',
+  transcription: 'Transcribe meetings on this device.',
+  chat: 'Use local AI or ChatGPT for notes and meeting summaries.',
+  permissions: 'You can grant access later in Settings.',
+  import: 'Import from Notion, Markdown, CSV or a Nota backup.',
 };
 // The intro runs on CSS timing; these mark when it fades and hands over.
 const INTRO_LEAVE_MS = 8_900;
@@ -438,7 +435,7 @@ function WelcomeStep({
           </span>
           <span>
             <strong>Write</strong>
-            Pages, databases and linked notes, saved on your device.
+            Link notes and build databases.
           </span>
         </li>
         <li className={styles.feature}>
@@ -447,7 +444,7 @@ function WelcomeStep({
           </span>
           <span>
             <strong>Record</strong>
-            Meetings transcribed by a model running on this computer.
+            Transcribe meetings on this computer.
           </span>
         </li>
         <li className={styles.feature}>
@@ -456,7 +453,7 @@ function WelcomeStep({
           </span>
           <span>
             <strong>Ask</strong>
-            Chat with a local AI about your pages and meetings.
+            Chat with AI about your notes and meetings.
           </span>
         </li>
       </ul>
@@ -490,7 +487,7 @@ function DriveStep({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const connect = async () => {
+  const connect = useAsyncCallback(async () => {
     if (!auth || busy) return;
     setBusy(true);
     setError(null);
@@ -503,7 +500,7 @@ function DriveStep({
     } finally {
       setBusy(false);
     }
-  };
+  }, [auth, busy]);
 
   return (
     <>
@@ -517,7 +514,7 @@ function DriveStep({
             <span className={styles.accountBadge}>
               <DoneIcon />
             </span>
-            <span>Signed in as {user.email}</span>
+            <span>Drive connected to {user.email}</span>
           </div>
           <label className={styles.option}>
             <input
@@ -529,8 +526,8 @@ function DriveStep({
             />
             <span>
               <strong>Keep a synced copy in Drive</strong>
-              Nota copies your workspace to your Drive when it opens. The
-              original stays on this device.
+              Sync starts when your workspace opens. The original stays on this
+              device.
             </span>
           </label>
         </>
@@ -540,17 +537,13 @@ function DriveStep({
             type="button"
             className={shared.button}
             disabled={busy}
-            onClick={() => void connect()}
+            onClick={connect}
           >
             <CloudWorkspaceIcon />
-            {busy ? 'Waiting for Google…' : 'Sign in with Google'}
+            {busy ? 'Waiting for Google…' : 'Connect Google Drive'}
           </button>
         </div>
       )}
-      <div className={shared.localDefault}>
-        <span className={shared.localDot} aria-hidden="true" />
-        Local writing works without a Google account.
-      </div>
       {error ? (
         <p className={shared.error} role="alert">
           {error}
@@ -594,7 +587,7 @@ function ImportStep({
           />
           <span>
             <strong>Start fresh</strong>
-            Open a new workspace and write your first page.
+            Open a new workspace.
           </span>
         </label>
         <label className={styles.option}>
@@ -606,8 +599,7 @@ function ImportStep({
           />
           <span>
             <strong>Import my notes</strong>
-            Nota opens the importer for Notion, Markdown, CSV or a Nota backup
-            when your workspace opens.
+            Choose files when your workspace opens.
           </span>
         </label>
       </fieldset>

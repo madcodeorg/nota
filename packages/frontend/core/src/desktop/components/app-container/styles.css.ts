@@ -74,6 +74,8 @@ export const desktopTabsHeader = style({
 });
 
 export const headerLeftCluster = style({
+  justifyContent: 'space-between',
+  overflow: 'hidden',
   display: 'flex',
   alignItems: 'center',
   gap: 6,
@@ -81,87 +83,10 @@ export const headerLeftCluster = style({
   flex: '1 1 auto',
 });
 
-export const headerSearchPill = style({
-  ['WebkitAppRegion' as string]: 'no-drag',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'flex-start',
-  gap: 6,
-  height: 26,
-  flex: '1 1 auto',
-  minWidth: 28,
-  maxWidth: 220,
-  padding: '0 6px 0 8px',
-  // lets the label and shortcut hide when the sidebar is narrow
-  containerType: 'inline-size',
-  border: '1px solid transparent',
-  borderRadius: 999,
-  background: cssVar('hoverColor'),
-  color: cssVar('textSecondaryColor'),
-  cursor: 'pointer',
-  flexShrink: 1,
-  fontFamily: 'inherit',
-  fontSize: 13,
-  fontWeight: 650,
-  lineHeight: 1,
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
-  transition:
-    'background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease',
-  selectors: {
-    '&:hover': {
-      background: 'var(--nota-sidebar-active)',
-      color: cssVar('textPrimaryColor'),
-    },
-    '&:active': {
-      transform: 'scale(0.98)',
-    },
-    '&:focus-visible': {
-      outline: `2px solid ${cssVar('primaryColor')}`,
-      outlineOffset: 2,
-    },
-  },
-});
-
-export const headerSearchPillIcon = style({
-  flexShrink: 0,
-  width: 15,
-  height: 15,
-  '@container': {
-    '(max-width: 52px)': {
-      margin: '0 auto',
-    },
-  },
-});
-
-export const headerSearchPillLabel = style({
-  flex: '1 1 auto',
+// Leave the sidebar toggle reachable beside the macOS traffic lights.
+globalStyle(headerLeftCluster + ' img', {
   minWidth: 0,
-  textAlign: 'left',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-  '@container': {
-    '(max-width: 52px)': {
-      display: 'none',
-    },
-  },
-});
-
-export const headerSearchPillShortcut = style({
-  flexShrink: 0,
-  padding: '2px 5px',
-  borderRadius: 5,
-  background: cssVar('hoverColor'),
-  color: cssVar('textSecondaryColor'),
-  fontSize: 11,
-  fontWeight: 600,
-  letterSpacing: 0.2,
-  '@container': {
-    '(max-width: 112px)': {
-      display: 'none',
-    },
-  },
+  maxWidth: 'calc(100% - 38px)',
 });
 
 export const mainContainerStyle = style({

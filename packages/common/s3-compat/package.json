@@ -7,12 +7,12 @@
   },
   "dependencies": {
     "aws4": "^1.13.2",
-    "fast-xml-parser": "^5.12.0",
+    "fast-xml-parser": "^5.12.2",
     "s3mini": "^0.9.5"
   },
   "devDependencies": {
     "@types/aws4": "^1.11.6",
     "vitest": "^4.1.12"
   },
-  "version": "0.1.17"
+  "version": "0.1.18"
 }

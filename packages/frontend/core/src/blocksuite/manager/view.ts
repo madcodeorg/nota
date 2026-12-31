@@ -363,3 +363,12 @@ class ViewProvider {
 export function getViewManager() {
   return ViewProvider.getInstance();
 }
+
+/**
+ * Create an isolated ViewProvider instance for non-editor consumers (mock std,
+ * backlink/AI previews, settings snapshots) so configuring them never wipes or
+ * invalidates the main editor singleton's extension cache.
+ */
+export function createViewManager() {
+  return new ViewProvider();
+}

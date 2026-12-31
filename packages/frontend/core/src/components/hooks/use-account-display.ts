@@ -1,28 +1,24 @@
-import { GoogleAuthService } from '@nota/core/modules/google-auth';
+import { NotaSyncService } from '@nota/core/modules/nota-sync';
 import { useLiveData, useService } from '@nota/infra';
 
 export type AccountDisplayInfo = {
-  avatar?: string | null;
-  email: string | null;
+  avatar: string | null;
+  email: string;
   id: string;
   name: string;
-  source: 'google';
 };
 
 export function useAccountDisplay(): AccountDisplayInfo | null {
-  const googleAuthService = useService(GoogleAuthService);
-  const googleStatus = useLiveData(googleAuthService.session.status$);
-  const googleUserInfo = useLiveData(googleAuthService.session.userInfo$);
+  const sync = useService(NotaSyncService);
+  const user = useLiveData(sync.user$);
+  const status = useLiveData(sync.status$);
+  if (!user || status === 'signed-out' || status === 'connecting') return null;
 
-  if (googleStatus === 'connected' && googleUserInfo) {
-    return {
-      avatar: googleUserInfo.picture ?? null,
-      email: googleUserInfo.email || null,
-      id: googleUserInfo.sub,
-      name: googleUserInfo.name || googleUserInfo.email || 'Google account',
-      source: 'google',
-    };
-  }
-
-  return null;
+  return {
+    avatar: user.avatarUrl,
+    email: user.email,
+    id: user.id,
+    name:
+      user.displayName?.trim() || user.email.split('@')[0] || 'Nota account',
+  };
 }

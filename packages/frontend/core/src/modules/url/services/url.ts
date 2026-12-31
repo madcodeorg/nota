@@ -16,6 +16,25 @@ export class UrlService extends Service {
     return this.clientSchemeProvider?.getClientScheme();
   }
 
+  async openAuth(url: string, popupName: string, popupFeatures: string) {
+    if (this.popupWindowProvider?.openAuth) {
+      return this.popupWindowProvider.openAuth(url);
+    }
+    if (
+      BUILD_CONFIG.isElectron ||
+      BUILD_CONFIG.isNative ||
+      BUILD_CONFIG.isAndroid ||
+      BUILD_CONFIG.isIOS
+    ) {
+      if (!this.popupWindowProvider) {
+        throw new Error('Unable to open a browser for sign-in.');
+      }
+      return this.openExternal(url);
+    }
+    const popup = window.open(url, popupName, popupFeatures);
+    if (!popup) this.openExternal(url);
+  }
+
   /**
    * open a popup window, provide different implementations in different environments.
    * e.g. in electron, use system default browser to open a popup window.

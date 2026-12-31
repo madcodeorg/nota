@@ -1,3 +1,4 @@
+import type { notaE2eeStorages } from '../e2ee';
 import type { Storage } from '../storage';
 import type { broadcastChannelStorages } from './broadcast-channel';
 import type { cloudStorages } from './cloud';
@@ -15,6 +16,7 @@ export type StorageConstructor = {
 type Storages =
   | typeof cloudStorages
   | typeof googleDriveStorages
+  | typeof notaE2eeStorages
   | typeof idbV1Storages
   | typeof idbStorages
   | typeof sqliteStorages

@@ -39,14 +39,6 @@ export const withAskRoot = style([
   },
 ]);
 
-export const withAskContent = style({
-  fontSize: 16,
-  display: 'flex',
-  alignItems: 'center',
-  gap: 2,
-  color: 'inherit',
-});
-
 export const templateMenu = style({
   width: 280,
 });

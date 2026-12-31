@@ -146,3 +146,30 @@ export const teamBadge = style({
   height: '16px',
   lineHeight: '16px',
 });
+
+export const profile = style({
+  display: 'flex',
+  flex: 1,
+  minWidth: 0,
+  alignItems: 'center',
+  gap: 10,
+  border: 0,
+  borderRadius: 9,
+  textAlign: 'left',
+  background: 'transparent',
+  padding: '6px',
+  color: cssVarV2('text/primary'),
+  fontFamily: 'inherit',
+  cursor: 'pointer',
+  ':hover': { background: cssVar('hoverColor') },
+});
+export const emptyAvatar = style({
+  width: 28,
+  height: 28,
+  flexShrink: 0,
+  borderRadius: '50%',
+  display: 'grid',
+  placeItems: 'center',
+  background: cssVar('hoverColor'),
+  color: cssVarV2('text/secondary'),
+});

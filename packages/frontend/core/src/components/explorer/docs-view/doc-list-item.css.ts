@@ -242,7 +242,7 @@ export const cardViewRoot = style({
   padding: 16,
   borderRadius: 'var(--nota-panel-radius)',
   background: BUILD_CONFIG.isMobileEdition
-    ? 'linear-gradient(180deg, rgba(34, 35, 30, 0.98), rgba(21, 22, 19, 0.98))'
+    ? cssVarV2.layer.background.secondary
     : cssVarV2.layer.background.primary,
   border: `1px solid ${cssVarV2.layer.insideBorder.border}`,
   boxShadow: '0px 0px 0px 1px var(--ring-color)',
@@ -296,7 +296,7 @@ export const cardViewTitle = style({
   fontSize: 18,
   lineHeight: '26px',
   fontWeight: 700,
-  color: BUILD_CONFIG.isMobileEdition ? '#ebe4d5' : cssVarV2.text.primary,
+  color: cssVarV2.text.primary,
   letterSpacing: 0,
   width: 0,
   flexGrow: 1,
@@ -326,7 +326,7 @@ export const cardPreviewContainer = style({
   lineHeight: '20px',
   fontWeight: 400,
   color: BUILD_CONFIG.isMobileEdition
-    ? 'rgba(235, 228, 213, 0.66)'
+    ? cssVarV2.text.secondary
     : cssVarV2.text.primary,
   minHeight: 20,
   flexGrow: 1,

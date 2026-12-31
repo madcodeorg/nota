@@ -112,6 +112,19 @@ describe('Google OAuth loopback flow store', () => {
     expect(store.poll(afterRestart.flowId)).toEqual({ code: 'current-code' });
   });
 
+  test('offers a retry in the browser and returns the consent error to Nota', async () => {
+    const store = new LoopbackAuthFlowStore();
+    const { flowId } = store.begin();
+    const baseUrl = await listen(store);
+    const response = await fetch(
+      `${baseUrl}/auth/callback?state=${flowId}&error=privacy_policy_required`
+    );
+    const page = await response.text();
+    expect(page).toContain('Return to Nota and try Google sign-in again');
+    expect(page).not.toContain('privacy_policy_required');
+    expect(store.poll(flowId)).toEqual({ error: 'privacy_policy_required' });
+  });
+
   test('does not expose OAuth results through an HTTP poll endpoint', async () => {
     const store = new LoopbackAuthFlowStore({ createFlowId: () => FLOW_A });
     const flow = store.begin();

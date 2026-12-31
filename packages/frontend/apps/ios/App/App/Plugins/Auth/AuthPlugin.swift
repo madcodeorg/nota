@@ -1,5 +1,6 @@
 import Capacitor
 import Foundation
+import Security
 
 public class AuthPlugin: CAPPlugin, CAPBridgedPlugin {
   public let identifier = "AuthPlugin"
@@ -186,4 +187,92 @@ public class AuthPlugin: CAPPlugin, CAPBridgedPlugin {
 
 enum AuthError: Error {
   case invalidEndpoint, internalError
+}
+
+@objc(SecureStoragePlugin)
+public class SecureStoragePlugin: CAPPlugin, CAPBridgedPlugin {
+  private static let keychainService = "app.nota.pro.secure-storage"
+
+  public let identifier = "SecureStoragePlugin"
+  public let jsName = "NotaSecureStorage"
+  public let pluginMethods: [CAPPluginMethod] = [
+    CAPPluginMethod(name: "getItem", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "setItem", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "removeItem", returnType: CAPPluginReturnPromise),
+  ]
+
+  @objc public func getItem(_ call: CAPPluginCall) {
+    do {
+      let key = try call.getStringEnsure("key")
+      var query = baseQuery(for: key)
+      query[kSecReturnData as String] = true
+      query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+      if status == errSecItemNotFound {
+        call.resolve(["value": NSNull()])
+        return
+      }
+      guard status == errSecSuccess,
+            let data = item as? Data,
+            let value = String(data: data, encoding: .utf8)
+      else {
+        call.reject("Failed to read secure item (\(status))")
+        return
+      }
+      call.resolve(["value": value])
+    } catch {
+      call.reject("Failed to read secure item: \(error)", nil, error)
+    }
+  }
+
+  @objc public func setItem(_ call: CAPPluginCall) {
+    do {
+      let key = try call.getStringEnsure("key")
+      let value = try call.getStringEnsure("value")
+      guard let data = value.data(using: .utf8) else {
+        call.reject("Invalid UTF-8 value")
+        return
+      }
+
+      let query = baseQuery(for: key)
+      SecItemDelete(query as CFDictionary)
+
+      var addQuery = query
+      addQuery[kSecValueData as String] = data
+      addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+
+      let status = SecItemAdd(addQuery as CFDictionary, nil)
+      guard status == errSecSuccess else {
+        call.reject("Failed to store secure item (\(status))")
+        return
+      }
+      call.resolve()
+    } catch {
+      call.reject("Failed to store secure item: \(error)", nil, error)
+    }
+  }
+
+  @objc public func removeItem(_ call: CAPPluginCall) {
+    do {
+      let key = try call.getStringEnsure("key")
+      let status = SecItemDelete(baseQuery(for: key) as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        call.reject("Failed to delete secure item (\(status))")
+        return
+      }
+      call.resolve()
+    } catch {
+      call.reject("Failed to delete secure item: \(error)", nil, error)
+    }
+  }
+
+  private func baseQuery(for key: String) -> [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: Self.keychainService,
+      kSecAttrAccount as String: key,
+    ]
+  }
 }

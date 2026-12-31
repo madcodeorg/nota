@@ -13,7 +13,7 @@ export const keyboardToolbarStyles = css`
   .keyboard-toolbar {
     width: 100%;
     height: 46px;
-    display: inline-flex;
+    display: flex;
     align-items: center;
     padding: 0px 8px;
     box-sizing: border-box;

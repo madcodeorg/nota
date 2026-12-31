@@ -3,21 +3,21 @@ import { WindowsAppControls } from '@nota/core/components/pure/header/windows-ap
 import { ThemeProvider } from '@nota/core/components/theme-provider';
 import { configureElectronStateStorageImpls } from '@nota/core/desktop/storage';
 import { configureAppSidebarModule } from '@nota/core/modules/app-sidebar';
-import { ShellAppSidebarFallback } from '@nota/core/modules/app-sidebar/views';
+import { ShellAppSidebarFallback } from '@nota/core/modules/app-sidebar/views/shell-fallback';
 import {
   AppTabsHeader,
   configureAppTabsHeaderModule,
 } from '@nota/core/modules/app-tabs-header';
 import { configureDesktopApiModule } from '@nota/core/modules/desktop-api';
 import { configureI18nModule, I18nProvider } from '@nota/core/modules/i18n';
-import { configureStorageModule } from '@nota/core/modules/storage';
+import { configureGlobalStorageModule } from '@nota/core/modules/storage/global-only';
 import { configureAppThemeModule } from '@nota/core/modules/theme';
 import { Framework, FrameworkRoot } from '@nota/infra';
 
 import * as styles from './app.css';
 
 const framework = new Framework();
-configureStorageModule(framework);
+configureGlobalStorageModule(framework);
 configureElectronStateStorageImpls(framework);
 configureAppTabsHeaderModule(framework);
 configureAppSidebarModule(framework);

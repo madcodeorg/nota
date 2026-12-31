@@ -1,8 +1,8 @@
-import { AfFiNeIcon } from '@blocksuite/icons/rc';
 import type { Meta } from '@storybook/react';
 import clsx from 'clsx';
 import { type ReactElement, useCallback, useEffect, useState } from 'react';
 
+import { NotaLogoIcon } from '../../components/auth-components/logo';
 import { Switch } from '../switch';
 import * as styles from './button.stories.css';
 import type { IconButtonProps } from './icon-button';
@@ -39,7 +39,7 @@ const Groups = ({
             {sizes.map(size => (
               <td key={size}>
                 <IconButton variant={type} size={size} {...props}>
-                  {children ?? <AfFiNeIcon />}
+                  {children ?? <NotaLogoIcon width="1em" height="1em" />}
                 </IconButton>
               </td>
             ))}
@@ -137,7 +137,7 @@ export const CustomSize = () => {
                 style={{ padding: size[1] }}
                 variant={type}
               >
-                <AfFiNeIcon />
+                <NotaLogoIcon width="1em" height="1em" />
               </IconButton>
 
               <div style={{ marginTop: 8 }}>Size: {size[0]}px</div>

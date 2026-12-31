@@ -51,6 +51,12 @@ pub struct DocRecord {
 }
 
 #[napi(object)]
+pub struct DocSnapshotAndUpdates {
+  pub snapshot: Option<DocRecord>,
+  pub updates: Vec<DocUpdate>,
+}
+
+#[napi(object)]
 pub struct DocHistory {
   pub doc_id: String,
   #[napi(ts_type = "Array<Uint8Array>")]
@@ -252,6 +258,31 @@ impl DocStoragePool {
   #[napi]
   pub async fn get_doc_updates(&self, universal_id: String, doc_id: String) -> Result<Vec<DocUpdate>> {
     Ok(self.get(universal_id).await?.get_doc_updates(doc_id).await?)
+  }
+
+  #[napi]
+  pub async fn get_doc_snapshot_and_updates(
+    &self,
+    universal_id: String,
+    doc_id: String,
+  ) -> Result<DocSnapshotAndUpdates> {
+    Ok(
+      self
+        .get(universal_id)
+        .await?
+        .get_doc_snapshot_and_updates(doc_id)
+        .await?,
+    )
+  }
+
+  #[napi]
+  pub async fn compact_doc(
+    &self,
+    universal_id: String,
+    merged: DocRecord,
+    observed: DocSnapshotAndUpdates,
+  ) -> Result<bool> {
+    Ok(self.get(universal_id).await?.compact_doc(merged, observed).await?)
   }
 
   #[napi]
@@ -511,6 +542,26 @@ impl DocStoragePool {
   }
 
   #[napi]
+  pub async fn fts_add_documents(&self, id: String, docs: Vec<indexer::NativeFtsDocument>) -> Result<()> {
+    let storage = self.pool.get(id).await?;
+    storage.fts_add_many(docs).await?;
+    Ok(())
+  }
+
+  #[napi]
+  pub async fn fts_replace_doc_blocks(
+    &self,
+    id: String,
+    owner: String,
+    block_fields: Vec<String>,
+    docs: Vec<indexer::NativeFtsDocument>,
+  ) -> Result<()> {
+    let storage = self.pool.get(id).await?;
+    storage.fts_replace_doc_blocks(&owner, block_fields, docs).await?;
+    Ok(())
+  }
+
+  #[napi]
   pub async fn fts_flush_index(&self, id: String) -> Result<()> {
     let storage = self.pool.get(id).await?;
     storage.flush_index().await?;
@@ -526,6 +577,13 @@ impl DocStoragePool {
   pub async fn fts_delete_document(&self, id: String, index_name: String, doc_id: String) -> Result<()> {
     let storage = self.pool.get(id).await?;
     storage.fts_delete(&index_name, &doc_id).await?;
+    Ok(())
+  }
+
+  #[napi]
+  pub async fn fts_delete_documents(&self, id: String, targets: Vec<indexer::NativeFtsDeleteTarget>) -> Result<()> {
+    let storage = self.pool.get(id).await?;
+    storage.fts_delete_many(targets).await?;
     Ok(())
   }
 

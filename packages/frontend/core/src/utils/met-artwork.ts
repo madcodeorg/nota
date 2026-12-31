@@ -186,9 +186,10 @@ export const normalizeMetArtwork = (
 };
 
 const fetchArtworkPool = async () => {
-  const searches = await Promise.allSettled(
-    MET_SEARCH_TERMS.map(fetchSearchIds)
-  );
+  // Sample 3 search terms per refresh (still yields ~72 candidates for the
+  // 48-item pool) instead of fanning out 10 concurrent search calls.
+  const sampledTerms = shuffle([...MET_SEARCH_TERMS]).slice(0, 3);
+  const searches = await Promise.allSettled(sampledTerms.map(fetchSearchIds));
   // Shuffled so the pool mixes every search term instead of filling up
   // from the first few.
   const candidateIds = shuffle([
@@ -236,6 +237,15 @@ const fetchArtworkPool = async () => {
     throw new Error('Met artwork pool is empty');
   }
   return artworks;
+};
+
+/**
+ * Returns the cached Met artwork pool synchronously when available in memory or
+ * localStorage, without triggering any network requests.
+ */
+export const getCachedArtworkPool = (): Artwork[] | null => {
+  memoryPool ??= readCachedPool();
+  return memoryPool?.artworks.length ? memoryPool.artworks : null;
 };
 
 /**

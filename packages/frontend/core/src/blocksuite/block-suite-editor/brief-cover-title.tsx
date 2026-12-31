@@ -6,6 +6,7 @@ import { DocsService } from '@nota/core/modules/doc';
 import {
   type Artwork,
   DEFAULT_ARTWORK,
+  getCachedArtworkPool,
   isArtwork,
   isHttpsUrl,
   loadArtworkPool,
@@ -78,7 +79,20 @@ export const BriefCoverTitle = forwardRef<
   const editable = !readonly && !!record;
 
   const isCustomCover = !!savedCustom && savedCustom.kind !== 'artwork';
-  const [unsavedArtwork, setUnsavedArtwork] = useState<Artwork | null>(null);
+  const needsArtwork = !savedArtwork && !hidden && !isCustomCover;
+  const initialCachedArtworkRef = useRef<Artwork | null>(null);
+  const [unsavedArtwork, setUnsavedArtwork] = useState<Artwork | null>(() => {
+    if (!needsArtwork) {
+      return null;
+    }
+    const cachedPool = getCachedArtworkPool();
+    if (cachedPool) {
+      const picked = pickFreshArtwork(cachedPool);
+      initialCachedArtworkRef.current = picked;
+      return picked;
+    }
+    return DEFAULT_ARTWORK;
+  });
   const [brokenImageUrl, setBrokenImageUrl] = useState<string | null>(null);
   const [blobCoverUrl, setBlobCoverUrl] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -91,8 +105,6 @@ export const BriefCoverTitle = forwardRef<
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragStartRef = useRef<{ y: number; positionY: number } | null>(null);
 
-  const needsArtwork = !savedArtwork && !hidden && !isCustomCover;
-
   useEffect(() => {
     setDraftPositionY(savedPositionY);
   }, [savedPositionY]);
@@ -102,26 +114,47 @@ export const BriefCoverTitle = forwardRef<
       return;
     }
     let disposed = false;
-    loadArtworkPool()
-      .then(pool => {
-        if (disposed) {
-          return;
-        }
-        const next = pickFreshArtwork(pool);
-        if (!readonly && record) {
-          record.setProperty('coverArtwork', next);
-        } else {
-          setUnsavedArtwork(next);
-        }
-      })
-      .catch(() => {
-        // Not saved, so the note picks up live art once the API is reachable.
-        if (!disposed) {
-          setUnsavedArtwork(DEFAULT_ARTWORK);
-        }
-      });
+    // Defer Met Museum pool fetch and docProperties persistence until the
+    // browser is idle so opening or creating a note renders immediately without
+    // network bursts or synchronous Yjs/SQLite writes on frame 1.
+    const schedule = () => {
+      if (disposed) {
+        return;
+      }
+      loadArtworkPool()
+        .then(pool => {
+          if (disposed) {
+            return;
+          }
+          const next =
+            initialCachedArtworkRef.current ?? pickFreshArtwork(pool);
+          initialCachedArtworkRef.current = null;
+          if (!readonly && record) {
+            record.setProperty('coverArtwork', next);
+          } else {
+            setUnsavedArtwork(next);
+          }
+        })
+        .catch(() => {
+          // Not saved, so the note picks up live art once the API is reachable.
+          if (!disposed) {
+            setUnsavedArtwork(prev => prev ?? DEFAULT_ARTWORK);
+          }
+        });
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const idleId = window.requestIdleCallback(schedule, { timeout: 1500 });
+      return () => {
+        disposed = true;
+        window.cancelIdleCallback(idleId);
+      };
+    }
+
+    const timerId = setTimeout(schedule, 250);
     return () => {
       disposed = true;
+      clearTimeout(timerId);
     };
   }, [needsArtwork, readonly, record]);
 

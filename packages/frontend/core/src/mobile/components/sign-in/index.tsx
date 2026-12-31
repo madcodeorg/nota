@@ -6,10 +6,12 @@ import { MobileSignInLayout } from './layout';
 
 export const MobileSignInPanel = ({
   onClose,
+  standalone,
   server,
   initStep,
 }: {
   onClose: () => void;
+  standalone?: boolean;
   server?: string;
   initStep?: SignInStep;
 }) => {
@@ -25,6 +27,7 @@ export const MobileSignInPanel = ({
   return (
     <MobileSignInLayout>
       <SignInPanel
+        standalone={standalone}
         onSkip={onClose}
         onAuthenticated={onAuthenticated}
         server={server}

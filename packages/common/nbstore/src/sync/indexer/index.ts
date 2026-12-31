@@ -33,6 +33,26 @@ import { MANUALLY_STOP, throwIfAborted } from '../../utils/throw-if-aborted';
 import type { PeerStorageOptions } from '../types';
 import { crawlingDocData } from './crawler';
 
+const ROOT_DOC_INDEX_BATCH_SIZE = 200;
+
+function yieldWorkerTurn(signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, 0);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export type IndexerPreferOptions = 'local' | 'remote';
 
 export interface IndexerSyncState {
@@ -269,12 +289,13 @@ export class IndexerSyncImpl implements IndexerSync {
     const indexVersion = await this.indexer.indexVersion();
     console.log('indexer sync start, version: ', indexVersion);
 
+    const cachedDocTimestamps = new Map<string, Date>();
+    let changedDuringLoad: Set<string> | null = new Set();
     const unsubscribe = this.doc.subscribeDocUpdate(update => {
-      if (!this.status.rootDocReady) {
-        return;
-      }
       if (update.docId === this.rootDocId) {
+        // Yjs can integrate updates received before the initial read resolves.
         applyUpdate(this.status.rootDoc, update.bin);
+        if (!this.status.rootDocReady) return;
 
         const allDocs = this.getAllDocsFromRootDoc();
 
@@ -301,6 +322,8 @@ export class IndexerSyncImpl implements IndexerSync {
         this.status.scheduleJob(this.rootDocId);
       } else {
         const docId = update.docId;
+        changedDuringLoad?.add(docId);
+        cachedDocTimestamps.delete(docId);
         const existingDoc = this.status.docsInRootDoc.get(docId);
         if (existingDoc) {
           this.status.scheduleJob(docId);
@@ -321,13 +344,23 @@ export class IndexerSyncImpl implements IndexerSync {
       this.status.statusUpdatedSubject$.next(true);
 
       for (const docId of allDocs.keys()) {
-        this.status.scheduleJob(docId);
+        this.status.scheduleJob(docId, false);
       }
 
       this.status.rootDocReady = true;
       this.status.statusUpdatedSubject$.next(true);
 
-      const allIndexedDocs = await this.getAllDocsFromIndexer();
+      const [allIndexedDocs, initialDocTimestamps] = await Promise.all([
+        this.getAllDocsFromIndexer(),
+        this.doc.getDocTimestamps().catch(() => null),
+      ]);
+      for (const [docId, timestamp] of Object.entries(
+        initialDocTimestamps ?? {}
+      )) {
+        if (!changedDuringLoad.has(docId))
+          cachedDocTimestamps.set(docId, timestamp);
+      }
+      changedDuringLoad = null;
       this.status.docsInIndexer = allIndexedDocs;
       this.status.statusUpdatedSubject$.next(true);
 
@@ -339,7 +372,23 @@ export class IndexerSyncImpl implements IndexerSync {
         if (docId === this.rootDocId) {
           console.log('[indexer] start indexing root doc', docId);
           // #region crawl root doc
+          let pendingMutations = 0;
+          const flushRootDocBatchIfNeeded = async () => {
+            if (pendingMutations < ROOT_DOC_INDEX_BATCH_SIZE) {
+              return;
+            }
+            pendingMutations = 0;
+            this.status.statusUpdatedSubject$.next(true);
+            // Commit small IndexedDB batches and yield to the worker event loop
+            // so foreground doc reads aren't stalled behind large workspace crawls.
+            await this.refreshIfNeed(false);
+            throwIfAborted(signal);
+            await yieldWorkerTurn(signal);
+            throwIfAborted(signal);
+          };
+
           for (const [docId, { title }] of this.status.docsInRootDoc) {
+            throwIfAborted(signal);
             const existingDoc = this.status.docsInIndexer.get(docId);
             if (existingDoc) {
               if (existingDoc.title !== title) {
@@ -352,7 +401,8 @@ export class IndexerSyncImpl implements IndexerSync {
                   })
                 );
                 this.status.docsInIndexer.set(docId, { title });
-                this.status.statusUpdatedSubject$.next(docId);
+                pendingMutations++;
+                await flushRootDocBatchIfNeeded();
               }
             } else {
               // need add
@@ -364,126 +414,115 @@ export class IndexerSyncImpl implements IndexerSync {
                 })
               );
               this.status.docsInIndexer.set(docId, { title });
-              this.status.statusUpdatedSubject$.next(docId);
+              pendingMutations++;
+              await flushRootDocBatchIfNeeded();
             }
           }
 
           for (const docId of this.status.docsInIndexer.keys()) {
+            throwIfAborted(signal);
             if (!this.status.docsInRootDoc.has(docId)) {
-              await this.indexer.delete('doc', docId);
+              // Keep the page discoverable until all its blocks are removed.
+              this.pendingIndexedClocks.delete(docId);
+              await this.indexerSync.clearDocIndexedClock(docId);
               await this.indexer.deleteByQuery('block', {
                 type: 'match',
                 field: 'docId',
                 match: docId,
               });
-              this.pendingIndexedClocks.delete(docId);
-              await this.indexerSync.clearDocIndexedClock(docId);
+              await this.indexer.delete('doc', docId);
               this.status.docsInIndexer.delete(docId);
-              this.status.statusUpdatedSubject$.next(docId);
+              pendingMutations++;
+              await flushRootDocBatchIfNeeded();
             }
           }
-          await this.refreshIfNeed(true);
+          if (pendingMutations > 0) {
+            this.status.statusUpdatedSubject$.next(true);
+          }
           // #endregion
         } else {
-          // #region crawl doc
-          const existingDoc = this.status.docsInIndexer.get(docId);
-          if (!existingDoc) {
-            // doc is deleted, just skip
-            continue;
-          }
-
-          const docClock = await this.doc.getDocTimestamp(docId);
-          if (!docClock) {
-            // doc is deleted, just skip
-            continue;
-          }
-
-          const docIndexedClock =
-            this.pendingIndexedClocks.get(docId) ??
-            (await this.indexerSync.getDocIndexedClock(docId));
-          if (
-            docIndexedClock &&
-            docIndexedClock.timestamp.getTime() ===
-              docClock.timestamp.getTime() &&
-            docIndexedClock.indexerVersion === indexVersion
-          ) {
-            // doc is already indexed, just skip
-            continue;
-          }
-
-          console.log('[indexer] start indexing doc', docId);
-
-          let blocks: IndexerDocument<'block'>[] = [];
-          let preview: string | undefined;
-
-          const nativeResult = await this.tryNativeCrawlDocData(docId);
-          if (nativeResult) {
-            blocks = nativeResult.block;
-            preview = nativeResult.summary;
-          } else {
-            const docBin = await this.doc.getDoc(docId);
-            if (!docBin) {
-              // doc is deleted, just skip
-              continue;
-            }
-            const docYDoc = new YDoc({ guid: docId });
-            applyUpdate(docYDoc, docBin.bin);
-
-            try {
-              const result = await crawlingDocData({
-                ydoc: docYDoc,
-                rootYDoc: this.status.rootDoc,
-                spaceId: this.status.rootDocId,
-                docId,
-              });
-              if (!result) {
-                // doc is empty without root block, just skip
-                continue;
-              }
-              blocks = result.blocks;
-              preview = result.preview;
-            } catch (error) {
-              console.error('error crawling doc', error);
-            }
-          }
-
-          await this.indexer.deleteByQuery('block', {
-            type: 'match',
-            field: 'docId',
-            match: docId,
-          });
-
-          for (const block of blocks) {
-            await this.indexer.insert('block', block);
-          }
-
-          if (preview) {
-            await this.indexer.update(
-              'doc',
-              IndexerDocument.from(docId, {
-                summary: preview,
-              })
-            );
-          }
-
-          this.pendingIndexedClocks.set(docId, {
-            docId,
-            timestamp: docClock.timestamp,
-            indexerVersion: indexVersion,
-          });
-          await this.refreshIfNeed();
-          // #endregion
+          const initialClock = cachedDocTimestamps.get(docId);
+          cachedDocTimestamps.delete(docId);
+          await this.indexDoc(docId, indexVersion, initialClock);
         }
 
-        console.log('[indexer] complete job', docId);
-        await this.refreshIfNeed();
-
+        // Skipped jobs also drain the queue. Keep delayed stores' refresh
+        // interval so a single edit doesn't serialize the entire index.
+        await this.refreshIfNeed(docId === this.rootDocId);
         this.status.completeJob();
       }
     } finally {
-      await this.refreshIfNeed(true);
       unsubscribe();
+      await this.refreshIfNeed(true);
     }
+  }
+
+  private async indexDoc(
+    docId: string,
+    indexVersion: number,
+    initialClock?: Date
+  ) {
+    if (!this.status.docsInIndexer.has(docId)) return;
+    const timestamp =
+      initialClock ?? (await this.doc.getDocTimestamp(docId))?.timestamp;
+    if (!timestamp) return;
+    const indexed =
+      this.pendingIndexedClocks.get(docId) ??
+      (await this.indexerSync.getDocIndexedClock(docId));
+    if (
+      indexed?.timestamp.getTime() === timestamp.getTime() &&
+      indexed.indexerVersion === indexVersion
+    )
+      return;
+
+    let result = await this.tryNativeCrawlDocData(docId);
+    if (!result) {
+      const record = await this.doc.getDoc(docId);
+      if (!record) return;
+      const ydoc = new YDoc({ guid: docId });
+      try {
+        applyUpdate(ydoc, record.bin);
+        result =
+          (await crawlingDocData({
+            ydoc,
+            rootYDoc: this.status.rootDoc,
+            spaceId: this.status.rootDocId,
+            docId,
+          })) ?? null;
+      } finally {
+        ydoc.destroy();
+      }
+    }
+
+    // An empty page clears old blocks and previews. A crawl error propagates
+    // before changing the index or advancing the page clock.
+    this.pendingIndexedClocks.delete(docId);
+    const blocks = result?.blocks ?? [];
+    const preview = IndexerDocument.from<'doc'>(docId, {
+      summary: result?.preview ?? '',
+    });
+    if (this.indexer.replaceDocBlocks) {
+      await this.indexer.replaceDocBlocks(preview, blocks);
+    } else {
+      await this.indexer.deleteByQuery('block', {
+        type: 'match',
+        field: 'docId',
+        match: docId,
+      });
+      if (blocks.length && this.indexer.insertBatch) {
+        await this.indexer.insertBatch('block', blocks);
+      } else {
+        for (const block of blocks) {
+          await this.indexer.insert('block', block);
+        }
+      }
+      await this.indexer.update('doc', preview);
+    }
+    this.pendingIndexedClocks.set(docId, {
+      docId,
+      timestamp,
+      indexerVersion: indexVersion,
+    });
   }
 
   // ensure the indexer is refreshed according to recommendRefreshInterval
@@ -519,13 +558,14 @@ export class IndexerSyncImpl implements IndexerSync {
     });
   }
 
-  private async tryNativeCrawlDocData(docId: string) {
+  private async tryNativeCrawlDocData(
+    docId: string
+  ): Promise<{ blocks: IndexerDocument<'block'>[]; preview?: string } | null> {
     try {
       const result = await this.doc.crawlDocData?.(docId);
       if (result) {
         return {
-          title: result.title,
-          block: result.blocks.map(block =>
+          blocks: result.blocks.map(block =>
             IndexerDocument.from<'block'>(`${docId}:${block.blockId}`, {
               docId,
               blockId: block.blockId,
@@ -539,7 +579,7 @@ export class IndexerSyncImpl implements IndexerSync {
               additional: block.additional,
             })
           ),
-          summary: result.summary,
+          preview: result.summary,
         };
       }
       return null;
@@ -778,24 +818,29 @@ class IndexerSyncStatus {
     this.prioritySettings.set(this.rootDocId, Infinity);
   }
 
-  scheduleJob(docId: string) {
+  scheduleJob(docId: string, notify = true) {
     const priority = this.prioritySettings.get(docId) ?? 0;
     this.jobs.push(docId, priority);
-    this.statusUpdatedSubject$.next(docId);
+    if (notify) {
+      this.statusUpdatedSubject$.next(docId);
+    }
   }
 
   async acceptJob(abort?: AbortSignal) {
     if (this.paused) {
       await this.paused.promise;
     }
-    const job = await this.jobs.asyncPop(
+    return this.jobs.asyncPop(
       // if battery save mode is enabled, only accept jobs with priority > 1; otherwise accept all jobs
       this.batterySaveMode ? 1 : undefined,
-      abort
+      abort,
+      job => {
+        // Reserve the job synchronously with the pop. A new waiter can
+        // subscribe before the promise resolves and see an empty queue.
+        this.currentJob = job;
+        this.statusUpdatedSubject$.next(job);
+      }
     );
-    this.currentJob = job;
-    this.statusUpdatedSubject$.next(job);
-    return job;
   }
 
   completeJob() {

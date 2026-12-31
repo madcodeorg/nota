@@ -1,80 +1,160 @@
-import { BinarySearchTree } from './binary-search-tree';
+type PriorityQueueEntry = {
+  id: string;
+  priority: number;
+};
+
+function compareEntries(a: PriorityQueueEntry, b: PriorityQueueEntry) {
+  return a.priority === b.priority
+    ? a.id === b.id
+      ? 0
+      : a.id > b.id
+        ? 1
+        : -1
+    : a.priority - b.priority;
+}
 
 export class PriorityQueue {
-  tree = new BinarySearchTree<{ id: string; priority: number }>((a, b) => {
-    return a.priority === b.priority
-      ? a.id === b.id
-        ? 0
-        : a.id > b.id
-          ? 1
-          : -1
-      : a.priority - b.priority;
-  });
-  priorityMap = new Map<string, number>();
+  private readonly heap: PriorityQueueEntry[] = [];
+  private readonly indexMap = new Map<string, number>();
+  private readonly getCount = () => this.heap.length;
 
   push(id: string, priority: number = 0) {
-    const oldPriority = this.priorityMap.get(id);
-    if (oldPriority === priority) {
+    const existingIndex = this.indexMap.get(id);
+    if (existingIndex !== undefined) {
+      const entry = this.heap[existingIndex];
+      if (entry.priority === priority) {
+        return;
+      }
+      entry.priority = priority;
+      this.rebalance(existingIndex);
       return;
     }
-    if (oldPriority !== undefined) {
-      this.remove(id);
-    }
-    this.tree.insert({ id, priority });
-    this.priorityMap.set(id, priority);
+
+    const index = this.heap.length;
+    this.heap.push({ id, priority });
+    this.indexMap.set(id, index);
+    this.siftUp(index);
   }
 
   pop(minimumPriority?: number) {
-    const node = this.tree.max();
-
-    if (!node) {
+    const top = this.heap[0];
+    if (!top) {
       return null;
     }
 
-    if (
-      minimumPriority !== undefined &&
-      node.getValue().priority < minimumPriority
-    ) {
+    if (minimumPriority !== undefined && top.priority < minimumPriority) {
       return null;
     }
 
-    this.tree.removeNode(node);
+    this.indexMap.delete(top.id);
+    const last = this.heap.pop();
+    if (this.heap.length > 0 && last) {
+      this.heap[0] = last;
+      this.indexMap.set(last.id, 0);
+      this.siftDown(0);
+    }
 
-    const { id } = node.getValue();
-    this.priorityMap.delete(id);
-
-    return id;
+    return top.id;
   }
 
   remove(id: string) {
-    const priority = this.priorityMap.get(id);
-    if (priority === undefined) {
+    const index = this.indexMap.get(id);
+    if (index === undefined) {
       return false;
     }
-    const removed = this.tree.remove({ id, priority });
-    if (removed) {
-      this.priorityMap.delete(id);
+
+    this.indexMap.delete(id);
+    const last = this.heap.pop();
+    if (index < this.heap.length && last) {
+      this.heap[index] = last;
+      this.indexMap.set(last.id, index);
+      this.rebalance(index);
     }
 
-    return removed;
+    return true;
   }
 
   has(id: string) {
-    return this.priorityMap.has(id);
+    return this.indexMap.has(id);
   }
 
   clear() {
-    this.tree.clear();
-    this.priorityMap.clear();
+    this.heap.length = 0;
+    this.indexMap.clear();
   }
 
   setPriority(id: string, priority: number) {
-    if (this.remove(id)) {
-      this.push(id, priority);
+    const index = this.indexMap.get(id);
+    if (index === undefined) {
+      return;
     }
+    const entry = this.heap[index];
+    if (entry.priority === priority) {
+      return;
+    }
+    entry.priority = priority;
+    this.rebalance(index);
   }
 
   get length() {
-    return this.tree.count.bind(this.tree);
+    return this.getCount;
+  }
+
+  private rebalance(index: number) {
+    const moved = this.siftUp(index);
+    if (moved === index) {
+      this.siftDown(index);
+    }
+  }
+
+  private swap(i: number, j: number) {
+    const first = this.heap[i];
+    const second = this.heap[j];
+    this.heap[i] = second;
+    this.heap[j] = first;
+    this.indexMap.set(second.id, i);
+    this.indexMap.set(first.id, j);
+  }
+
+  private siftUp(index: number) {
+    let current = index;
+    while (current > 0) {
+      const parent = (current - 1) >> 1;
+      if (compareEntries(this.heap[current], this.heap[parent]) > 0) {
+        this.swap(current, parent);
+        current = parent;
+      } else {
+        break;
+      }
+    }
+    return current;
+  }
+
+  private siftDown(index: number) {
+    let current = index;
+    const size = this.heap.length;
+    while (true) {
+      const left = current * 2 + 1;
+      const right = left + 1;
+      let largest = current;
+
+      if (
+        left < size &&
+        compareEntries(this.heap[left], this.heap[largest]) > 0
+      ) {
+        largest = left;
+      }
+      if (
+        right < size &&
+        compareEntries(this.heap[right], this.heap[largest]) > 0
+      ) {
+        largest = right;
+      }
+      if (largest === current) {
+        break;
+      }
+      this.swap(current, largest);
+      current = largest;
+    }
   }
 }

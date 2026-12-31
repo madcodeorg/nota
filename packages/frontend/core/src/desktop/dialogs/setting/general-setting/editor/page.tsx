@@ -76,9 +76,6 @@ export const Page = () => {
         name={t[
           'com.affine.settings.editorSettings.page.display-doc-info.title'
         ]()}
-        desc={t[
-          'com.affine.settings.editorSettings.page.display-doc-info.description'
-        ]()}
       >
         <Switch
           data-testid="display-doc-info-trigger"
@@ -89,9 +86,6 @@ export const Page = () => {
       <SettingRow
         name={t[
           'com.affine.settings.editorSettings.page.display-bi-link.title'
-        ]()}
-        desc={t[
-          'com.affine.settings.editorSettings.page.display-bi-link.description'
         ]()}
       >
         <Switch

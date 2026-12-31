@@ -3,6 +3,7 @@ import { IconButton, Skeleton } from '@nota/component';
 import { useCatchEventCallback } from '@nota/core/components/hooks/use-catch-event-hook';
 import { PagePreview } from '@nota/core/components/page-list/page-content-preview';
 import { IsFavoriteIcon } from '@nota/core/components/pure/icons';
+import { DocsService } from '@nota/core/modules/doc';
 import { DocDisplayMetaService } from '@nota/core/modules/doc-display-meta';
 import { CompatibleFavoriteItemsAdapter } from '@nota/core/modules/favorite';
 import {
@@ -11,8 +12,16 @@ import {
 } from '@nota/core/modules/workbench';
 import { useLiveData, useService } from '@nota/infra';
 import clsx from 'clsx';
-import { forwardRef, type ReactNode, useMemo, useRef } from 'react';
+import {
+  forwardRef,
+  memo,
+  type ReactNode,
+  type TouchEvent,
+  useCallback,
+  useMemo,
+} from 'react';
 
+import { preloadMobileDetailPage } from '../../utils/preload-doc';
 import * as styles from './styles.css';
 import { DocCardTags } from './tag';
 
@@ -34,16 +43,33 @@ export interface DocCardProps extends Omit<WorkbenchLinkProps, 'to'> {
   autoHeightById?: boolean;
 }
 
-export const DocCard = forwardRef<HTMLAnchorElement, DocCardProps>(
-  function DocCard(
-    { showTags = true, meta, className, autoHeightById, ...attrs },
+export const DocCard = memo(
+  forwardRef<HTMLAnchorElement, DocCardProps>(function DocCard(
+    {
+      showTags = true,
+      meta,
+      className,
+      autoHeightById,
+      onTouchStart,
+      ...attrs
+    },
     outerRef
   ) {
-    const containerRef = useRef<HTMLAnchorElement | null>(null);
+    const docsService = useService(DocsService);
     const favAdapter = useService(CompatibleFavoriteItemsAdapter);
     const docDisplayService = useService(DocDisplayMetaService);
-    const title = useLiveData(docDisplayService.title$(meta.id));
-    const favorited = useLiveData(favAdapter.isFavorite$(meta.id, 'doc'));
+    const title = useLiveData(
+      useMemo(
+        () => docDisplayService.title$(meta.id),
+        [docDisplayService, meta.id]
+      )
+    );
+    const favorited = useLiveData(
+      useMemo(
+        () => favAdapter.isFavorite$(meta.id, 'doc'),
+        [favAdapter, meta.id]
+      )
+    );
 
     const toggleFavorite = useCatchEventCallback(
       (e: React.MouseEvent) => {
@@ -51,6 +77,15 @@ export const DocCard = forwardRef<HTMLAnchorElement, DocCardProps>(
         favAdapter.toggle(meta.id, 'doc');
       },
       [favAdapter, meta.id]
+    );
+
+    const handleTouchStart = useCallback(
+      (e: TouchEvent<HTMLAnchorElement>) => {
+        preloadMobileDetailPage();
+        docsService.preloadDoc(meta.id);
+        onTouchStart?.(e);
+      },
+      [docsService, meta.id, onTouchStart]
     );
 
     const contentStyle = useMemo(() => {
@@ -62,17 +97,11 @@ export const DocCard = forwardRef<HTMLAnchorElement, DocCardProps>(
     return (
       <WorkbenchLink
         to={`/${meta.id}`}
-        ref={ref => {
-          containerRef.current = ref;
-          if (typeof outerRef === 'function') {
-            outerRef(ref);
-          } else if (outerRef) {
-            outerRef.current = ref;
-          }
-        }}
+        ref={outerRef}
         className={clsx(styles.card, className)}
         data-testid="doc-card"
         data-doc-id={meta.id}
+        onTouchStart={handleTouchStart}
         {...attrs}
       >
         <header className={styles.head} data-testid="doc-card-header">
@@ -99,5 +128,5 @@ export const DocCard = forwardRef<HTMLAnchorElement, DocCardProps>(
         {showTags ? <DocCardTags docId={meta.id} rows={2} /> : null}
       </WorkbenchLink>
     );
-  }
+  })
 );

@@ -32,7 +32,9 @@ import {
   type SearchResult,
   SpaceStorage,
 } from '../storage';
+import { DummyDocSyncStorage } from '../storage/dummy/doc-sync';
 import { Sync } from '../sync';
+import { DocSyncImpl } from '../sync/doc';
 import { IndexerSyncImpl } from '../sync/indexer';
 import { expectYjsEqual } from './utils';
 
@@ -229,6 +231,44 @@ class TrackingIndexerSyncStorage extends IndexerSyncStorageBase {
     this.clocks.delete(docId);
   }
 }
+
+test('waits for discovery and repairs gaps left by an interrupted Nota Cloud scan', async () => {
+  const local = new TestDocStorage('ws', new Map(), async () => null);
+  const remote = new TestDocStorage('ws', new Map(), async () => null);
+  const metadata = new DummyDocSyncStorage();
+  const newer = new Date(100);
+  const older = new Date(50);
+  vi.spyOn(metadata, 'getPeerRemoteClocks').mockResolvedValue({ newer });
+  const persist = vi.spyOn(metadata, 'setPeerRemoteClock');
+  const inventory = deferred<DocClocks>();
+  const list = vi
+    .spyOn(remote, 'getDocTimestamps')
+    .mockReturnValue(inventory.promise);
+  const pull = vi.spyOn(remote, 'getDocDiff');
+  const sync = new DocSyncImpl(
+    { local, remotes: { 'nota-sync': remote } },
+    metadata
+  );
+  const ready = vi.fn();
+  const docReady = vi.fn();
+  const all = sync.waitForSynced().then(ready);
+  const one = sync.waitForSynced('older').then(docReady);
+  sync.start();
+  try {
+    await vi.waitFor(() => expect(list).toHaveBeenCalledWith(undefined));
+    expect(ready).not.toHaveBeenCalled();
+    expect(docReady).not.toHaveBeenCalled();
+    inventory.resolve({ newer, older });
+    await Promise.all([all, one]);
+    expect(persist).toHaveBeenCalledExactlyOnceWith('nota-sync', {
+      docId: 'older',
+      timestamp: older,
+    });
+    expect(pull.mock.calls.map(([id]) => id)).toContain('older');
+  } finally {
+    sync.stop();
+  }
+});
 
 test('doc', async () => {
   const doc = new YDoc();
@@ -476,6 +516,87 @@ test('indexer defers indexed clock persistence until a refresh happens on delaye
   }
 });
 
+test('indexer discards startup clocks invalidated during loading and completes skipped jobs', async () => {
+  const previous = new Date(100);
+  const latest = new Date(200);
+  const timestamps = new Map([
+    ['edited', previous],
+    ['current', previous],
+  ]);
+  const crawl = vi.fn(async () => ({ title: 'Page', summary: '', blocks: [] }));
+  const docs = new TestDocStorage('workspace-id', timestamps, crawl);
+  const clocks = new TrackingIndexerSyncStorage([]);
+  for (const docId of timestamps.keys()) {
+    await clocks.setDocIndexedClock({
+      docId,
+      timestamp: previous,
+      indexerVersion: 1,
+    });
+  }
+  const sync = new IndexerSyncImpl(
+    docs,
+    { local: new TrackingIndexerStorage([], 0), remotes: {} },
+    clocks
+  );
+  vi.spyOn(reader, 'readAllDocsFromRootDoc').mockImplementation(
+    () =>
+      new Map(['edited', 'current', 'absent'].map(id => [id, { title: id }]))
+  );
+  const getClock = vi.spyOn(docs, 'getDocTimestamp');
+  vi.spyOn(docs, 'getDocTimestamps').mockImplementationOnce(async () => {
+    const initial = Object.fromEntries(timestamps);
+    timestamps.set('edited', latest);
+    await docs.pushDocUpdate({ docId: 'edited', bin: new Uint8Array([0, 0]) });
+    return initial;
+  });
+  try {
+    sync.start();
+    await sync.waitForCompleted();
+    await sync.waitForDocCompleted('absent');
+    expect(getClock).toHaveBeenCalledWith('edited');
+    expect(getClock).not.toHaveBeenCalledWith('current');
+    expect(crawl).toHaveBeenCalledExactlyOnceWith('edited');
+    expect((await clocks.getDocIndexedClock('edited'))?.timestamp).toEqual(
+      latest
+    );
+  } finally {
+    sync.stop();
+  }
+});
+
+test('removing a page clears the clock and blocks before its index entry', async () => {
+  const calls: string[] = [];
+  const pages = new Map([['page', { title: 'Title' }]]);
+  vi.spyOn(reader, 'readAllDocsFromRootDoc').mockImplementation(
+    () => new Map(pages)
+  );
+  const docs = new TestDocStorage('workspace', new Map(), async () => null);
+  const sync = new IndexerSyncImpl(
+    docs,
+    { local: new TrackingIndexerStorage(calls, 0), remotes: {} },
+    new TrackingIndexerSyncStorage(calls)
+  );
+  try {
+    sync.start();
+    await sync.waitForCompleted();
+    pages.clear();
+    calls.length = 0;
+    await docs.pushDocUpdate({
+      docId: docs.spaceId,
+      bin: new Uint8Array([0, 0]),
+    });
+    await sync.waitForCompleted();
+    expect(calls).toEqual([
+      'clearClock:page',
+      'deleteByQuery:block',
+      'delete:doc:page',
+      'refresh',
+    ]);
+  } finally {
+    sync.stop();
+  }
+});
+
 test('indexer completion waits for the current job to finish', async () => {
   const docsInRootDoc = new Map([['doc1', { title: 'Doc 1' }]]);
   const crawlStarted = deferred<void>();
@@ -600,6 +721,53 @@ test('indexer priority requests accumulate', async () => {
     expect(crawled).toEqual(['doc-high', 'doc-low']);
   } finally {
     releaseRootDocCrawl.resolve();
+    sync.stop();
+  }
+});
+
+test('indexer chunks large root-doc crawls for immediate-refresh stores', async () => {
+  const count = 450;
+  const docsInRootDoc = new Map(
+    Array.from({ length: count }, (_, i) => [
+      `archive-${String(i).padStart(6, '0')}`,
+      { title: `Note ${i}` },
+    ])
+  );
+  const calls: string[] = [];
+  const docStorage = new TestDocStorage(
+    'workspace-id',
+    new Map(),
+    async () => null
+  );
+  const indexer = new TrackingIndexerStorage(calls, 0);
+  const sync = new IndexerSyncImpl(
+    docStorage,
+    {
+      local: indexer,
+      remotes: {},
+    },
+    new TrackingIndexerSyncStorage([])
+  );
+
+  vi.spyOn(reader, 'readAllDocsFromRootDoc').mockImplementation(
+    () => new Map(docsInRootDoc)
+  );
+
+  try {
+    sync.start();
+    await sync.waitForCompleted();
+
+    const refreshes = calls.filter(call => call === 'refresh').length;
+    const inserts = calls.filter(call => call.startsWith('insert:doc:')).length;
+    const firstRefreshIndex = calls.indexOf('refresh');
+    const lastInsertIndex = calls.lastIndexOf(
+      `insert:doc:archive-${String(count - 1).padStart(6, '0')}`
+    );
+    expect(inserts).toBe(count);
+    expect(refreshes).toBeGreaterThanOrEqual(3);
+    expect(firstRefreshIndex).toBeGreaterThan(0);
+    expect(firstRefreshIndex).toBeLessThan(lastInsertIndex);
+  } finally {
     sync.stop();
   }
 });

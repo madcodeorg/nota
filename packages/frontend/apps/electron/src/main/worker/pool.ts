@@ -7,20 +7,40 @@ import { ensureHelperProcess } from '../helper-process';
 import { logger } from '../logger';
 import { buildWebPreferences } from '../web-preferences';
 
+let workerAdditionalArgsPromise: Promise<string[]> | null = null;
+
 async function getAdditionalArguments() {
-  const { getExposedMeta } = await import('../exposed');
-  const mainExposedMeta = getExposedMeta();
-  const helperProcessManager = await ensureHelperProcess();
-  const helperExposedMeta = await helperProcessManager.rpc?.getMeta();
-  return [
-    `--main-exposed-meta=` + JSON.stringify(mainExposedMeta),
-    `--helper-exposed-meta=` + JSON.stringify(helperExposedMeta),
-    `--window-name=worker`,
-  ];
+  if (!workerAdditionalArgsPromise) {
+    workerAdditionalArgsPromise = (async () => {
+      const { getExposedMeta } = await import('../exposed');
+      const mainExposedMeta = getExposedMeta();
+      const helperProcessManager = await ensureHelperProcess();
+      const helperExposedMeta = await helperProcessManager.rpc?.getMeta();
+      return [
+        `--main-exposed-meta=` + JSON.stringify(mainExposedMeta),
+        `--helper-exposed-meta=` + JSON.stringify(helperExposedMeta),
+        `--window-name=worker`,
+      ];
+    })().catch(error => {
+      workerAdditionalArgsPromise = null;
+      throw error;
+    });
+  }
+  return [...(await workerAdditionalArgsPromise)];
 }
 
 export class WorkerManager {
   static readonly instance = new WorkerManager();
+
+  private readonly pendingWorkers = new Map<
+    string,
+    Promise<{
+      browserWindow: BrowserWindow;
+      ports: Set<string>;
+      key: string;
+      loaded: PromiseWithResolvers<void>;
+    }>
+  >();
 
   workers = new Map<
     string,
@@ -32,13 +52,33 @@ export class WorkerManager {
     }
   >();
 
+  prewarm(key: string) {
+    if (this.workers.has(key) || this.pendingWorkers.has(key)) {
+      return;
+    }
+    void this.getOrCreateWorker(key).catch(error => {
+      logger.warn('[worker] prewarm failed', { key, error });
+    });
+  }
+
   private async getOrCreateWorker(key: string) {
-    const additionalArguments = await getAdditionalArguments();
-    const helperProcessManager = await ensureHelperProcess();
     const exists = this.workers.get(key);
     if (exists) {
       return exists;
-    } else {
+    }
+    const inflight = this.pendingWorkers.get(key);
+    if (inflight) {
+      return inflight;
+    }
+    const creating = (async () => {
+      const [additionalArguments, helperProcessManager] = await Promise.all([
+        getAdditionalArguments(),
+        ensureHelperProcess(),
+      ]);
+      const already = this.workers.get(key);
+      if (already) {
+        return already;
+      }
       const worker = new BrowserWindow({
         width: 1200,
         height: 600,
@@ -96,7 +136,11 @@ export class WorkerManager {
 
       this.workers.set(key, record);
       return record;
-    }
+    })().finally(() => {
+      this.pendingWorkers.delete(key);
+    });
+    this.pendingWorkers.set(key, creating);
+    return creating;
   }
 
   async connectWorker(

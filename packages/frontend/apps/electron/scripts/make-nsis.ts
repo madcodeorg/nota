@@ -59,7 +59,7 @@ async function make() {
           name: productName,
         },
         nsis: {
-          differentialPackage: false,
+          differentialPackage: true,
           perMachine: false,
           oneClick: false,
           license: path.resolve(REPO_ROOT, 'LICENSE'),
@@ -80,12 +80,14 @@ async function make() {
   // Move the output to the actual output folder, app-builder-lib might get it wrong
   log('making nsis.windows done:', output);
 
-  const result: Array<string> = [];
   for (const file of output) {
-    const filePath = path.resolve(outPath, path.basename(file));
-    result.push(filePath);
-
-    await fs.move(file, filePath);
+    // Signing happens in a later job. Discard the pre-signing map before
+    // archiving the staging directory for the signer.
+    if (file.endsWith('.blockmap')) {
+      await fs.remove(file);
+      continue;
+    }
+    await fs.move(file, path.resolve(outPath, path.basename(file)));
   }
 
   // cleanup

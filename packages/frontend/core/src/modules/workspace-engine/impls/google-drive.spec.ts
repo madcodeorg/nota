@@ -1,15 +1,22 @@
 import 'fake-indexeddb/auto';
 
 import { type FrameworkProvider, LiveData } from '@nota/infra';
+import { formatRecoveryKey, generateRecoveryKey } from '@nota/nbstore/e2ee';
+import { GoogleDriveConnection } from '@nota/nbstore/google-drive';
+import { createStore, del } from 'idb-keyval';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   getGoogleDriveWorkspaceIds,
+  getGoogleDriveWorkspaceKey,
   getGoogleDriveWorkspaceOwner,
   GoogleDriveWorkspaceFlavourProvider,
   isGoogleDriveWorkspaceSyncPaused,
+  lockedDriveWorkspaces,
   setGoogleDriveWorkspaceSyncPaused,
+  unlockGoogleDriveWorkspace,
 } from './google-drive';
+import { driveManifestPrefix, driveRecoveryCode } from './google-drive-keys';
 
 const providers: GoogleDriveWorkspaceFlavourProvider[] = [];
 beforeEach(() => {
@@ -160,4 +167,73 @@ describe('Drive workspace cache ownership', () => {
     expect(getGoogleDriveWorkspaceIds()).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+test('new Drive workspaces expose only an immutable key envelope and require recovery on another device', async () => {
+  const { instance, auth } = provider();
+  auth.session.userInfo$.next({ sub: 'owner' });
+  const search = vi
+    .spyOn(GoogleDriveConnection.prototype, 'searchFiles')
+    .mockResolvedValue([]);
+  const upload = vi
+    .spyOn(GoogleDriveConnection.prototype, 'createFile')
+    .mockResolvedValue({ id: 'manifest', name: 'manifest' });
+  const { id } = await instance.createWorkspace(async collection => {
+    collection.meta.initialize();
+    collection.doc.getMap('meta').set('name', 'SECRET PROJECT');
+  });
+  const context = { workspaceId: id, accountId: 'owner' };
+  const device = await driveRecoveryCode(context);
+  expect(device?.saved).toBe(false);
+  const key = await getGoogleDriveWorkspaceKey(id, 'owner');
+  expect(key?.byteLength).toBe(32);
+  expect(await getGoogleDriveWorkspaceKey(id, 'another-account')).toBeNull();
+  const [name, content] = upload.mock.calls[0];
+  expect(name).toBe(driveManifestPrefix + id + '.json');
+  const manifest = new TextDecoder().decode(content);
+  expect(Object.keys(JSON.parse(manifest))).toEqual(['envelope']);
+  expect(manifest).not.toContain('SECRET PROJECT');
+  expect(manifest).not.toContain(device!.code);
+  expect(
+    JSON.stringify(localStorage.getItem('nota-google-drive-workspace-metadata'))
+  ).not.toContain(device!.code);
+  const remote =
+    instance.getEngineWorkerInitOptions(id).remotes['google-drive'];
+  for (const storage of [remote.doc, remote.blob]) {
+    expect(storage?.opts).toMatchObject({
+      encryptionMode: 'e2ee',
+      tokens: null,
+    });
+  }
+  localStorage.clear();
+  await del(
+    JSON.stringify(['owner', id]),
+    createStore('nota-drive-keys-v1', 'keys')
+  );
+  search.mockImplementation(async query =>
+    query.includes(driveManifestPrefix)
+      ? [{ name, id: 'manifest' }]
+      : [{ name: 'ws_' + id + '_meta.json', id: 'downgraded' }]
+  );
+  vi.spyOn(GoogleDriveConnection.prototype, 'downloadFile').mockResolvedValue(
+    new Uint8Array(content)
+  );
+  instance.revalidate();
+  await vi.waitFor(() =>
+    expect(lockedDriveWorkspaces('owner').map(meta => meta.id)).toEqual([id])
+  );
+  expect(getGoogleDriveWorkspaceIds()).toEqual([]);
+  expect(await getGoogleDriveWorkspaceKey(id, 'owner')).toBeNull();
+  await expect(
+    unlockGoogleDriveWorkspace(
+      id,
+      'owner',
+      await formatRecoveryKey(generateRecoveryKey())
+    )
+  ).rejects.toThrow();
+  expect(getGoogleDriveWorkspaceIds()).toEqual([]);
+  await unlockGoogleDriveWorkspace(id, 'owner', device!.code);
+  expect(await getGoogleDriveWorkspaceKey(id, 'owner')).toEqual(key);
+  expect(getGoogleDriveWorkspaceIds()).toEqual([id]);
+  expect(upload).toHaveBeenCalledTimes(1);
 });

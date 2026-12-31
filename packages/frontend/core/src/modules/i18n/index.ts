@@ -1,6 +1,6 @@
 import { type Framework } from '@nota/infra';
 
-import { GlobalCache } from '../storage';
+import { GlobalCache } from '../storage/providers/global';
 import { I18nProvider } from './context';
 import { I18n, type LanguageInfo } from './entities/i18n';
 import { I18nService } from './services/i18n';

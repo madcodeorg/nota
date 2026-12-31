@@ -9,7 +9,7 @@ import {
 } from '@blocksuite/affine/std/gfx';
 import type { Block, Store } from '@blocksuite/affine/store';
 import { Skeleton } from '@nota/component';
-import { getViewManager } from '@nota/core/blocksuite/manager/view';
+import { createViewManager } from '@nota/core/blocksuite/manager/view';
 import type { EditorSettingSchema } from '@nota/core/modules/editor-setting';
 import { EditorSettingService } from '@nota/core/modules/editor-setting';
 import { useFramework } from '@nota/infra';
@@ -40,6 +40,13 @@ interface Props {
 
 const boundMap = new Map<DocName, Bound>();
 
+let edgelessSnapshotViewManager: ReturnType<typeof createViewManager> | null =
+  null;
+function getEdgelessSnapshotViewManager() {
+  edgelessSnapshotViewManager ??= createViewManager();
+  return edgelessSnapshotViewManager;
+}
+
 export const EdgelessSnapshot = (props: Props) => {
   const {
     title,
@@ -57,9 +64,8 @@ export const EdgelessSnapshot = (props: Props) => {
   const { editorSetting } = framework.get(EditorSettingService);
 
   const extensions = useMemo(() => {
-    const manager = getViewManager()
-      .config.init()
-      .foundation(framework)
+    const manager = getEdgelessSnapshotViewManager()
+      .config.foundation(framework)
       .theme(framework)
       .database(framework)
       .linkedDoc(framework)

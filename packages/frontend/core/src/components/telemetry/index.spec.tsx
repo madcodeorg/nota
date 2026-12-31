@@ -8,10 +8,12 @@ const trackMocks = vi.hoisted(() => ({
   enableAutoTrack: vi.fn(),
   optIn: vi.fn(),
   optOut: vi.fn(),
+  start: vi.fn(),
 }));
 
 vi.mock('@nota/track', () => ({
   enableAutoTrack: trackMocks.enableAutoTrack,
+  startUsageReporting: trackMocks.start,
   tracker: {
     opt_in_tracking: trackMocks.optIn,
     opt_out_tracking: trackMocks.optOut,
@@ -26,12 +28,17 @@ describe('Telemetry', () => {
   });
 
   test('keeps cloud tracking disabled', async () => {
-    render(<Telemetry />);
+    const stop = vi.fn();
+    trackMocks.start.mockReturnValue(stop);
+    const { unmount } = render(<Telemetry />);
 
     await waitFor(() => {
       expect(trackMocks.optOut).toHaveBeenCalledOnce();
     });
     expect(trackMocks.optIn).not.toHaveBeenCalled();
     expect(trackMocks.enableAutoTrack).not.toHaveBeenCalled();
+    expect(trackMocks.start).toHaveBeenCalledOnce();
+    unmount();
+    expect(stop).toHaveBeenCalledOnce();
   });
 });

@@ -79,7 +79,7 @@ async function exportDoc(doc: Store) {
     downloadBlob = contentBlob;
     name = `${docTitle}.html`;
   }
-  download(downloadBlob, name);
+  return download(downloadBlob, name);
 }
 
 /**

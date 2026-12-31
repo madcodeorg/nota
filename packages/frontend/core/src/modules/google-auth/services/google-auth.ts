@@ -18,6 +18,11 @@ const LOOPBACK_HOST = '127.0.0.1';
 const LOOPBACK_PORT = 41013;
 const LOOPBACK_FLOW_QUERY_PARAM = 'nota_flow';
 const CODE_STORAGE_KEY = 'nota-google-auth-code';
+const MOBILE_OAUTH_REDIRECT_URI = 'nota://auth/callback';
+
+function isMobileNative(): boolean {
+  return Boolean(BUILD_CONFIG.isIOS || BUILD_CONFIG.isAndroid);
+}
 
 interface AuthCallbackResult {
   brokerCode?: string;
@@ -30,6 +35,7 @@ type AuthFlow = {
   flowId?: string;
   registeredLoopback: boolean;
   redirectUri: string;
+  usesMobileDeepLink?: boolean;
 };
 
 type ElectronGoogleAuthApi = {
@@ -81,9 +87,20 @@ export class GoogleAuthService extends Service {
   private activeConnectController: AbortController | null = null;
   private activeLoopbackFlowId: string | null = null;
   private connectGeneration = 0;
+  private pendingMobileCallback: {
+    expectedFlowId?: string;
+    resolve: (result: AuthCallbackResult) => void;
+  } | null = null;
 
   constructor(private readonly urlService: UrlService) {
     super();
+  }
+
+  get configured(): boolean {
+    return Boolean(
+      normalizeBrokerUrl(BUILD_CONFIG.googleAuthBrokerUrl) ||
+      BUILD_CONFIG.googleClientId.trim()
+    );
   }
 
   async connect(): Promise<void> {
@@ -149,6 +166,15 @@ export class GoogleAuthService extends Service {
       return { ...flow, registeredLoopback: true };
     }
 
+    if (isMobileNative()) {
+      return {
+        flowId: base64urlEncode(generateRandomBytes(32)),
+        redirectUri: this.getRedirectUri(),
+        registeredLoopback: false,
+        usesMobileDeepLink: true,
+      };
+    }
+
     return {
       // Keep the legacy native loopback protocol unchanged. Web callbacks use
       // standard OAuth state to bind the popup/localStorage result.
@@ -158,6 +184,46 @@ export class GoogleAuthService extends Service {
       redirectUri: this.getRedirectUri(),
       registeredLoopback: false,
     };
+  }
+
+  handleCallbackUrl(rawUrl: string): boolean {
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      return false;
+    }
+
+    if (
+      url.protocol !== 'nota:' ||
+      url.hostname !== 'auth' ||
+      (url.pathname !== '/callback' &&
+        url.pathname !== '' &&
+        url.pathname !== '/')
+    ) {
+      return false;
+    }
+
+    const brokerCode = url.searchParams.get('broker_code') ?? undefined;
+    const code = url.searchParams.get('code') ?? undefined;
+    const error = url.searchParams.get('error') ?? undefined;
+    const brokerFlow = url.searchParams.get(LOOPBACK_FLOW_QUERY_PARAM);
+    const directFlow = url.searchParams.get('state');
+    if (brokerFlow && directFlow && brokerFlow !== directFlow) {
+      return false;
+    }
+    const flowId = brokerFlow ?? directFlow ?? undefined;
+
+    const listener = this.pendingMobileCallback;
+    if (
+      !listener ||
+      (listener.expectedFlowId && flowId !== listener.expectedFlowId)
+    ) {
+      return false;
+    }
+
+    listener.resolve({ brokerCode, code, error, flowId });
+    return true;
   }
 
   private getElectronGoogleAuthApi(): ElectronGoogleAuthApi | null {
@@ -179,6 +245,9 @@ export class GoogleAuthService extends Service {
   }
 
   private getRedirectUri(): string {
+    if (isMobileNative()) {
+      return MOBILE_OAUTH_REDIRECT_URI;
+    }
     const usesLoopbackRedirect =
       BUILD_CONFIG.isElectron || BUILD_CONFIG.isNative;
     return usesLoopbackRedirect
@@ -195,18 +264,42 @@ export class GoogleAuthService extends Service {
       ? appendOAuthFlowToRedirect(flow.redirectUri, flow.flowId)
       : flow.redirectUri;
     const authUrl = new URL('/api/google/start', brokerUrl);
+    if (
+      flow.usesMobileDeepLink &&
+      (authUrl.protocol !== 'https:' || authUrl.origin !== brokerUrl)
+    ) {
+      throw new Error('Google Drive requires a secure sign-in service.');
+    }
     authUrl.searchParams.set('redirect_uri', redirectUri);
+    const codeVerifier = flow.usesMobileDeepLink
+      ? base64urlEncode(generateRandomBytes(32))
+      : undefined;
+    if (codeVerifier) {
+      authUrl.searchParams.set(
+        'code_challenge',
+        base64urlEncode(await sha256(codeVerifier))
+      );
+      authUrl.searchParams.set('code_challenge_method', 'S256');
+      signal.throwIfAborted();
+    }
 
     localStorage.removeItem(CODE_STORAGE_KEY);
 
-    this.openOAuthWindow(authUrl.toString());
-
-    const result = await this.waitForAuthResult(flow, signal);
+    const result = await this.waitForAuthResult(
+      flow,
+      signal,
+      authUrl.toString()
+    );
     if (!result.brokerCode) {
       throw new Error('No broker authorization code received');
     }
 
-    await this.redeemBrokerCode(brokerUrl, result.brokerCode, signal);
+    await this.redeemBrokerCode(
+      brokerUrl,
+      result.brokerCode,
+      signal,
+      codeVerifier
+    );
   }
 
   private async connectDirectly(
@@ -241,9 +334,7 @@ export class GoogleAuthService extends Service {
 
     localStorage.removeItem(CODE_STORAGE_KEY);
 
-    this.openOAuthWindow(authUrl);
-
-    const result = await this.waitForAuthResult(flow, signal);
+    const result = await this.waitForAuthResult(flow, signal, authUrl);
     if (!result.code) {
       throw new Error('No authorization code received');
     }
@@ -256,34 +347,30 @@ export class GoogleAuthService extends Service {
     );
   }
 
-  private openOAuthWindow(authUrl: string): void {
-    if (BUILD_CONFIG.isElectron || BUILD_CONFIG.isNative) {
-      this.urlService.openExternal(authUrl);
-      return;
-    }
-
-    const popup = window.open(
-      authUrl,
-      'google-oauth',
-      'width=500,height=600,scrollbars=yes,resizable=yes'
-    );
-
-    if (!popup) {
-      this.urlService.openExternal(authUrl);
-    }
-  }
-
   private waitForAuthResult(
     flow: AuthFlow,
-    signal: AbortSignal
+    signal: AbortSignal,
+    authUrl: string
   ): Promise<AuthCallbackResult> {
     return new Promise<AuthCallbackResult>((resolve, reject) => {
       let isPollingLoopback = false;
       let settled = false;
       const expectedFlowId = flow.flowId;
+      const usesMobileDeepLink = Boolean(flow.usesMobileDeepLink);
       const shouldPollElectron =
-        flow.registeredLoopback && Boolean(expectedFlowId);
-      const shouldPollNative = BUILD_CONFIG.isNative;
+        !usesMobileDeepLink &&
+        flow.registeredLoopback &&
+        Boolean(expectedFlowId);
+      const shouldPollNative = !usesMobileDeepLink && BUILD_CONFIG.isNative;
+      const mobileListener = usesMobileDeepLink
+        ? {
+            expectedFlowId,
+            resolve: (result: AuthCallbackResult) => finish(result),
+          }
+        : null;
+      if (mobileListener) {
+        this.pendingMobileCallback = mobileListener;
+      }
 
       const finish = (result?: AuthCallbackResult, error?: Error) => {
         if (settled) return;
@@ -327,14 +414,15 @@ export class GoogleAuthService extends Service {
         }
       };
 
-      const storagePoll = shouldPollElectron
-        ? null
-        : setInterval(() => {
-            const storedResult = readStoredAuthResult(expectedFlowId);
-            if (storedResult) {
-              finish(storedResult);
-            }
-          }, 500);
+      const storagePoll =
+        shouldPollElectron || usesMobileDeepLink
+          ? null
+          : setInterval(() => {
+              const storedResult = readStoredAuthResult(expectedFlowId);
+              if (storedResult) {
+                finish(storedResult);
+              }
+            }, 500);
 
       const loopbackPoll =
         shouldPollElectron || shouldPollNative
@@ -362,8 +450,11 @@ export class GoogleAuthService extends Service {
         clearTimeout(timeout);
         if (storagePoll) clearInterval(storagePoll);
         if (loopbackPoll) clearInterval(loopbackPoll);
+        if (mobileListener && this.pendingMobileCallback === mobileListener) {
+          this.pendingMobileCallback = null;
+        }
         signal.removeEventListener('abort', onAbort);
-        if (!shouldPollElectron) {
+        if (!shouldPollElectron && !usesMobileDeepLink) {
           window.removeEventListener('message', onMessage);
         }
       };
@@ -379,10 +470,17 @@ export class GoogleAuthService extends Service {
       };
 
       signal.addEventListener('abort', onAbort, { once: true });
-      if (!shouldPollElectron) {
+      if (!shouldPollElectron && !usesMobileDeepLink) {
         window.addEventListener('message', onMessage);
       }
-      if (signal.aborted) onAbort();
+      if (signal.aborted) return onAbort();
+      this.urlService
+        .openAuth(
+          authUrl,
+          'google-oauth',
+          'width=500,height=600,scrollbars=yes,resizable=yes'
+        )
+        .catch(error => finish(undefined, error));
     });
   }
 
@@ -463,23 +561,35 @@ export class GoogleAuthService extends Service {
   private async redeemBrokerCode(
     brokerUrl: string,
     brokerCode: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    codeVerifier?: string
   ): Promise<void> {
     const response = await fetch(`${brokerUrl}/api/google/redeem-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: brokerCode }),
+      body: JSON.stringify({ code: brokerCode, codeVerifier }),
       signal,
     });
 
     if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(
-        `Broker token exchange failed: ${response.status} ${errBody}`
-      );
+      throw new Error('Google Drive sign-in failed. Please try again.');
     }
 
     const tokenData = (await response.json()) as BrokerTokenResponse;
+    if (
+      codeVerifier &&
+      (!tokenData.scopes?.includes(
+        'https://www.googleapis.com/auth/drive.appdata'
+      ) ||
+        !tokenData.accessToken ||
+        !tokenData.refreshToken ||
+        !tokenData.userInfo?.sub ||
+        !tokenData.userInfo.email ||
+        !Number.isFinite(tokenData.expiresIn) ||
+        tokenData.expiresIn <= 0)
+    ) {
+      throw new Error('Google Drive access was not granted.');
+    }
 
     const tokens: GoogleTokens = {
       accessToken: tokenData.accessToken,
@@ -496,6 +606,7 @@ export class GoogleAuthService extends Service {
 
   async disconnect(): Promise<void> {
     this.connectGeneration += 1;
+    this.pendingMobileCallback = null;
     this.activeConnectController?.abort();
     this.activeConnectController = null;
     const flowId = this.activeLoopbackFlowId;

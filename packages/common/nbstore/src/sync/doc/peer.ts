@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import { Observable, ReplaySubject, share, Subject } from 'rxjs';
 import { diffUpdate, encodeStateVectorFromUpdate, mergeUpdates } from 'yjs';
 
-import type { DocStorage, DocSyncStorage } from '../../storage';
+import type { DocRecord, DocStorage, DocSyncStorage } from '../../storage';
 import { AsyncPriorityQueue } from '../../utils/async-priority-queue';
 import { ClockMap } from '../../utils/clock';
 import { isEmptyUpdate } from '../../utils/is-empty-update';
@@ -32,7 +32,7 @@ type Job =
       type: 'save';
       docId: string;
       update?: Uint8Array;
-      remoteClock: Date;
+      pulledClock?: Date;
     };
 
 interface Status {
@@ -143,6 +143,13 @@ export class DocSyncPeer {
    */
   private readonly uniqueId = `sync:${this.peerId}:${nanoid()}`;
   private readonly prioritySettings = new Map<string, number>();
+  private readonly requiresVerifiedPull =
+    this.peerId === 'nota-sync' || this.remote.requiresVerifiedPull;
+  // Older clients counted push receipts and individual notifications as pulls.
+  // Recheck those documents once without discarding local push progress.
+  private readonly pullPeerId = this.requiresVerifiedPull
+    ? `${this.peerId}:verified`
+    : this.peerId;
 
   constructor(
     readonly peerId: string,
@@ -176,7 +183,7 @@ export class DocSyncPeer {
           errorMessage: null,
         });
       } else if (!this.status.syncing) {
-        // if syncing = false, jobMap is empty
+        // Still connecting or discovering the documents for this pass.
         subscribe.next({
           total: this.status.docs.size,
           syncing: this.status.docs.size,
@@ -218,12 +225,13 @@ export class DocSyncPeer {
             retrying: false,
             errorMessage: null,
           });
+          return;
         }
         subscribe.next({
           syncing:
             !this.status.connectedDocs.has(docId) ||
             this.status.jobMap.has(docId),
-          synced: !this.status.jobMap.has(docId),
+          synced: this.status.syncing && !this.status.jobMap.has(docId),
           retrying: this.status.retrying,
           errorMessage: this.status.errorMessage,
         });
@@ -233,6 +241,16 @@ export class DocSyncPeer {
         if (updatedId === true || updatedId === docId) next();
       });
     });
+  }
+
+  private async pushUpdate(docId: string, bin: Uint8Array) {
+    const { timestamp } = await this.remote.pushDocUpdate(
+      { docId, bin },
+      this.uniqueId
+    );
+    if (!this.requiresVerifiedPull) {
+      this.schedule({ type: 'save', docId, pulledClock: timestamp });
+    }
   }
 
   private readonly jobs = createJobErrorCatcher({
@@ -252,14 +270,12 @@ export class DocSyncPeer {
         await this.jobs.pullAndPush(docId, signal);
       } else {
         // no need to push
-        const pulled =
-          (await this.syncMetadata.getPeerPulledRemoteClock(this.peerId, docId))
-            ?.timestamp ?? null;
+        const pulled = await this.syncMetadata.getPeerPulledRemoteClock(
+          this.pullPeerId,
+          docId
+        );
         const remoteClock = this.status.remoteClocks.get(docId);
-        if (
-          remoteClock &&
-          (pulled === null || pulled.getTime() < remoteClock.getTime())
-        ) {
+        if (!pulled?.timestamp || pulled.timestamp < remoteClock) {
           await this.jobs.pull(docId, signal);
         }
       }
@@ -284,18 +300,7 @@ export class DocSyncPeer {
             .filter(update => !isEmptyUpdate(update))
         );
         if (!isEmptyUpdate(merged)) {
-          const { timestamp } = await this.remote.pushDocUpdate(
-            {
-              docId,
-              bin: merged,
-            },
-            this.uniqueId
-          );
-          this.schedule({
-            type: 'save',
-            docId,
-            remoteClock: timestamp,
-          });
+          await this.pushUpdate(docId, merged);
         }
         throwIfAborted(signal);
         await this.syncMetadata.setPeerPushedClock(this.peerId, {
@@ -320,18 +325,6 @@ export class DocSyncPeer {
           timestamp: remoteClock,
         } = remoteDocRecord;
         throwIfAborted(signal);
-        const { timestamp: localClock } = await this.local.pushDocUpdate(
-          {
-            bin: newData,
-            docId,
-          },
-          this.uniqueId
-        );
-        throwIfAborted(signal);
-        await this.syncMetadata.setPeerPulledRemoteClock(this.peerId, {
-          docId,
-          timestamp: remoteClock,
-        });
         const diff =
           localDocRecord && serverStateVector && serverStateVector.length > 0
             ? docDiffUpdate(
@@ -341,20 +334,32 @@ export class DocSyncPeer {
                 serverStateVector
               )
             : localDocRecord?.bin;
+        // Preserve a local recovery checkpoint before merging concurrent remote edits
+        // onto unsynced local changes (e.g. two offline devices editing the same note/line).
+        if (
+          diff &&
+          !isEmptyUpdate(diff) &&
+          !isEmptyUpdate(newData) &&
+          this.local.createCheckpoint
+        ) {
+          await this.local.createCheckpoint(docId).catch(() => undefined);
+          throwIfAborted(signal);
+        }
+        const { timestamp: localClock } = await this.local.pushDocUpdate(
+          {
+            bin: newData,
+            docId,
+          },
+          this.uniqueId
+        );
+        throwIfAborted(signal);
+        await this.syncMetadata.setPeerPulledRemoteClock(this.pullPeerId, {
+          docId,
+          timestamp: remoteClock,
+        });
         if (diff && !isEmptyUpdate(diff)) {
           throwIfAborted(signal);
-          const { timestamp: remoteClock } = await this.remote.pushDocUpdate(
-            {
-              bin: diff,
-              docId,
-            },
-            this.uniqueId
-          );
-          this.schedule({
-            type: 'save',
-            docId,
-            remoteClock,
-          });
+          await this.pushUpdate(docId, diff);
         }
         throwIfAborted(signal);
         this.schedule({
@@ -366,18 +371,7 @@ export class DocSyncPeer {
         if (localDocRecord) {
           if (!isEmptyUpdate(localDocRecord.bin)) {
             throwIfAborted(signal);
-            const { timestamp: remoteClock } = await this.remote.pushDocUpdate(
-              {
-                bin: localDocRecord.bin,
-                docId,
-              },
-              this.uniqueId
-            );
-            this.schedule({
-              type: 'save',
-              docId,
-              remoteClock,
-            });
+            await this.pushUpdate(docId, localDocRecord.bin);
           }
           this.schedule({
             type: 'push',
@@ -404,22 +398,18 @@ export class DocSyncPeer {
       }
       const { missing: newData, timestamp: remoteClock } = serverDoc;
       throwIfAborted(signal);
-      const { timestamp } = await this.local.pushDocUpdate(
-        {
-          docId,
-          bin: newData,
-        },
-        this.uniqueId
-      );
-      throwIfAborted(signal);
-      await this.syncMetadata.setPeerPulledRemoteClock(this.peerId, {
+      // Revalidating an already complete document only needs a cursor write.
+      if (!this.requiresVerifiedPull || !docRecord || !isEmptyUpdate(newData)) {
+        const { timestamp } = await this.local.pushDocUpdate(
+          { docId, bin: newData },
+          this.uniqueId
+        );
+        throwIfAborted(signal);
+        this.schedule({ type: 'push', docId, clock: timestamp });
+      }
+      await this.syncMetadata.setPeerPulledRemoteClock(this.pullPeerId, {
         docId,
         timestamp: remoteClock,
-      });
-      this.schedule({
-        type: 'push',
-        docId,
-        clock: timestamp,
       });
     },
     save: async (
@@ -427,16 +417,16 @@ export class DocSyncPeer {
       jobs: (Job & { type: 'save' })[],
       signal?: AbortSignal
     ) => {
-      const remoteClock = jobs.reduce(
-        (a, b) => (a.getTime() > b.remoteClock.getTime() ? a : b.remoteClock),
-        new Date(0)
-      );
       if (this.status.connectedDocs.has(docId)) {
-        const data = jobs
-          .map(j => j.update)
-          .filter((update): update is Uint8Array =>
-            update ? !isEmptyUpdate(update) : false
-          );
+        // A batch may contain both a complete snapshot and newer deltas.
+        const data: Uint8Array[] = [];
+        let latestPull: Date | undefined;
+        for (const { update, pulledClock } of jobs) {
+          if (update && !isEmptyUpdate(update)) data.push(update);
+          if (pulledClock && (!latestPull || pulledClock > latestPull)) {
+            latestPull = pulledClock;
+          }
+        }
         const update =
           data.length > 0 ? await this.mergeUpdates(data) : new Uint8Array();
 
@@ -459,10 +449,12 @@ export class DocSyncPeer {
         }
         throwIfAborted(signal);
 
-        await this.syncMetadata.setPeerPulledRemoteClock(this.peerId, {
-          docId,
-          timestamp: remoteClock,
-        });
+        if (latestPull) {
+          await this.syncMetadata.setPeerPulledRemoteClock(this.pullPeerId, {
+            docId,
+            timestamp: latestPull,
+          });
+        }
       }
     },
   });
@@ -505,25 +497,17 @@ export class DocSyncPeer {
         update,
       });
     },
-    remoteUpdated: ({
-      docId,
-      update,
-      remoteClock,
-    }: {
-      docId: string;
-      update: Uint8Array;
-      remoteClock: Date;
-    }) => {
+    remoteUpdated: ({ docId, bin, timestamp, isFullSnapshot }: DocRecord) => {
       // try add doc for new doc
       this.actions.addDoc(docId);
-      this.actions.updateRemoteClock(docId, remoteClock);
+      this.actions.updateRemoteClock(docId, timestamp);
 
-      // schedule push job
       this.schedule({
         type: 'save',
         docId,
-        remoteClock: remoteClock,
-        update,
+        pulledClock:
+          !this.requiresVerifiedPull || isFullSnapshot ? timestamp : undefined,
+        update: bin,
       });
     },
   };
@@ -619,8 +603,6 @@ export class DocSyncPeer {
       ]);
 
       console.info('Remote sync started');
-      this.status.syncing = true;
-      this.statusUpdatedSubject$.next(true);
 
       // throw error if failed to connect
       for (const storage of [this.remote, this.local, this.syncMetadata]) {
@@ -657,15 +639,11 @@ export class DocSyncPeer {
       );
       // subscribe remote doc updates
       disposes.push(
-        this.remote.subscribeDocUpdate(({ bin, docId, timestamp }, origin) => {
+        this.remote.subscribeDocUpdate((update, origin) => {
           if (origin === this.uniqueId) {
             return;
           }
-          this.events.remoteUpdated({
-            docId,
-            update: bin,
-            remoteClock: timestamp,
-          });
+          this.events.remoteUpdated(update);
         })
       );
 
@@ -680,26 +658,27 @@ export class DocSyncPeer {
       const cachedClocks = await this.syncMetadata.getPeerRemoteClocks(
         this.peerId
       );
-      this.status.remoteClocks.clear();
       throwIfAborted(signal);
       for (const [id, v] of Object.entries(cachedClocks)) {
-        this.status.remoteClocks.set(id, v);
+        this.status.remoteClocks.setIfBigger(id, v);
       }
-      this.statusUpdatedSubject$.next(true);
 
-      // get new clocks from server
-      const maxClockValue = this.status.remoteClocks.max;
-      const newClocks = await this.remote.getDocTimestamps(maxClockValue);
+      // An interrupted scan may have persisted a higher sequence before a
+      // lower one. Reconcile the full Nota Cloud index on every connection.
+      const after = this.requiresVerifiedPull
+        ? undefined
+        : this.status.remoteClocks.max;
+      const newClocks = await this.remote.getDocTimestamps(after);
+      throwIfAborted(signal);
       for (const [id, v] of Object.entries(newClocks)) {
-        this.status.remoteClocks.set(id, v);
-      }
-      this.statusUpdatedSubject$.next(true);
-
-      for (const [id, v] of Object.entries(newClocks)) {
+        this.status.remoteClocks.setIfBigger(id, v);
+        if (cachedClocks[id] && cachedClocks[id].getTime() >= v.getTime())
+          continue;
         await this.syncMetadata.setPeerRemoteClock(this.peerId, {
           docId: id,
           timestamp: v,
         });
+        throwIfAborted(signal);
       }
 
       // add all docs from remote
@@ -707,7 +686,9 @@ export class DocSyncPeer {
         this.actions.addDoc(docId);
       }
 
-      // begin to process jobs
+      // An empty queue only means synced after both inventories are known.
+      this.status.syncing = true;
+      this.statusUpdatedSubject$.next(true);
 
       while (true) {
         throwIfAborted(signal);

@@ -56,6 +56,7 @@ jobs:
     outputs:
       files_to_be_signed: ${{ steps.get_files_to_be_signed.outputs.FILES_TO_BE_SIGNED }}
     env:
+      NOTA_USAGE_REPORT_URL: ${{ vars.NOTA_USAGE_REPORT_URL }}
       BUILD_TYPE: ${{ inputs.build_type }}
       RELEASE_VERSION: ${{ inputs.app_version }}
       DEBUG: 'nota:*,napi:*'
@@ -133,6 +134,9 @@ jobs:
       - name: Build Desktop Layers
         run: yarn nota @nota/electron build
         env:
+          # The main process refreshes Drive sessions after the renderer signs in.
+          GOOGLE_CLIENT_ID: ${{ secrets.NOTA_GOOGLE_DESKTOP_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.NOTA_GOOGLE_DESKTOP_CLIENT_SECRET }}
           # Asset generation is skipped during Forge packaging below, so native
           # helpers must be cross-built for the requested artifact rather than
           # the architecture of the GitHub-hosted runner.
@@ -247,10 +251,6 @@ jobs:
 
       - name: Smoke-test packaged macOS app
         if: ${{ inputs.platform == 'darwin' && inputs.apple_codesign }}
-        # Launches the signed app and waits for the UI to mount. Starts out
-        # non-blocking so a flaky runner cannot stop a release; set the repo
-        # variable SMOKE_TEST_BLOCKING=true once it has passed a few times.
-        continue-on-error: ${{ vars.SMOKE_TEST_BLOCKING != 'true' }}
         shell: bash
         run: |
           shopt -s nullglob
@@ -363,7 +363,6 @@ jobs:
 
       - name: Smoke-test packaged Windows app
         if: ${{ inputs.platform == 'win32' }}
-        continue-on-error: ${{ vars.SMOKE_TEST_BLOCKING != 'true' }}
         shell: bash
         run: |
           shopt -s nullglob

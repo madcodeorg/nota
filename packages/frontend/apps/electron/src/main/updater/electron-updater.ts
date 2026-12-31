@@ -4,6 +4,7 @@ import {
   DebUpdater,
 } from 'electron-updater';
 
+import { prepareForUpdateQuit } from '../cleanup';
 import { buildType } from '../config';
 import { logger } from '../logger';
 import { canInstallUpdate } from './capabilities';
@@ -13,6 +14,7 @@ import { WindowsUpdater } from './windows-updater';
 const isDev = process.env.NODE_ENV === 'development';
 export const UPDATE_FEED_BASE = 'https://thenota.app/updates';
 export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+export const STARTUP_UPDATE_CHECK_DELAY_MS = 15 * 1000;
 export const updateFeedEnabled =
   process.env.NOTA_ENABLE_AUTO_UPDATE === '1' ||
   (app.isPackaged && process.env.NOTA_DISABLE_AUTO_UPDATE !== '1');
@@ -54,7 +56,7 @@ export type UpdaterConfig = {
 };
 const config: UpdaterConfig = {
   autoCheckUpdate: updateFeedEnabled,
-  autoDownloadUpdate: false,
+  autoDownloadUpdate: true,
 };
 export const getConfig = (): UpdaterConfig => ({ ...config });
 export const setConfig = (newConfig: Partial<UpdaterConfig> = {}): void => {
@@ -113,7 +115,15 @@ export const quitAndInstall = async () => {
       });
     return;
   }
-  autoUpdater.quitAndInstall();
+  // Flush AI backend & local shutdown hooks cleanly and allow Squirrel.Mac to
+  // complete its relaunch without cleanup.ts invoking process.reallyExit(0).
+  await prepareForUpdateQuit();
+  if (process.platform === 'win32') {
+    // Silent one-click NSIS update + automatic relaunch on Windows.
+    autoUpdater.quitAndInstall(true, true);
+  } else {
+    autoUpdater.quitAndInstall();
+  }
 };
 
 function automaticallyCheck() {
@@ -127,7 +137,11 @@ export const registerUpdater = async () => {
   if (disabled || registered) return;
   autoUpdater.logger = logger;
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
+  // On macOS, enable autoInstallOnAppQuit when auto-update is supported so
+  // MacUpdater pre-stages the ZIP into Squirrel.Mac during download instead of
+  // freezing 15-45s after clicking "Restart to update".
+  autoUpdater.autoInstallOnAppQuit =
+    process.platform === 'darwin' && allowAutoUpdate;
   autoUpdater.autoRunAppAfterInstall = true;
   autoUpdater.allowPrerelease = buildType === 'beta';
   autoUpdater.allowDowngrade = false;
@@ -136,6 +150,9 @@ export const registerUpdater = async () => {
   autoUpdater.setFeedURL({
     provider: 'generic',
     url: getUpdateFeedUrl(buildType),
+    // The feed is on thenota.app, but GitHub serves the versioned assets
+    // and their adjacent blockmaps. Request one byte range at a time.
+    useMultipleRangeRequest: false,
   });
   autoUpdater.on('update-available', info => {
     availableVersion = info.version;
@@ -156,9 +173,22 @@ export const registerUpdater = async () => {
     updaterSubjects.updateAvailable$.next(null);
     updaterSubjects.updateReady$.next(null);
   });
-  autoUpdater.on('download-progress', event =>
-    updaterSubjects.downloadProgress$.next(event.percent)
-  );
+  let lastProgressPercent = -1;
+  let lastProgressTime = 0;
+  autoUpdater.on('download-progress', event => {
+    const now = Date.now();
+    const percent = event.percent;
+    if (
+      percent <= 0 ||
+      percent >= 100 ||
+      percent - lastProgressPercent >= 2 ||
+      now - lastProgressTime >= 200
+    ) {
+      lastProgressPercent = percent;
+      lastProgressTime = now;
+      updaterSubjects.downloadProgress$.next(percent);
+    }
+  });
   autoUpdater.on('update-downloaded', event => {
     downloading = false;
     if (!allowAutoUpdate || event.version !== availableVersion) return;
@@ -183,12 +213,23 @@ export const registerUpdater = async () => {
   });
   registered = true;
   app.on('browser-window-focus', () => {
-    if (lastCheckTime + UPDATE_CHECK_INTERVAL_MS <= Date.now())
+    if (
+      lastCheckTime > 0 &&
+      lastCheckTime + UPDATE_CHECK_INTERVAL_MS <= Date.now()
+    )
       automaticallyCheck();
   });
+  // Delay initial update check off cold startup (like T3 Code) so boot
+  // bandwidth and CPU go 100% to loading the user's workspace and notes.
+  const startupTimer = setTimeout(
+    automaticallyCheck,
+    STARTUP_UPDATE_CHECK_DELAY_MS
+  );
+  startupTimer.unref();
   const timer = setInterval(automaticallyCheck, UPDATE_CHECK_INTERVAL_MS);
   timer.unref();
-  app.once('will-quit', () => clearInterval(timer));
-  // Network checks must not delay startup, recording setup or opening notes.
-  automaticallyCheck();
+  app.once('will-quit', () => {
+    clearTimeout(startupTimer);
+    clearInterval(timer);
+  });
 };

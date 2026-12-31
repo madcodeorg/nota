@@ -25,7 +25,7 @@ vi.mock('../../src/main/shared-storage/storage', () => ({
   },
 }));
 
-import { beforeAppQuit } from '../../src/main/cleanup';
+import { beforeAppQuit, prepareForUpdateQuit } from '../../src/main/cleanup';
 
 describe('main-process cleanup', () => {
   test('holds Electron quit until asynchronous cleanup completes', async () => {
@@ -50,5 +50,21 @@ describe('main-process cleanup', () => {
     releaseCleanup?.();
     await vi.waitFor(() => expect(electronMocks.quit).toHaveBeenCalledOnce());
     expect(backendShutdown).toHaveBeenCalledOnce();
+  });
+
+  test('prepareForUpdateQuit skips macOS reallyExit so Squirrel can relaunch', async () => {
+    const reallyExit = vi.fn();
+    const originalReallyExit = (process as any).reallyExit;
+    (process as any).reallyExit = reallyExit;
+    try {
+      await prepareForUpdateQuit();
+      const preventDefault = vi.fn();
+      electronMocks.handlers.get('before-quit')?.({ preventDefault });
+      expect(preventDefault).not.toHaveBeenCalled();
+      electronMocks.handlers.get('will-quit')?.();
+      expect(reallyExit).not.toHaveBeenCalled();
+    } finally {
+      (process as any).reallyExit = originalReallyExit;
+    }
   });
 });

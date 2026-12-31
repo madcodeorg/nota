@@ -1,4 +1,5 @@
 import { ArrowLeftSmallIcon } from '@blocksuite/icons/rc';
+import { useAsyncCallback } from '@nota/core/components/hooks/nota-async-hooks';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { NOTA_LINKS } from '../../../utils/public-links';
@@ -9,7 +10,7 @@ import type { SetupStep } from './setup-state';
 
 const steps = [
   'Welcome',
-  'Drive and login',
+  'Sync',
   'Transcription',
   'Chat',
   'Permissions',
@@ -71,17 +72,12 @@ export interface SetupPanelProps {
 }
 
 const descriptions: Record<SetupStep, string> = {
-  models:
-    'Choose local AI or connect your ChatGPT plan for chat, and choose a transcription model. You can set up either one now or come back later.',
-  drive:
-    'Sign in to Google to keep a synced copy in your own Drive. You can also keep using Nota entirely on this device.',
-  transcription:
-    'Choose the local model that turns meeting recordings into text. You can change this any time in Settings.',
-  chat: 'Choose local AI or connect your ChatGPT plan for Nota AI, note actions, and meeting summaries.',
-  permissions:
-    'Allow meeting recording and calendar access only when you are ready. Writing stays available without either permission.',
-  import:
-    'Bring your existing notes and databases into Nota, or start with a fresh workspace.',
+  models: 'Set up chat and on-device transcription.',
+  drive: 'Keep notes on this device or sync with Nota Cloud or Google Drive.',
+  transcription: 'Transcribe meetings on this device.',
+  chat: 'Use local AI or ChatGPT for notes and meeting summaries.',
+  permissions: 'You can grant access later in Settings.',
+  import: 'Import notes and databases or start fresh.',
 };
 const stepIndex = {
   models: 1,
@@ -111,7 +107,7 @@ export function NotaSetupPanel({
     setError(null);
     if (focusHeading) heading.current?.focus();
   }, [step, focusHeading]);
-  const finish = async () => {
+  const finish = useAsyncCallback(async () => {
     if (finishing) return;
     setFinishing(true);
     setError(null);
@@ -122,15 +118,15 @@ export function NotaSetupPanel({
     } finally {
       setFinishing(false);
     }
-  };
-  const importContent = async () => {
+  }, [finishing, onFinish]);
+  const importContent = useAsyncCallback(async () => {
     setError(null);
     try {
       await onImport();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }
-  };
+  }, [onImport]);
   const headingLabel = step === 'models' ? 'AI models' : steps[stepIndex[step]];
   const previous: Record<SetupStep, SetupStep | undefined> = {
     models: undefined,
@@ -152,7 +148,7 @@ export function NotaSetupPanel({
         <button
           type="button"
           className={styles.subtle}
-          onClick={() => void finish()}
+          onClick={finish}
           disabled={finishing}
         >
           Start working
@@ -188,10 +184,6 @@ export function NotaSetupPanel({
         ) : step === 'drive' ? (
           <>
             {driveContent}
-            <div className={styles.localDefault}>
-              <span className={styles.localDot} aria-hidden="true" />
-              Local writing works without a Google account.
-            </div>
             <div className={styles.stageActions}>
               <button
                 type="button"
@@ -233,16 +225,6 @@ export function NotaSetupPanel({
         ) : (
           <>
             <div className={styles.setupContent}>
-              <h3 className={styles.choiceTitle}>
-                {imported
-                  ? 'Your content is in Nota'
-                  : 'Your notes, ready for a new home'}
-              </h3>
-              <p className={styles.detail}>
-                {imported
-                  ? 'Keep working with the pages you brought in, or import another file.'
-                  : 'Choose a file. Nota shows the available import options and reports any content it cannot convert.'}
-              </p>
               <ul
                 className={styles.importPreview}
                 aria-label="Supported formats"
@@ -260,7 +242,7 @@ export function NotaSetupPanel({
               <button
                 type="button"
                 className={styles.button}
-                onClick={() => void importContent()}
+                onClick={importContent}
               >
                 {imported ? 'Import more content' : 'Choose a file to import'}
               </button>
@@ -269,7 +251,7 @@ export function NotaSetupPanel({
               <button
                 type="button"
                 className={styles.subtle}
-                onClick={() => void finish()}
+                onClick={finish}
                 disabled={finishing}
               >
                 Skip import
@@ -277,7 +259,7 @@ export function NotaSetupPanel({
               <button
                 type="button"
                 className={styles.primary}
-                onClick={() => void finish()}
+                onClick={finish}
                 disabled={finishing}
               >
                 Start working <span aria-hidden="true">→</span>

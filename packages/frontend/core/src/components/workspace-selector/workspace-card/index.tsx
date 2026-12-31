@@ -12,6 +12,7 @@ import {
 } from '@blocksuite/icons/rc';
 import { Button, notify, Skeleton, Tooltip } from '@nota/component';
 import { Loading } from '@nota/component/ui/loading';
+import { useAttachmentSyncStatus } from '@nota/core/components/hooks/use-attachment-sync-status';
 import { useSystemOnline } from '@nota/core/components/hooks/use-system-online';
 import { useWorkspace } from '@nota/core/components/hooks/use-workspace';
 import { useWorkspaceInfo } from '@nota/core/components/hooks/use-workspace-info';
@@ -27,6 +28,7 @@ import { cssVar } from '@toeverything/theme';
 import clsx from 'clsx';
 import type { HTMLAttributes } from 'react';
 import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { LuChevronsUpDown } from 'react-icons/lu';
 
 import { useAsyncCallback } from '../../hooks/nota-async-hooks';
 import { useCatchEventCallback } from '../../hooks/use-catch-event-hook';
@@ -87,6 +89,7 @@ const OfflineStatus = () => {
 const useSyncEngineSyncProgress = (meta: WorkspaceMetadata) => {
   const isOnline = useSystemOnline();
   const workspace = useWorkspace(meta);
+  const files = useAttachmentSyncStatus(workspace);
 
   const engineState = useLiveData(
     useMemo(() => {
@@ -100,8 +103,9 @@ const useSyncEngineSyncProgress = (meta: WorkspaceMetadata) => {
     return null;
   }
 
-  const progress =
-    (engineState.total - engineState.syncing) / engineState.total;
+  const progress = engineState.total
+    ? (engineState.total - engineState.syncing) / engineState.total
+    : undefined;
   const syncing = engineState.syncing > 0 || engineState.syncRetrying;
 
   let content;
@@ -112,6 +116,8 @@ const useSyncEngineSyncProgress = (meta: WorkspaceMetadata) => {
     } else {
       content = 'Stored locally on this device.';
     }
+  } else if (files) {
+    content = files.message;
   } else if (!isOnline) {
     content = 'Disconnected, please check your network connection';
   } else if (engineState.syncRetrying && engineState.syncErrorMessage) {
@@ -120,45 +126,34 @@ const useSyncEngineSyncProgress = (meta: WorkspaceMetadata) => {
     content = 'Sync disconnected due to unexpected issues, reconnecting.';
   } else if (syncing) {
     const syncTarget =
-      workspace.flavour === 'google-drive' ? 'Google Drive' : 'remote storage';
+      workspace.flavour === 'nota-sync'
+        ? 'Nota Sync (E2EE)'
+        : workspace.flavour === 'google-drive'
+          ? 'Google Drive'
+          : 'remote storage';
     content =
       `Syncing with ${syncTarget}` +
       (progress ? ` (${Math.floor(progress * 100)}%)` : '');
   } else {
     content =
-      workspace.flavour === 'google-drive'
-        ? 'Synced with Google Drive'
-        : 'Synced with remote storage';
+      workspace.flavour === 'nota-sync'
+        ? 'Encrypted & synced with Nota Sync'
+        : workspace.flavour === 'google-drive'
+          ? 'Synced with Google Drive'
+          : 'Synced with remote storage';
   }
-
-  const CloudWorkspaceSyncStatus = () => {
-    if (syncing) {
-      return SyncingWorkspaceStatus({
-        progress: progress ? Math.max(progress, 0.2) : undefined,
-      });
-    } else if (engineState.syncRetrying) {
-      return UnSyncWorkspaceStatus();
-    } else {
-      return CloudWorkspaceStatus();
-    }
-  };
 
   return {
     message: content,
-    icon:
-      workspace.flavour !== 'local' ? (
-        !isOnline ? (
-          <OfflineStatus />
-        ) : (
-          <CloudWorkspaceSyncStatus />
-        )
-      ) : (
-        <LocalWorkspaceStatus />
-      ),
-    progress,
-    active:
-      workspace.flavour !== 'local' &&
-      ((syncing && progress !== undefined) || engineState.syncRetrying), // active if syncing or retrying,
+    files,
+    icon: !isOnline ? (
+      <OfflineStatus />
+    ) : engineState.syncRetrying ? (
+      <UnSyncWorkspaceStatus />
+    ) : (
+      <SyncingWorkspaceStatus progress={progress} />
+    ),
+    active: workspace.flavour !== 'local' && !files && syncing,
   };
 };
 
@@ -221,17 +216,54 @@ const WorkspaceSyncInfo = ({
   return (
     <div
       className={styles.workspaceInfoSlider}
-      data-active={delayActive}
+      data-active={delayActive && !syncStatus?.files}
       data-dense={dense}
     >
       <div className={styles.workspaceInfoSlide}>
         <div className={styles.workspaceInfo} data-type="normal">
-          <div className={styles.workspaceName} data-testid="workspace-name">
+          <div
+            className={styles.workspaceName}
+            data-testid="workspace-name"
+            title={syncStatus?.files?.message}
+          >
+            {dense && syncStatus?.files ? (
+              <span
+                role="img"
+                aria-label={syncStatus.files.label}
+                style={{
+                  display: 'inline-flex',
+                  verticalAlign: 'middle',
+                  marginRight: 4,
+                }}
+              >
+                {syncStatus.files.warning ? (
+                  <UnsyncIcon color={cssVar('errorColor')} />
+                ) : (
+                  <Loading size={14} />
+                )}
+              </span>
+            ) : null}
             {workspaceProfile.name}
           </div>
           {!dense ? (
             <div className={styles.workspaceStatus}>
-              {isCloud ? <CloudWorkspaceStatus /> : <LocalWorkspaceStatus />}
+              {syncStatus?.files ? (
+                <Tooltip content={syncStatus.files.message}>
+                  <span
+                    style={{
+                      color: syncStatus.files.warning
+                        ? cssVar('errorColor')
+                        : undefined,
+                    }}
+                  >
+                    {syncStatus.files.label}
+                  </span>
+                </Tooltip>
+              ) : isCloud ? (
+                <CloudWorkspaceStatus />
+              ) : (
+                <LocalWorkspaceStatus />
+              )}
             </div>
           ) : null}
         </div>
@@ -244,7 +276,7 @@ const WorkspaceSyncInfo = ({
               options={{ className: styles.workspaceInfoTooltip }}
             >
               <div className={styles.workspaceActiveStatus}>
-                <SyncingWorkspaceStatus progress={syncStatus.progress} />
+                {syncStatus.icon}
               </div>
             </Tooltip>
           </div>
@@ -261,6 +293,7 @@ export const WorkspaceCard = forwardRef<
     showSyncStatus?: boolean;
     showArrowDownIcon?: boolean;
     avatarSize?: number;
+    avatarOnly?: boolean;
     disable?: boolean;
     hideCollaborationIcon?: boolean;
     hideTeamWorkspaceIcon?: boolean;
@@ -285,7 +318,8 @@ export const WorkspaceCard = forwardRef<
       hideTeamWorkspaceIcon,
       active,
       dense,
-      avatarSize = dense ? 20 : 32,
+      avatarOnly,
+      avatarSize = dense ? 24 : 32,
       ...props
     },
     ref
@@ -317,6 +351,35 @@ export const WorkspaceCard = forwardRef<
       onClickOpenSettings?.(workspaceMetadata);
     }, [onClickOpenSettings, workspaceMetadata]);
 
+    const avatar = information ? (
+      <WorkspaceAvatar
+        className={styles.avatar}
+        meta={workspaceMetadata}
+        rounded={3}
+        data-testid="workspace-avatar"
+        size={avatarSize}
+        name={name}
+        colorfulFallback
+      />
+    ) : (
+      <Skeleton width={avatarSize} height={avatarSize} />
+    );
+    if (avatarOnly) {
+      return (
+        <div
+          className={clsx(styles.container, className)}
+          role="button"
+          tabIndex={0}
+          aria-label={name}
+          title={name}
+          ref={ref}
+          {...props}
+        >
+          {avatar}
+        </div>
+      );
+    }
+
     return (
       <div
         className={clsx(
@@ -331,19 +394,7 @@ export const WorkspaceCard = forwardRef<
         {...props}
       >
         <div className={clsx(styles.infoContainer, infoClassName)}>
-          {information ? (
-            <WorkspaceAvatar
-              className={styles.avatar}
-              meta={workspaceMetadata}
-              rounded={3}
-              data-testid="workspace-avatar"
-              size={avatarSize}
-              name={name}
-              colorfulFallback
-            />
-          ) : (
-            <Skeleton width={avatarSize} height={avatarSize} />
-          )}
+          {avatar}
           <div className={styles.workspaceTitleContainer}>
             {information ? (
               showSyncStatus ? (
@@ -398,7 +449,12 @@ export const WorkspaceCard = forwardRef<
               <DoneIcon className={styles.activeIcon} />
             </div>
           )}
-          {showArrowDownIcon && <ArrowDownSmallIcon />}
+          {showArrowDownIcon &&
+            (dense ? (
+              <LuChevronsUpDown size={15} aria-hidden />
+            ) : (
+              <ArrowDownSmallIcon />
+            ))}
         </div>
       </div>
     );

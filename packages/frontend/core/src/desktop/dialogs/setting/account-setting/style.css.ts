@@ -1,55 +1,51 @@
 import { cssVar } from '@toeverything/theme';
 import { globalStyle, style } from '@vanilla-extract/css';
-export const profileInputWrapper = style({
-  marginLeft: '20px',
+
+export const profile = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 14,
+  paddingBottom: 18,
+  marginBottom: 18,
+  borderBottom: `1px solid ${cssVar('borderColor')}`,
 });
-globalStyle(`${profileInputWrapper} .label`, {
-  display: 'block',
-  fontSize: cssVar('fontXs'),
+
+export const identity = style({
+  display: 'grid',
+  minWidth: 0,
+  gap: 3,
+  overflowWrap: 'anywhere',
+  fontSize: cssVar('fontSm'),
   color: cssVar('textSecondaryColor'),
-  marginBottom: '4px',
 });
-export const avatarWrapper = style({
-  width: '56px',
-  height: '56px',
-  borderRadius: '50%',
-  position: 'relative',
-  cursor: 'pointer',
-  flexShrink: '0',
-  selectors: {
-    '&.disable': {
-      cursor: 'default',
-      pointerEvents: 'none',
+
+globalStyle(`${identity} strong`, {
+  color: cssVar('textPrimaryColor'),
+  fontSize: cssVar('fontBase'),
+});
+
+export const connection = style({
+  flexWrap: 'wrap',
+  overflowWrap: 'anywhere',
+});
+
+export const controls = style({ containerType: 'inline-size' });
+
+globalStyle(`${controls} .two-col`, {
+  '@container': {
+    '(max-width: 480px)': {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
+      gap: 10,
     },
   },
 });
-globalStyle(`${avatarWrapper}:hover .camera-icon-wrapper`, {
-  display: 'flex',
-});
-globalStyle(`${avatarWrapper} .camera-icon-wrapper`, {
-  width: '56px',
-  height: '56px',
-  borderRadius: '50%',
-  position: 'absolute',
-  display: 'none',
-  justifyContent: 'center',
-  alignItems: 'center',
-  backgroundColor: 'rgba(60, 61, 63, 0.5)',
-  zIndex: '1',
-  color: cssVar('white'),
-  fontSize: cssVar('fontH4'),
-});
 
-export const successDeleteAccountContainer = style({
-  display: 'flex',
-  flexDirection: 'column',
-  justifyContent: 'center',
-  gap: '12px',
-});
-export const confirmContent = style({
-  paddingLeft: '0',
-  paddingRight: '0',
-});
-export const inputWrapper = style({
-  marginTop: '12px',
+globalStyle(`${controls} .two-col .right-col`, {
+  '@container': {
+    '(max-width: 480px)': {
+      paddingLeft: 0,
+      maxWidth: '100%',
+    },
+  },
 });

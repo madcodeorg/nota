@@ -6,7 +6,7 @@ import { TagService } from '@nota/core/modules/tag';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServices } from '@nota/infra';
 import clsx from 'clsx';
-import { useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo } from 'react';
 
 import { AddItemPlaceholder } from '../../layouts/add-item-placeholder';
 import { NavigationPanelTreeNode } from '../../tree/node';
@@ -17,7 +17,7 @@ import {
 } from './operations';
 import * as styles from './styles.css';
 
-export const NavigationPanelTagNode = ({
+export const NavigationPanelTagNode = memo(function NavigationPanelTagNode({
   tagId,
   operations: additionalOperations,
   parentPath,
@@ -25,20 +25,30 @@ export const NavigationPanelTagNode = ({
   tagId: string;
   operations?: NodeOperation[];
   parentPath: string[];
-}) => {
+}) {
   const t = useI18n();
   const { tagService, globalContextService } = useServices({
     TagService,
     GlobalContextService,
   });
   const navigationPanelService = useService(NavigationPanelService);
-  const active =
-    useLiveData(globalContextService.globalContext.tagId.$) === tagId;
+  const active = useLiveData(
+    useMemo(
+      () =>
+        globalContextService.globalContext.tagId.$.selector(id => id === tagId),
+      [globalContextService, tagId]
+    )
+  );
   const path = useMemo(
     () => [...parentPath, `tag-${tagId}`],
     [parentPath, tagId]
   );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    useMemo(
+      () => navigationPanelService.collapsed$(path),
+      [navigationPanelService, path]
+    )
+  );
   const setCollapsed = useCallback(
     (value: boolean) => {
       navigationPanelService.setCollapsed(path, value);
@@ -46,7 +56,9 @@ export const NavigationPanelTagNode = ({
     [navigationPanelService, path]
   );
 
-  const tagRecord = useLiveData(tagService.tagList.tagByTagId$(tagId));
+  const tagRecord = useLiveData(
+    useMemo(() => tagService.tagList.tagByTagId$(tagId), [tagId, tagService])
+  );
   const tagColor = useLiveData(tagRecord?.color$);
   const tagName = useLiveData(tagRecord?.value$);
 
@@ -107,7 +119,7 @@ export const NavigationPanelTagNode = ({
       />
     </NavigationPanelTreeNode>
   );
-};
+});
 
 /**
  * the `tag.pageIds$` has a performance issue,

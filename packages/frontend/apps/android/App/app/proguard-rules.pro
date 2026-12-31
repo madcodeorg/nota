@@ -27,6 +27,11 @@
 -dontwarn java.awt.HeadlessException
 -dontwarn java.awt.Window
 
+# Room constructs WorkManager's generated database by name at application startup.
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+}
+
 # Keep `Companion` object fields of serializable classes.
 # This avoids serializer lookup through `getDeclaredClasses` as done for named companion objects.
 -if @kotlinx.serialization.Serializable class **

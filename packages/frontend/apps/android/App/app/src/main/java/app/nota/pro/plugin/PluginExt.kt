@@ -24,5 +24,7 @@ inline fun <reified T> PluginCall.getListEnsure(key: String): List<T> {
 }
 
 fun PluginCall.getLongEnsure(key: String): Long {
-    return getLong(key) ?: throw IllegalArgumentException("Missing $key parameter")
+    // Android decodes small sync sequence numbers as Int, but Capacitor's getLong only accepts Long.
+    return getLong(key) ?: getInt(key)?.toLong()
+        ?: throw IllegalArgumentException("Missing $key parameter")
 }

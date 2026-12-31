@@ -85,6 +85,11 @@ export const wsName = style([
     textAlign: 'left',
   },
 ]);
+export const fileStatus = style({
+  color: cssVar('errorColor'),
+  fontSize: 13,
+  lineHeight: '18px',
+});
 export const signInIcon = style({
   width: 32,
   height: 32,
@@ -123,3 +128,46 @@ export const spaceX = style({
   width: 0,
   flex: 1,
 });
+
+export const footer = style({
+  padding: '10px 16px 14px',
+  borderTop: `0.5px solid ${cssVar('dividerColor')}`,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+});
+
+export const createWorkspaceButton = style([
+  bodyEmphasized,
+  {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    height: 38,
+    borderRadius: 10,
+    border: 'none',
+    background: 'var(--nota-solid-background)',
+    color: 'var(--nota-solid-text)',
+    cursor: 'pointer',
+  },
+]);
+
+export const driveActionButton = style([
+  bodyRegular,
+  {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    width: 'calc(100% - 24px)',
+    margin: '4px 12px 8px',
+    height: 36,
+    borderRadius: 8,
+    border: `1px solid ${cssVar('borderColor')}`,
+    background: 'transparent',
+    color: cssVarV2('text/primary'),
+    cursor: 'pointer',
+  },
+]);

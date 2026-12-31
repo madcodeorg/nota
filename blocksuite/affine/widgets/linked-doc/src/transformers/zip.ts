@@ -195,7 +195,7 @@ async function exportDocs(
   const downloadBlob = await zip.generate();
   signal?.throwIfAborted();
   // Use the collection id as the zip file name
-  return download(downloadBlob, `${collection.id}.bs.zip`);
+  return download(downloadBlob, `${collection.id}.bs.zip`, signal);
 }
 
 async function importDocs(

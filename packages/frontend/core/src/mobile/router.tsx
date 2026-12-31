@@ -1,5 +1,4 @@
 import { NavigateContext } from '@nota/core/components/hooks/use-navigate-helper';
-import { useEffect, useState } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { createBrowserRouter, redirect, useNavigate } from 'react-router-dom';
 
@@ -7,18 +6,11 @@ import { RootWrapper } from './pages/root';
 
 function RootRouter() {
   const navigate = useNavigate();
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    // a hack to make sure router is ready
-    setReady(true);
-  }, []);
 
   return (
-    ready && (
-      <NavigateContext.Provider value={navigate}>
-        <RootWrapper />
-      </NavigateContext.Provider>
-    )
+    <NavigateContext.Provider value={navigate}>
+      <RootWrapper />
+    </NavigateContext.Provider>
   );
 }
 

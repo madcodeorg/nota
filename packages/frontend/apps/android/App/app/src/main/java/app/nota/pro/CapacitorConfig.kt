@@ -1,6 +1,5 @@
 package app.nota.pro
 
-import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -8,17 +7,13 @@ object CapacitorConfig {
 
     @Serializable
     private data class Config(val notaVersion: String)
-    private val json = Json { ignoreUnknownKeys = true }
-    private lateinit var config: Config
 
-    fun init(context: Context) {
-        val configJson = context.assets.open("capacitor.config.json")
+    // Only the native HTTP interceptor needs this version.
+    private val config by lazy {
+        val configJson = NotaApp.context().assets.open("capacitor.config.json")
             .bufferedReader()
-            .readLines()
-            .reduce { acc, s ->
-                acc.trim().plus(s.trim())
-            }
-        config = json.decodeFromString(configJson)
+            .use { it.readText() }
+        Json { ignoreUnknownKeys = true }.decodeFromString<Config>(configJson)
     }
 
     fun getNotaVersion() = config.notaVersion

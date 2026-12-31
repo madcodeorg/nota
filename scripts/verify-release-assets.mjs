@@ -13,8 +13,10 @@ const assets = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const packages = [
   'macos-arm64.dmg',
   'macos-arm64.zip',
+  'macos-arm64.zip.blockmap',
   'windows-x64.exe',
   'windows-x64.nsis.exe',
+  'windows-x64.nsis.exe.blockmap',
   'windows-x64.zip',
   'linux-x64.appimage',
   'linux-x64.deb',
@@ -40,5 +42,5 @@ for (const name of required) {
   );
 }
 console.info(
-  'All eight uploaded packages and three update feeds match their local bytes.'
+  'All eight packages, two blockmaps and three update feeds match their local bytes.'
 );

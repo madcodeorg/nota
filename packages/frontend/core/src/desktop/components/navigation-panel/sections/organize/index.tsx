@@ -14,12 +14,8 @@ import { useI18n } from '@nota/i18n';
 import { useLiveData, useServices } from '@nota/infra';
 import { track } from '@nota/track';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  RiAddFill,
-  RiFolder3Line,
-  RiFolderAddFill,
-  RiFolderForbidFill,
-} from 'react-icons/ri';
+import { LuFilePlus2, LuPlus } from 'react-icons/lu';
+import { RiFolderForbidFill } from 'react-icons/ri';
 
 import { CollapsibleSection } from '../../layouts/collapsible-section';
 import { NavigationPanelFolderNode } from '../../nodes/folder';
@@ -28,7 +24,13 @@ import type { NodeOperation } from '../../tree/types';
 import { organizeChildrenDropEffect } from './dnd';
 import { RootEmpty } from './empty';
 
-export const NavigationPanelOrganize = () => {
+export const NavigationPanelOrganize = ({
+  embedded = false,
+  renamingFolderId = null,
+}: {
+  embedded?: boolean;
+  renamingFolderId?: string | null;
+} = {}) => {
   const { organizeService, navigationPanelService, workspaceService } =
     useServices({
       OrganizeService,
@@ -183,11 +185,42 @@ export const NavigationPanelOrganize = () => {
     if (collapsed) setNewFolderId(null); // reset new folder id to clear the renaming state
   }, [collapsed]);
 
+  const activeRenamingFolderId = renamingFolderId ?? newFolderId;
+
+  const treeContent = (
+    <NavigationPanelTreeRoot
+      placeholder={
+        <RootEmpty isLoading={isLoading} onDrop={createFolderAndDrop} />
+      }
+    >
+      {folders.map(child => (
+        <NavigationPanelFolderNode
+          key={child.id}
+          nodeId={child.id as string}
+          defaultRenaming={child.id === activeRenamingFolderId}
+          onDrop={handleOnChildrenDrop}
+          operations={rootChildOperations}
+          dropEffect={organizeChildrenDropEffect}
+          canDrop={handleChildrenCanDrop}
+          location={{
+            at: 'navigation-panel:organize:folder-node',
+            nodeId: child.id as string,
+          }}
+          parentPath={path}
+        />
+      ))}
+    </NavigationPanelTreeRoot>
+  );
+
+  if (embedded) {
+    return <div data-testid="navigation-panel-organize">{treeContent}</div>;
+  }
+
   return (
     <CollapsibleSection
       path={path}
-      title={'Pages & Folders'}
-      icon={<RiFolder3Line />}
+      title="Folders"
+      testId="navigation-panel-organize"
       actions={
         <>
           <IconButton
@@ -195,48 +228,26 @@ export const NavigationPanelOrganize = () => {
             onClick={handleCreatePage}
             size="16"
             tooltip="New page"
+            aria-label="New page in Folders"
+            data-secondary="true"
           >
-            <RiAddFill size={16} />
+            <LuFilePlus2 size={16} aria-hidden />
           </IconButton>
           <IconButton
             data-testid="navigation-panel-bar-add-organize-button"
             onClick={handleCreateFolder}
+            aria-label="New folder"
             size="16"
             tooltip={t[
               'com.affine.rootAppSidebar.explorer.organize-section-add-tooltip'
             ]()}
           >
-            <RiFolderAddFill size={16} />
+            <LuPlus size={17} aria-hidden />
           </IconButton>
         </>
       }
     >
-      <NavigationPanelTreeRoot
-        placeholder={
-          <RootEmpty
-            onClickCreate={handleCreateFolder}
-            isLoading={isLoading}
-            onDrop={createFolderAndDrop}
-          />
-        }
-      >
-        {folders.map(child => (
-          <NavigationPanelFolderNode
-            key={child.id}
-            nodeId={child.id as string}
-            defaultRenaming={child.id === newFolderId}
-            onDrop={handleOnChildrenDrop}
-            operations={rootChildOperations}
-            dropEffect={organizeChildrenDropEffect}
-            canDrop={handleChildrenCanDrop}
-            location={{
-              at: 'navigation-panel:organize:folder-node',
-              nodeId: child.id as string,
-            }}
-            parentPath={path}
-          />
-        ))}
-      </NavigationPanelTreeRoot>
+      {treeContent}
     </CollapsibleSection>
   );
 };

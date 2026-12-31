@@ -6,13 +6,17 @@ export const searchVTScope = generateIdentifier('mobile-search');
 
 export const wrapper = style({
   position: 'relative',
-  height: 48,
-  borderRadius: 16,
-  border: '1px solid rgba(207, 197, 169, 0.14)',
-  backgroundColor: 'rgba(235, 228, 213, 0.07)',
+  height: 40,
+  borderRadius: 11,
+  border: '1px solid transparent',
+  backgroundColor: 'var(--affine-background-secondary-color)',
   overflow: 'hidden',
+  transition: 'border-color 140ms ease',
 
   selectors: {
+    '&:focus-within': {
+      borderColor: 'var(--affine-border-color)',
+    },
     [`[data-${searchVTScope}] &`]: {
       viewTransitionName: searchVTName,
     },
@@ -26,20 +30,20 @@ export const prefixIcon = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  color: 'rgba(235, 228, 213, 0.58)',
+  color: 'var(--affine-icon-color)',
   pointerEvents: 'none',
 });
 
 export const input = style([
   bodyRegular,
   {
-    padding: '11px 8px 11px 36px',
+    padding: '10px 8px 10px 36px',
     width: '100%',
     height: '100%',
     outline: 'none',
     border: 'none',
     background: 'transparent',
-    color: '#ebe4d5',
+    color: 'var(--affine-text-primary-color)',
   },
 ]);
 
@@ -50,6 +54,6 @@ export const placeholder = style([
     left: 0,
     top: 0,
     pointerEvents: 'none',
-    color: 'rgba(235, 228, 213, 0.52)',
+    color: 'var(--affine-placeholder-color)',
   },
 ]);

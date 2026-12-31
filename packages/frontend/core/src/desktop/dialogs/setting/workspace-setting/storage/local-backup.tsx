@@ -130,8 +130,8 @@ export const LocalBackupPanel = ({ workspace }: { workspace: Workspace }) => {
   return (
     <>
       <SettingRow
-        name="Local recovery backups"
-        desc="Choose a folder for complete workspace snapshots, including pages, databases and stored attachments. An external drive also protects against losing this disk."
+        name="Backup folder"
+        desc="Includes pages, databases and stored attachments. An external drive protects against disk failure."
       >
         <Button
           disabled={busy}
@@ -149,7 +149,7 @@ export const LocalBackupPanel = ({ workspace }: { workspace: Workspace }) => {
       ) : null}
       <SettingRow
         name="Automatic daily backups"
-        desc="While this local workspace is open, save a verified snapshot every 24 hours and keep seven daily copies. Backups also run when content has not changed."
+        desc="Keeps seven verified copies. Runs every 24 hours while this workspace is open, even without edits."
       >
         <Switch
           checked={settings?.enabled ?? false}
@@ -168,11 +168,11 @@ export const LocalBackupPanel = ({ workspace }: { workspace: Workspace }) => {
         </Switch>
       </SettingRow>
       <SettingRow
-        name="Back up now"
+        name="Last verified backup"
         desc={
           settings?.lastSuccess
-            ? `Last verified backup: ${new Date(settings.lastSuccess).toLocaleString()}`
-            : 'No verified backup has been saved in this folder yet.'
+            ? new Date(settings.lastSuccess).toLocaleString()
+            : 'None in this folder yet.'
         }
       >
         <Button
@@ -187,10 +187,10 @@ export const LocalBackupPanel = ({ workspace }: { workspace: Workspace }) => {
         name="Copy backups to Google Drive"
         desc={
           !googleUser
-            ? 'Sign in with Google to keep an off-device copy of each verified backup in your own Drive.'
+            ? 'Connect Google Drive to store the last seven verified backups.'
             : driveBackup.lastCopy
-              ? `Last copy: ${new Date(driveBackup.lastCopy).toLocaleString()}. Drive keeps the seven newest copies.`
-              : 'Keep an off-device copy of each verified backup in your own Drive. Drive keeps the seven newest copies.'
+              ? `Last copied ${new Date(driveBackup.lastCopy).toLocaleString()}. Drive keeps seven copies.`
+              : 'Drive keeps the last seven verified backups.'
         }
       >
         <Switch
@@ -225,8 +225,8 @@ export const LocalBackupPanel = ({ workspace }: { workspace: Workspace }) => {
           name={new Date(backup.createdAt).toLocaleString()}
           desc={
             backup.verified
-              ? `${Math.ceil(backup.size / 1024)} KB. Restore creates a separate workspace and keeps this one.`
-              : 'Verification failed. This snapshot cannot be restored.'
+              ? `${Math.ceil(backup.size / 1024)} KB · Verified`
+              : 'Verification failed. Restore unavailable.'
           }
         >
           <Button

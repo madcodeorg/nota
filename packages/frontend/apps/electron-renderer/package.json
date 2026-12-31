@@ -1,7 +1,7 @@
 {
   "name": "@nota/electron-renderer",
   "private": true,
-  "version": "0.1.17",
+  "version": "0.1.18",
   "type": "module",
   "scripts": {
     "build": "affine bundle",
@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@nota-tools/utils": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "cross-env": "^10.1.0",
     "typescript": "^5.9.3"

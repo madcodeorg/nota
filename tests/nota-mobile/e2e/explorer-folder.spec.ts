@@ -1,9 +1,9 @@
-import { test } from '@nota-test/kit/mobile';
+import { test } from '@nota-test/kit/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import {
-  expandCollapsibleSection,
   getAttrOfActiveElement,
+  openHomeSection,
   openNavigationPanelNodeMenu,
 } from './utils';
 
@@ -22,8 +22,9 @@ const isRenameInputFocused = async (page: Page) => {
 };
 
 const createRootFolder = async (page: Page, name: string) => {
-  const section = await expandCollapsibleSection(page, 'organize');
-  await section.getByTestId('navigation-panel-bar-add-organize-button').tap();
+  await page.goto('/');
+  const section = await openHomeSection(page, 'folders');
+  await section.getByRole('button', { name: 'New folder' }).tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await isRenameInputFocused(page);

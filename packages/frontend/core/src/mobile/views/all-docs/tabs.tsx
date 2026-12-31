@@ -11,7 +11,7 @@ interface Tab {
 const tabs: Tab[] = [
   {
     to: '/all',
-    label: 'Docs',
+    label: 'All notes',
   },
   {
     to: '/collection',
@@ -28,11 +28,12 @@ export const AllDocsTabs = () => {
   const location = useLiveData(workbench.location$);
 
   return (
-    <ul className={styles.tabs}>
+    <nav aria-label="Library" className={styles.tabs}>
       {tabs.map(tab => {
         return (
           <WorkbenchLink
             data-active={location.pathname === tab.to}
+            aria-current={location.pathname === tab.to ? 'page' : undefined}
             replaceHistory
             className={styles.tab}
             key={tab.to}
@@ -42,6 +43,6 @@ export const AllDocsTabs = () => {
           </WorkbenchLink>
         );
       })}
-    </ul>
+    </nav>
   );
 };

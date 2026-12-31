@@ -143,11 +143,17 @@ function escapeHtml(value: string): string {
 }
 
 function renderCallbackPage(payload: LoopbackAuthCallback) {
-  const isError = Boolean(payload.error);
-  const title = isError ? 'Authentication failed' : 'Google approved Nota';
-  const body = isError
-    ? `Error: ${escapeHtml(payload.error ?? 'Unknown error')}`
-    : 'Return to Nota to finish connecting Google Drive and Calendar.';
+  const needsConsent = payload.error === 'privacy_policy_required';
+  const title = needsConsent
+    ? 'Google sign-in incomplete'
+    : payload.error
+      ? 'Authentication failed'
+      : 'Signed in to Nota';
+  const body = needsConsent
+    ? 'Return to Nota and try Google sign-in again.'
+    : payload.error
+      ? `Error: ${escapeHtml(payload.error)}`
+      : 'Close this tab to return to Nota.';
 
   return `<!DOCTYPE html>
 <html><head><title>Nota - ${title}</title></head>

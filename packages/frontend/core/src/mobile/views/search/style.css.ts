@@ -7,7 +7,17 @@ import {
 import { cssVarV2 } from '@toeverything/theme/v2';
 import { style } from '@vanilla-extract/css';
 
+export const searchContainer = style({
+  width: '100%',
+  maxWidth: 860,
+  margin: '0 auto',
+});
+
 export const searchHeader = style({
+  position: 'sticky',
+  top: 0,
+  zIndex: 10,
+  background: 'var(--affine-background-primary-color)',
   padding: 16,
   display: 'flex',
   alignItems: 'center',

@@ -11,8 +11,7 @@ import type { RangeManager } from './range-manager.js';
  */
 export class RangeBinding {
   private _compositionStartCallback:
-    | ((event: CompositionEvent) => Promise<void>)
-    | null = null;
+    ((event: CompositionEvent) => Promise<void>) | null = null;
 
   private readonly _computePath = (modelId: string) => {
     const block = this.host.std.store.getBlock(modelId)?.model;
@@ -152,6 +151,7 @@ export class RangeBinding {
 
       await this.host.updateComplete;
 
+      if (!this.host.isConnected || !this.host.event.active) return;
       const selection = this.selectionManager.create(TextSelection, {
         from: {
           blockId: from.blockId,
@@ -174,6 +174,13 @@ export class RangeBinding {
     }
 
     await this.host.updateComplete;
+    if (
+      !this.host.isConnected ||
+      this.host.closest('[inert]') ||
+      !isActiveInEditor(this.host)
+    ) {
+      return;
+    }
 
     const selection = document.getSelection();
     if (!selection) {
@@ -273,8 +280,7 @@ export class RangeBinding {
     // TODO(@mirone): this is a trade-off, we need to use separate awareness store for every store to make sure the selection is isolated.
     const closestHost = document.activeElement?.closest('editor-host');
     if (closestHost && closestHost !== this.host) return;
-    const active = this.host.event.active;
-    if (!active) return;
+    if (!this.host.event.active) return;
 
     const text =
       selections.find((selection): selection is TextSelection =>
@@ -300,19 +306,22 @@ export class RangeBinding {
       return;
     }
     // wait for lit updated
-    this.host.updateComplete
+    const host = this.host;
+    host.updateComplete
       .then(() => {
+        // The previous editor may have lost focus while Lit was rendering.
+        if (!host.isConnected || !host.event.active) return;
         const id = text?.blockId;
         const path = id && this._computePath(id);
 
-        if (active) {
-          const eq =
-            text && this._prevTextSelection && path
-              ? text.equals(this._prevTextSelection.selection) &&
-                path.join('') === this._prevTextSelection.path.join('')
-              : false;
-
-          if (eq) return;
+        if (
+          text &&
+          this._prevTextSelection &&
+          path &&
+          text.equals(this._prevTextSelection.selection) &&
+          path.join('') === this._prevTextSelection.path.join('')
+        ) {
+          return;
         }
 
         this._prevTextSelection =
@@ -355,13 +364,15 @@ export class RangeBinding {
       this.selectionManager.slots.changed.subscribe(this._onStdSelectionChanged)
     );
 
+    const onSelectionChange = throttle(() => {
+      this._onNativeSelectionChanged().catch(console.error);
+    }, 10);
     this.host.disposables.addFromEvent(
       document,
       'selectionchange',
-      throttle(() => {
-        this._onNativeSelectionChanged().catch(console.error);
-      }, 10)
+      onSelectionChange
     );
+    this.host.disposables.add(() => onSelectionChange.cancel());
 
     this.host.disposables.add(
       this.host.event.add('beforeInput', ctx => {

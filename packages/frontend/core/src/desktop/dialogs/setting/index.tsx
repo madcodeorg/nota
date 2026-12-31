@@ -1,4 +1,3 @@
-import { ContactWithUsIcon } from '@blocksuite/icons/rc';
 import { Loading, Scrollable } from '@nota/component';
 import { WorkspaceDetailSkeleton } from '@nota/component/setting-components';
 import type { ModalProps } from '@nota/component/ui/modal';
@@ -11,7 +10,6 @@ import type {
 } from '@nota/core/modules/dialogs/constant';
 import { GlobalContextService } from '@nota/core/modules/global-context';
 import { createIsland, type Island } from '@nota/core/utils/island';
-import { Trans } from '@nota/i18n';
 import { FrameworkScope, useLiveData, useService } from '@nota/infra';
 import { debounce } from 'lodash-es';
 import {
@@ -27,9 +25,7 @@ import { flushSync } from 'react-dom';
 
 import { AccountSetting } from './account-setting';
 import { GeneralSetting } from './general-setting';
-import { IssueFeedbackModal } from './issue-feedback-modal';
 import { SettingSidebar } from './setting-sidebar';
-import { StarNotaModal } from './star-nota-modal';
 import * as style from './style.css';
 import {
   SubPageContext,
@@ -88,7 +84,6 @@ const SettingModalInner = ({
         if (!modalContentRef.current || !modalContentWrapperRef.current) return;
 
         const wrapperWidth = modalContentWrapperRef.current.offsetWidth;
-        const wrapperHeight = modalContentWrapperRef.current.offsetHeight;
         const contentWidth = modalContentRef.current.offsetWidth;
 
         const wrapper = modalContentWrapperRef.current;
@@ -96,10 +91,6 @@ const SettingModalInner = ({
         wrapper?.style.setProperty(
           '--setting-modal-width',
           `${wrapperWidth}px`
-        );
-        wrapper?.style.setProperty(
-          '--setting-modal-height',
-          `${wrapperHeight}px`
         );
         wrapper?.style.setProperty(
           '--setting-modal-content-width',
@@ -126,17 +117,6 @@ const SettingModalInner = ({
     },
     [setSettingState]
   );
-  const [openIssueFeedbackModal, setOpenIssueFeedbackModal] = useState(false);
-  const [openStarNotaModal, setOpenStarNotaModal] = useState(false);
-
-  const handleOpenStarNotaModal = useCallback(() => {
-    setOpenStarNotaModal(true);
-  }, [setOpenStarNotaModal]);
-
-  const handleOpenIssueFeedbackModal = useCallback(() => {
-    setOpenIssueFeedbackModal(true);
-  }, [setOpenIssueFeedbackModal]);
-
   const addSubPageIsland = useCallback(() => {
     const island = createIsland();
     setSubPageIslands(prev => [...prev, island]);
@@ -203,34 +183,6 @@ const SettingModalInner = ({
                   ) : null}
                 </Suspense>
               </div>
-              <div className={style.footer}>
-                <ContactWithUsIcon fontSize={16} />
-                <Trans
-                  i18nKey={'com.affine.settings.suggestion-2'}
-                  components={{
-                    1: (
-                      <span
-                        className={style.link}
-                        onClick={handleOpenStarNotaModal}
-                      />
-                    ),
-                    2: (
-                      <span
-                        className={style.link}
-                        onClick={handleOpenIssueFeedbackModal}
-                      />
-                    ),
-                  }}
-                />
-              </div>
-              <StarNotaModal
-                open={openStarNotaModal}
-                setOpen={setOpenStarNotaModal}
-              />
-              <IssueFeedbackModal
-                open={openIssueFeedbackModal}
-                setOpen={setOpenIssueFeedbackModal}
-              />
             </div>
             <Scrollable.Scrollbar />
           </Scrollable.Viewport>

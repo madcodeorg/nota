@@ -5,7 +5,7 @@ import { WorkspacePropertyManager } from '@nota/core/components/properties/manag
 import { CreatePropertyMenuItems } from '@nota/core/components/properties/menu/create-doc-property';
 import type { DocCustomPropertyInfo } from '@nota/core/modules/db';
 import { WorkspaceService } from '@nota/core/modules/workspace';
-import { Trans, useI18n } from '@nota/i18n';
+import { useI18n } from '@nota/i18n';
 import { FrameworkScope, useService } from '@nota/infra';
 import track from '@nota/track';
 import { useCallback } from 'react';
@@ -60,16 +60,7 @@ export const WorkspaceSettingProperties = () => {
     <FrameworkScope scope={workspace.scope}>
       <SettingHeader
         title={t['com.affine.settings.workspace.properties.header.title']()}
-        subtitle={
-          <Trans
-            values={{
-              name: title,
-            }}
-            i18nKey="com.affine.settings.workspace.properties.header.subtitle"
-          >
-            Manage workspace <strong>name</strong> properties
-          </Trans>
-        }
+        subtitle={title}
       />
       <WorkspaceSettingPropertiesMain />
     </FrameworkScope>

@@ -1,5 +1,4 @@
 import type { DocMode } from '@blocksuite/affine/model';
-import { ZipTransformer } from '@blocksuite/affine/widgets/linked-doc';
 import { toast } from '@nota/component';
 import {
   pushGlobalLoadingEventAtom,
@@ -9,10 +8,11 @@ import {
   AIProvider,
   CopilotClient,
   setupAIProvider,
-} from '@nota/core/blocksuite/ai';
+} from '@nota/core/blocksuite/ai/provider';
 import { useRegisterFindInPageCommands } from '@nota/core/components/hooks/nota/use-register-find-in-page-commands';
 import { useRegisterWorkspaceCommands } from '@nota/core/components/hooks/use-register-workspace-commands';
 import { OverCapacityNotification } from '@nota/core/components/over-capacity';
+import { useRestoredSync } from '@nota/core/components/sign-in/use-restored-sync';
 import {
   AuthService,
   EventSourceService,
@@ -54,6 +54,7 @@ export const WorkspaceSideEffects = () => {
   });
   const currentWorkspace = workspaceService.workspace;
   const docsList = docsService.list;
+  useRestoredSync(currentWorkspace);
 
   const workbench = useService(WorkbenchService).workbench;
   useEffect(() => {
@@ -63,6 +64,8 @@ export const WorkspaceSideEffects = () => {
           const templateZip = await fetch(template, { signal: abort });
           const templateBlob = await templateZip.blob();
           throwIfAborted(abort);
+          const { ZipTransformer } =
+            await import('@blocksuite/affine/widgets/linked-doc');
           const [doc] = await ZipTransformer.importDocs(
             currentWorkspace.docCollection,
             getAFFiNEWorkspaceSchema(),

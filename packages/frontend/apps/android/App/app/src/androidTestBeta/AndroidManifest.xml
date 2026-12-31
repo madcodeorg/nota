@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- AGP applies the configured runner name to the first instrumentation declaration. -->
+    <instrumentation android:name="androidx.test.runner.AndroidJUnitRunner" android:targetPackage="app.nota.pro.beta" />
+    <instrumentation android:name="app.nota.pro.ReleaseSmoke" android:targetPackage="app.nota.pro.beta" />
+</manifest>

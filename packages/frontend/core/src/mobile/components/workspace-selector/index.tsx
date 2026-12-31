@@ -13,10 +13,14 @@ import {
 import { CurrentWorkspaceCard } from './current-card';
 import { SelectorMenu } from './menu';
 
+export interface WorkspaceSelectorProps extends HTMLAttributes<HTMLButtonElement> {
+  compact?: boolean;
+}
+
 export const WorkspaceSelector = forwardRef<
-  HTMLDivElement,
-  HTMLAttributes<HTMLDivElement>
->(function WorkspaceSelector({ className }, ref) {
+  HTMLButtonElement,
+  WorkspaceSelectorProps
+>(function WorkspaceSelector({ className, compact = false }, ref) {
   const [open, setOpen] = useState(false);
   const workspaceManager = useServiceOptional(WorkspacesService);
 
@@ -45,6 +49,9 @@ export const WorkspaceSelector = forwardRef<
     >
       <CurrentWorkspaceCard
         ref={ref}
+        compact={compact}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={openMenu}
         className={className}
       />

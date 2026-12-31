@@ -95,6 +95,12 @@ export const modalContentWrapper = style({
     '&[data-mobile]': {
       alignItems: 'flex-end',
       paddingBottom: 'env(safe-area-inset-bottom, 20px)',
+      '@media': {
+        '(min-width: 768px)': {
+          alignItems: 'center',
+          padding: 20,
+        },
+      },
     },
     '&[data-full-screen="true"]': {
       padding: '0 !important',
@@ -184,10 +190,13 @@ export const modalContent = style({
   },
 });
 export const closeButton = style({
-  position: 'absolute',
   top: '22px',
   right: '20px',
   zIndex: cssVar('zIndexModal'),
+  selectors: {
+    // The base button can be emitted later with position: relative.
+    [`${modalContent} > &`]: { position: 'absolute' },
+  },
 });
 export const modalHeader = style({
   fontSize: cssVar('fontH6'),

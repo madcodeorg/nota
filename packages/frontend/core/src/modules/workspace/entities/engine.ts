@@ -6,11 +6,20 @@ import type {
 
 import type { FeatureFlagService } from '../../feature-flag';
 import { GoogleAuthService } from '../../google-auth';
+import { NotaSyncService } from '../../nota-sync';
 import type { NbstoreService } from '../../storage';
 import {
+  getGoogleDriveWorkspaceKey,
   getGoogleDriveWorkspaceOwner,
   isGoogleDriveWorkspaceSyncPaused,
 } from '../../workspace-engine/impls/google-drive';
+import { encryptedDriveId } from '../../workspace-engine/impls/google-drive-keys';
+import {
+  getNotaSyncWorkspaceAccess,
+  getNotaSyncWorkspaceBlobMode,
+  isNotaSyncWorkspacePaused,
+  NOTA_SYNC_WORKSPACE_CHANGED_CHANNEL,
+} from '../../workspace-engine/impls/nota-sync';
 import { WorkspaceEngineBeforeStart } from '../events';
 import { isServerBackedWorkspaceFlavour } from '../metadata';
 import type { WorkspaceService } from '../services/workspace';
@@ -71,9 +80,32 @@ export class WorkspaceEngine extends Entity<{
       const allowed =
         user?.sub === owner && !isGoogleDriveWorkspaceSyncPaused(workspaceId);
       // Clear old worker credentials before asynchronous refresh/account replacement.
-      if (!allowed) {
-        await store.setGoogleDriveTokens(null);
+      const encrypted = encryptedDriveId.test(workspaceId);
+      if (!allowed || !owner) {
+        await Promise.all([
+          store.setGoogleDriveTokens(null),
+          encrypted &&
+            store.setNotaSyncCredentials({
+              accessToken: null,
+              workspaceKey: null,
+            }),
+        ]);
         return;
+      }
+      if (encrypted) {
+        const workspaceKey = await getGoogleDriveWorkspaceKey(
+          workspaceId,
+          owner
+        ).catch(() => null);
+        if (disposed || current !== generation) return;
+        // The worker shares its key setter with encrypted Drive attachments.
+        // No Nota credentials are needed for standalone Google Drive.
+        await store.setNotaSyncCredentials({ accessToken: null, workspaceKey });
+        if (disposed || current !== generation) return;
+        if (!workspaceKey) {
+          await store.setGoogleDriveTokens(null);
+          return;
+        }
       }
       const accessToken = await session.getAccessToken(forceRefresh);
       if (disposed || current !== generation) return;
@@ -120,6 +152,96 @@ export class WorkspaceEngine extends Entity<{
     });
   }
 
+  private bindNotaSyncSession(store: StoreClient) {
+    const notaSync = this.framework.get(NotaSyncService);
+    const workspaceId = this.workspaceService.workspace.id;
+
+    const canSync = () =>
+      getNotaSyncWorkspaceAccess(workspaceId, notaSync.user$.value?.id) ===
+        'owned' && !isNotaSyncWorkspacePaused(workspaceId);
+    let disposed = false;
+    const publish = async () => {
+      if (disposed) return;
+      const creds = canSync()
+        ? notaSync.getCredentialsForWorkspace(workspaceId)
+        : {
+            serverBaseUrl: notaSync.serverUrl$.value,
+            accessToken: null,
+            workspaceKey: null,
+          };
+      await store.setNotaSyncCredentials(creds);
+    };
+
+    const update = () => {
+      void publish().catch(error =>
+        console.error('Unable to update Nota Sync credentials', error)
+      );
+    };
+
+    const subscriptions = [
+      notaSync.user$.subscribe(update),
+      notaSync.status$.subscribe(update),
+      notaSync.keyVersion$.subscribe(update),
+      notaSync.quota$.subscribe(update),
+      notaSync.serverUrl$.subscribe(update),
+      store.notaSyncAuthRequired$().subscribe(() => {
+        if (!canSync()) return;
+        void notaSync.handleUnauthorized().catch(() => undefined);
+      }),
+    ];
+
+    const channel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel(NOTA_SYNC_WORKSPACE_CHANGED_CHANNEL)
+        : null;
+    channel?.addEventListener('message', update);
+
+    // If this E2EE workspace stores encrypted attachments in Google Drive, bind Drive tokens too.
+    if (getNotaSyncWorkspaceBlobMode(workspaceId) === 'google-drive') {
+      const googleSession = this.framework.get(GoogleAuthService).session;
+      const publishDrive = async (forceRefresh = false) => {
+        if (disposed) return;
+        const googleUser = googleSession.userInfo$.value;
+        if (!canSync() || !googleUser) {
+          await store.setGoogleDriveTokens(null);
+          return;
+        }
+        const accessToken = await googleSession.getAccessToken(forceRefresh);
+        const tokens = googleSession.getTokensSnapshot();
+        if (disposed) return;
+        await store.setGoogleDriveTokens(
+          canSync() && accessToken && tokens
+            ? {
+                accessToken,
+                expiresAt: tokens.expiresAt,
+                accountId: googleUser.sub,
+              }
+            : null,
+          googleUser.sub
+        );
+      };
+      const updateDrive = () =>
+        void publishDrive().catch(err =>
+          console.error('Unable to refresh Drive blob tokens', err)
+        );
+      subscriptions.push(
+        notaSync.user$.subscribe(updateDrive),
+        googleSession.status$.subscribe(updateDrive),
+        googleSession.userInfo$.subscribe(updateDrive),
+        store.googleDriveAuthRequired$().subscribe(() => {
+          void publishDrive(true).catch(() => undefined);
+        })
+      );
+      channel?.addEventListener('message', updateDrive);
+    }
+
+    this.disposables.push(() => {
+      disposed = true;
+      channel?.close();
+      subscriptions.forEach(subscription => subscription.unsubscribe());
+    });
+  }
+
   start() {
     if (this.started) {
       throw new Error('Engine is already started');
@@ -142,6 +264,8 @@ export class WorkspaceEngine extends Entity<{
     this.client = store;
     if (this.workspaceService.workspace.flavour === 'google-drive')
       this.bindGoogleDriveSession(store);
+    if (this.workspaceService.workspace.flavour === 'nota-sync')
+      this.bindNotaSyncSession(store);
     this.disposables.push(dispose);
     this.eventBus.emit(WorkspaceEngineBeforeStart, this);
 
@@ -154,7 +278,7 @@ export class WorkspaceEngine extends Entity<{
 
     // fully migrate blobs from v1 to v2, its won't do anything if v1 storage is not exist
     store.blobFrontend.fullDownload('v1').catch(() => {
-      // should never reach here
+      // Retry any missing legacy files on the next workspace start.
     });
   }
 }

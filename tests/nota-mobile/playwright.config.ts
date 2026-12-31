@@ -1,6 +1,8 @@
 import { testResultDir } from '@nota-test/kit/playwright';
 import { devices, type PlaywrightTestConfig } from '@playwright/test';
 
+const tabletKeyboardTest = '**/tablet-editor-keyboard.spec.ts';
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -13,6 +15,7 @@ const config: PlaywrightTestConfig = {
     process.env.CI
       ? {
           name: 'Mobile Safari',
+          testIgnore: tabletKeyboardTest,
           use: {
             ...devices['iPhone 14'],
           },
@@ -20,8 +23,17 @@ const config: PlaywrightTestConfig = {
       : undefined,
     {
       name: 'Mobile Chrome',
+      testIgnore: tabletKeyboardTest,
       use: {
         ...devices['Pixel 5'],
+      },
+    },
+    {
+      name: 'iPad Safari',
+      testMatch: tabletKeyboardTest,
+      use: {
+        ...devices['iPad (gen 7) landscape'],
+        viewport: { width: 1180, height: 820 },
       },
     },
   ].filter(config => config !== undefined),
