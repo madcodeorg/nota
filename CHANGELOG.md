@@ -9,6 +9,10 @@ All notable changes to Nota are recorded here. The format follows [Keep a Change
 - Full Backup checks that all attachments are present before saving a workspace.
 - Organize notes with nested pages, breadcrumbs, and collapsible lists. Use Find and Replace to edit repeated text across a page.
 
+## 0.1.18-beta.13
+
+- Fixed a bug that immediately closed the provider and model menus in AI & Models settings.
+
 ## 0.1.18-beta.12
 
 - Switching accounts now hides the previous account’s cached workspaces, including when you reopen a saved link.
