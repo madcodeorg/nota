@@ -55,6 +55,39 @@ async function openSettings(page: Page) {
   return page.getByTestId('setting-modal');
 }
 
+test('AI settings keeps model menus open and the model library usable', async ({
+  page,
+}) => {
+  const modal = await openSettings(page);
+  await modal.getByTestId('ai-panel-trigger').click();
+  const provider = modal.getByRole('button', { name: 'Provider', exact: true });
+  await provider.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Local' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(provider).toBeFocused();
+
+  const model = modal.getByRole('button', { name: 'Chat model' });
+  await model.click();
+  await menu.getByRole('menuitem', { name: 'Local endpoint' }).click();
+  await expect(model).toHaveText('Local endpoint');
+  await model.press('ArrowDown');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(model).toBeFocused();
+
+  const library = modal.getByText('Manage local models');
+  await library.click();
+  const details = modal.getByText('Technical details').first();
+  await details.click();
+  await expect(
+    modal.getByText('Runtime', { exact: true }).first()
+  ).toBeVisible();
+  await library.click();
+  await expect(details).toBeHidden();
+});
+
 test('Settings shows the Nota wordmark and opens the account panel from sign-in', async ({
   page,
 }) => {

@@ -109,6 +109,14 @@ jobs:
           yarn nota @nota/mobile build
           yarn nota @nota/ios build
           yarn nota @nota/android build
+      - name: Check native bundles for references to excluded whiteboard images
+        run: |
+          if grep -Fl '/static/templates/' packages/frontend/apps/{ios,android}/dist/js/*.js; then
+            echo 'Mobile whiteboards must use the template stub.'
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
 
   android-build:
     needs: mobile-web-bundles
