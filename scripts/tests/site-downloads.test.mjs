@@ -57,6 +57,58 @@ const allPlatforms = release('0.1.14', [
   'linux-x64.deb',
 ]);
 
+for (const [page, script, linkCount] of [
+  ['public/launch.html', 'public/launch/site.js', 2],
+  ['public/download/index.html', 'public/launch/releases.js', 1],
+  ['public/beta/index.html', 'public/launch/releases.js', 1],
+]) {
+  void test(`Android beta APK stays available on ${page} with or without desktop releases`, async t => {
+    const beta = release('0.1.15-beta.1', ['macos-arm64.dmg'], true);
+    for (const offline of [false, true]) {
+      const window = await render(
+        page,
+        script,
+        [allPlatforms, beta],
+        'Android',
+        offline
+      );
+      t.after(() => window.happyDOM.abort());
+      const { document } = window;
+      const links = document.querySelectorAll('main a[download]');
+      assert.equal(links.length, linkCount);
+      for (const link of links) {
+        assert.equal(
+          link.getAttribute('href'),
+          '/updates/mobile/preview/nota-0.1.18-beta.13-build-15.apk'
+        );
+        assert.equal(link.textContent.trim(), 'Android beta APK');
+        const instructions = link
+          .getAttribute('aria-describedby')
+          .split(/\s+/)
+          .map(id => document.getElementById(id).textContent)
+          .join(' ')
+          .replace(/\s+/g, ' ');
+        assert.match(instructions, /ARM64/);
+        assert.match(instructions, /Android 8\+/);
+        assert.match(
+          instructions,
+          /Confirm your notes have synced or export them before uninstalling build 14/
+        );
+      }
+      const area = document.querySelector('#download, .rel-hero');
+      assert.match(
+        area.textContent.replace(/\s+/g, ' '),
+        /first time .*Allow from this source/
+      );
+      assert.equal(document.querySelector('form'), null);
+    }
+    assert.doesNotMatch(
+      source(page),
+      /Google Play|\/testers\/|groups\.google\.com|forms\.gle/i
+    );
+  });
+}
+
 void test('download buttons include all three platform icons; Linux absence is not a fabricated download', async () => {
   const window = await render(
     'public/download/index.html',
