@@ -10,7 +10,7 @@ import {
 } from '@nota/core/modules/editor-setting';
 import { WorkbenchService } from '@nota/core/modules/workbench';
 import { getAFFiNEWorkspaceSchema } from '@nota/core/modules/workspace';
-import { LiveData, useLiveData, useServices } from '@nota/infra';
+import { useLiveData, useServices } from '@nota/infra';
 import { useCallback, useMemo } from 'react';
 
 export const usePageHelper = (docCollection: Workspace) => {
@@ -29,20 +29,22 @@ export const usePageHelper = (docCollection: Workspace) => {
   const docRecordList = docsService.list;
   const appSidebar = appSidebarService.sidebar;
   const settings = useLiveData(editorSettingService.editorSetting.settings$);
-  const allDocTitles = useLiveData(
-    useMemo(() => LiveData.from(docsService.allDocTitle$(), []), [docsService])
-  );
 
   const createBlankDoc = useCallback(() => {
+    const existingTitles = settings.autoTitleNewDocWithCurrentDate
+      ? docRecordList.docs$.value
+          .map(doc => doc.title$.value)
+          .filter((title): title is string => Boolean(title))
+      : [];
     const title = resolveNewDocTitle({
       autoTitleEnabled: settings.autoTitleNewDocWithCurrentDate,
-      existingTitles: allDocTitles.map(doc => doc.title).filter(Boolean),
+      existingTitles,
       format: settings.newDocDateTitleFormat,
     });
 
     return docsService.createDoc(title ? { title } : undefined);
   }, [
-    allDocTitles,
+    docRecordList,
     docsService,
     settings.autoTitleNewDocWithCurrentDate,
     settings.newDocDateTitleFormat,

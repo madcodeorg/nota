@@ -7,6 +7,7 @@ import type {
   AggregateOptions,
   AggregateResult,
   IndexerDocument,
+  IndexerStorage,
   Query,
   SearchOptions,
   SearchResult,
@@ -15,21 +16,42 @@ import { IndexerStorageBase } from '../../../storage';
 import { IndexerSchema } from '../../../storage/indexer/schema';
 import { fromPromise } from '../../../utils/from-promise';
 import { backoffRetry, exhaustMapWithTrailing } from '../../idb/indexer/utils';
-import { NativeDBConnection, type SqliteNativeDBOptions } from '../db';
+import {
+  NativeDBConnection,
+  type NativeFtsDocument,
+  type SqliteNativeDBOptions,
+} from '../db';
 import { createNode } from './node-builder';
 import { queryRaw } from './query';
 import { getText, tryParseArrayField } from './utils';
 
 export class SqliteIndexerStorage extends IndexerStorageBase {
   static readonly identifier = 'SqliteIndexerStorage';
-  override readonly recommendRefreshInterval = 30 * 1000; // 5 seconds
+  override readonly recommendRefreshInterval = 30 * 1000;
   readonly connection: NativeDBConnection;
   readonly isReadonly = false;
   private readonly tableUpdate$ = new Subject<string>();
+  readonly replaceDocBlocks?: IndexerStorage['replaceDocBlocks'];
 
   constructor(options: SqliteNativeDBOptions) {
     super();
     this.connection = share(new NativeDBConnection(options));
+    const replace = this.connection.apis.ftsReplaceDocBlocks;
+    if (replace) {
+      const fields = Object.keys(IndexerSchema.block).map(
+        field => 'block:' + field
+      );
+      this.replaceDocBlocks = async (doc, blocks) => {
+        const payloads: NativeFtsDocument[] = [];
+        for (const block of blocks) {
+          this.collectInsertPayloads('block', block, payloads);
+        }
+        this.collectInsertPayloads('doc', doc, payloads);
+        await replace(doc.id, fields, payloads);
+        this.tableUpdate$.next('block');
+        this.tableUpdate$.next('doc');
+      };
+    }
   }
 
   private watchTableUpdated(table: string) {
@@ -177,21 +199,11 @@ export class SqliteIndexerStorage extends IndexerStorageBase {
     );
   }
 
-  async deleteByQuery<T extends keyof IndexerSchema>(
+  private collectInsertPayloads<T extends keyof IndexerSchema>(
     table: T,
-    query: Query<T>
-  ): Promise<void> {
-    const match = await queryRaw(this.connection, table, query);
-    const ids = match.toArray();
-    for (const id of ids) {
-      await this.delete(table, id);
-    }
-  }
-
-  async insert<T extends keyof IndexerSchema>(
-    table: T,
-    document: IndexerDocument<T>
-  ): Promise<void> {
+    document: IndexerDocument<T>,
+    out: NativeFtsDocument[]
+  ) {
     const schema = IndexerSchema[table];
     for (const [field, values] of document.fields) {
       const fieldSchema = schema[field];
@@ -205,12 +217,123 @@ export class SqliteIndexerStorage extends IndexerStorageBase {
       const text = getText(values);
 
       if (typeof text === 'string') {
-        await this.connection.apis.ftsAddDocument(
-          `${table}:${field as string}`,
-          document.id,
+        out.push({
+          indexName: `${table}:${field as string}`,
+          docId: document.id,
           text,
-          shouldIndex
+          index: shouldIndex,
+        });
+      }
+    }
+  }
+
+  async deleteByQuery<T extends keyof IndexerSchema>(
+    table: T,
+    query: Query<T>
+  ): Promise<void> {
+    const ids =
+      table === 'block' && query.type === 'match' && query.field === 'docId'
+        ? await this.findOwnedBlocks(query.match)
+        : (await queryRaw(this.connection, table, query)).toArray();
+    await this.deleteRecords(table, ids);
+  }
+
+  private async findOwnedBlocks(owner: string) {
+    // JSON escaping can change tokens. Restrict the fast path to ordinary IDs.
+    const simpleId =
+      /^[a-zA-Z0-9_-]+$/.test(owner) && /[a-zA-Z0-9]/.test(owner);
+    const hits = await this.connection.apis.ftsSearch(
+      'block:docId',
+      simpleId ? owner : '*'
+    );
+    // A legacy scalar like ["page"] can also be the encoded owner for page.
+    // Both crawlers prefix block keys with the literal owner and a colon.
+    const candidates = hits.filter(hit => hit.id.startsWith(`${owner}:`));
+    const encoded = JSON.stringify([owner]);
+    const ids: string[] = [];
+    for (let i = 0; i < candidates.length; i += 32) {
+      const batch = candidates.slice(i, i + 32);
+      const owners = await Promise.all(
+        batch.map(hit =>
+          this.connection.apis.ftsGetDocument('block:docId', hit.id)
+        )
+      );
+      batch.forEach((hit, index) => {
+        if (owners[index] === owner || owners[index] === encoded)
+          ids.push(hit.id);
+      });
+    }
+    return ids;
+  }
+
+  private async deleteRecords(table: keyof IndexerSchema, ids: string[]) {
+    if (ids.length === 0) return;
+    const schemaFields = Object.keys(IndexerSchema[table]);
+    if (this.connection.apis.ftsDeleteDocuments) {
+      const targets: Array<{ indexName: string; docId: string }> = [];
+      for (const id of ids) {
+        for (const field of schemaFields) {
+          targets.push({ indexName: `${table}:${field}`, docId: id });
+        }
+      }
+      await this.connection.apis.ftsDeleteDocuments(targets);
+    } else {
+      // A retry must still be able to find each record after a partial failure.
+      const fields = schemaFields.filter(field => field !== 'docId');
+      const BATCH_SIZE = 16;
+      for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+        const batch = ids.slice(i, i + BATCH_SIZE);
+        const results = await Promise.allSettled(
+          batch.flatMap(id =>
+            fields.map(field =>
+              this.connection.apis.ftsDeleteDocument(`${table}:${field}`, id)
+            )
+          )
         );
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+        await Promise.all(
+          batch.map(id =>
+            this.connection.apis.ftsDeleteDocument(`${table}:docId`, id)
+          )
+        );
+      }
+    }
+    this.tableUpdate$.next(table);
+  }
+
+  async insert<T extends keyof IndexerSchema>(
+    table: T,
+    document: IndexerDocument<T>
+  ): Promise<void> {
+    await this.insertBatch(table, [document]);
+  }
+
+  async insertBatch<T extends keyof IndexerSchema>(
+    table: T,
+    documents: IndexerDocument<T>[]
+  ): Promise<void> {
+    if (documents.length === 0) {
+      return;
+    }
+    const payloads: NativeFtsDocument[] = [];
+    for (const document of documents) {
+      this.collectInsertPayloads(table, document, payloads);
+    }
+    if (payloads.length > 0) {
+      if (this.connection.apis.ftsAddDocuments) {
+        await this.connection.apis.ftsAddDocuments(payloads);
+      } else {
+        // Older bridges only support single writes. Preserve last-write order
+        // when a batch contains multiple versions of the same block.
+        for (const item of payloads) {
+          await this.connection.apis.ftsAddDocument(
+            item.indexName,
+            item.docId,
+            item.text,
+            item.index
+          );
+        }
       }
     }
     this.tableUpdate$.next(table);
@@ -220,11 +343,7 @@ export class SqliteIndexerStorage extends IndexerStorageBase {
     table: T,
     id: string
   ): Promise<void> {
-    const schema = IndexerSchema[table];
-    for (const field of Object.keys(schema)) {
-      await this.connection.apis.ftsDeleteDocument(`${table}:${field}`, id);
-    }
-    this.tableUpdate$.next(table);
+    await this.deleteRecords(table, [id]);
   }
 
   async update<T extends keyof IndexerSchema>(

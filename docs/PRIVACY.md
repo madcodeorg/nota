@@ -1,6 +1,6 @@
 # Nota privacy policy
 
-Updated October 20, 2026.
+Updated December 24, 2026.
 
 This page describes the current source implementation. A release's build configuration and enabled integrations affect its network behavior; read the release notes for the installer you use.
 
@@ -16,9 +16,33 @@ When you explicitly choose a hosted AI provider, the app sends the prompt and re
 
 Recording uses operating-system permissions for microphone and system audio. Saved meeting output belongs to your local workspace. Optional Apple Speech features use Apple's framework and its platform capabilities; availability depends on the release and OS.
 
+## Optional Nota Cloud Sync
+
+You can write notes, save local page versions and export a backup without an account. Sync also propagates edits and deletions. A local version stays on the device, so keep a separate backup before resetting it.
+
+When you enable Nota Cloud, the app encrypts document updates, snapshots and attachment contents on your device. It uploads ciphertext and wrapped encryption keys. The sync service can see account details, workspace and document identifiers, device and app version information, connection times, update order, encrypted file sizes and quota usage. The default allowance is 1 GiB with a 10 MiB limit per encrypted attachment. If you select Google Drive for encrypted attachments, the app writes those files to your Google account.
+
+When you create a Nota Cloud account, we store your email address and the time you accepted this Privacy Policy. We also store your display name if you provide one. For Google sign-in, the sync server exchanges the sign-in code with Google to verify your identity and stores your Google account identifier, name and profile picture URL when available. Signing in to Nota Cloud does not grant access to Drive or Calendar.
+
+For email sign-in, your device derives a login credential from your password. The server stores a salted hash of that credential and hashes of session tokens. We use Microsoft Azure Communication Services for account verification, password resets, account deletion codes, welcome messages and new sign-in alerts. Microsoft receives your email address and the message content.
+
+To recognize new sign-ins, Nota saves a random identifier for each app installation or browser profile. The server stores a hash specific to your account. Clearing local app data or using a new browser profile can trigger a sign-in alert. Deleting your account removes these identifiers from the active database.
+
+With account unlock, signing in to the same Nota account by email or Google lets a new device open your synced notes, including after a password reset. Nota Cloud manages a key that can decrypt your synced content. New accounts use this feature where available.
+
+Older private vaults keep their existing protection until you enable account unlock on an unlocked device. A password reset alone cannot open a private vault. Keep your original password, sync passphrase or recovery key safe, or pair with an unlocked device.
+
+### Delete your Nota Cloud account and data
+
+To request deletion without the app, email [privacy@madcode.ai](mailto:privacy@madcode.ai?subject=Delete%20my%20Nota%20Cloud%20account) from your account email address and ask us to delete your Nota Cloud account and synced data. Keep your password and verification codes private.
+
+On Android, open Settings, tap your profile, then choose Advanced and Delete account. Request a deletion code, enter the code from your email in Nota and choose Permanently delete account.
+
+Cloud account deletion removes the active account and its synced data. Local copies, exports and files in your own Drive remain under your control. We keep database backups for seven days. When attachment recovery is enabled, encrypted copies of deleted attachments are eligible for permanent deletion after seven days. Our storage provider may take additional time to remove them.
+
 ## Optional Google connection
 
-You can use Nota locally without a Google account. Connecting Google uses Google sign-in directly from your device; Nota does not run a server that receives your Google sign-in tokens or data. The current connection requests these permissions; review Google's consent screen for the permissions requested by your build:
+The separate Google connection lets you choose Drive sync and Calendar features. New encrypted Drive workspaces require a recovery code to unlock on another device. An existing unencrypted Drive workspace retains its original format. Choosing encrypted sync for a new copy does not erase or encrypt older copies. Review Google's consent screen for the permissions requested by your build.
 
 - `openid`, `email`, and `profile` identify the connected account and display its basic profile, including account identifier, email address, name, and profile picture when supplied by Google.
 - `https://www.googleapis.com/auth/drive.appdata` reads and writes Nota workspace documents, attachments, and other synced workspace data in Google Drive's app-specific `appDataFolder`. It does not grant access to your ordinary Drive files. Workspace content sent to Drive remains in your Google account.
@@ -28,9 +52,9 @@ Nota does not request Gmail mailbox access. Signing in with a Gmail address does
 
 ### Google data handling and security
 
-The desktop app exchanges the sign-in authorization code and refreshes access tokens directly with Google. Access and refresh tokens, basic account-profile information, and Calendar and Drive responses go between your device and Google's APIs. Nota has no account or token database.
+For the standard Drive and Calendar connection, the desktop app exchanges the sign-in authorization code and refreshes access tokens directly with Google. Access and refresh tokens, basic account-profile information, and Calendar and Drive responses go between your device and Google's APIs. These permissions are separate from a Nota Cloud account.
 
-Release builds do not use a Nota-operated sign-in server. The source supports an optional OAuth broker that a build can enable with the `GOOGLE_AUTH_BROKER_URL` setting; if you run a build configured that way, that broker handles the tokens, so review who operates it.
+For Drive and Calendar, the source also supports an optional OAuth broker that a build can enable with the `GOOGLE_AUTH_BROKER_URL` setting; if you run a build configured that way, that broker handles the tokens, so review who operates it.
 
 Supported desktop builds persist the Google session using Electron's operating-system-backed encryption. The app refuses to persist the session if encryption is unavailable or uses the unprotected `basic_text` fallback. This protection applies to the Google session; it is not a claim that every local setting or hosted-provider key uses a keychain.
 
@@ -71,6 +95,10 @@ Disconnecting Google in Nota clears the local Google session. It does not revoke
 
 You control retained local workspace content, exports, backups, and the app data in your Google account. Delete copies you no longer want from the relevant device or service. Revoking authorization prevents further authorized access; it does not automatically erase content already saved locally, exported, or retained by another service.
 
+## Android testing
+
+When you sign up for Android testing, we use Google Apps Script to send a confirmation link to your Google Play email. If you confirm, we record the address in a private Google Form and use it to manage our Google Play tester list and send your invitation. To ask us to remove your signup, email [privacy@madcode.ai](mailto:privacy@madcode.ai).
+
 ## Update checks
 
 The desktop app checks for new versions by downloading a small update file from thenota.app, which is hosted on GitHub Pages. With automatic checks on, the app checks at startup and at most every 30 minutes when its window comes to the front; you can also check from the Help menu. Each check reveals ordinary request information, such as your IP address, operating system, and the update channel requested. Updates download only when you choose to install one, from the location listed in the update file, such as GitHub Releases. GitHub's privacy terms apply to those requests.
@@ -87,9 +115,21 @@ When you add a link to a note, the desktop app fetches that public page directly
 
 Configured MCP servers, external links, and some export operations can also make network requests. Only enable integrations you intend to use. Data sent to an external tool or service is subject to that service's behavior and terms.
 
+## Optional feature counts
+
+**Share feature counts** is off by default on each device. In builds that support reporting, open Settings → About → **What’s shared** to see the destination and counts. Signing in or enabling sync leaves this choice up to you.
+
+If you opt in, Nota sends your platform (desktop, Android, iOS or web) and counts of notes created, notes opened from search, AI chat replies, meeting recordings started, imports and exports. Reports exclude note content, searches, prompts, audio, files, email addresses, account IDs and device IDs.
+
+Nota batches counts in memory for up to a minute or until the app goes into the background. Turning sharing off discards unsent counts. The receiver sees ordinary network information such as your IP address in transit. It stores only daily totals by platform and feature, which remain until the operator deletes them. Those totals cannot be traced back to an account to remove individual contributions.
+
+Inspect the [feature list](../packages/frontend/track/src/usage-schema.ts), [sender](../packages/frontend/track/src/usage.ts), [request validation](../scripts/usage-request.mjs), [hosted receiver](../scripts/usage-lambda.mjs) and [self-hosting instructions](BUILDING.md#optional-feature-counts).
+
 ## Diagnostics
 
-Nota includes no crash-reporting or analytics service and does not send crash reports, error reports, or usage events. The source keeps a dormant usage-event tracker that is always opted out and has no destination. A modified build can behave differently; a build that adds diagnostics must say so in its release notes.
+The installed Nota apps do not send crash or error reports. Local work does not require a connection to Nota Cloud.
+
+When you use Nota Cloud, our servers may send limited failure reports to Sentry to help us detect outages and email delivery problems. Each report contains a predefined failure category, severity, time, event identifier and server environment. These reports exclude your email address, device identifiers, request contents, notes, files, passwords and encryption keys.
 
 The app can write local logs for failures and troubleshooting. Logs and screenshots may contain paths, document titles, or error context; inspect them before sharing. Do not submit API keys, authorization tokens, recordings, or personal workspace content in public issues.
 

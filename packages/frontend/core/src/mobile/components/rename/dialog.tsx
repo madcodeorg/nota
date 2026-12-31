@@ -36,7 +36,7 @@ export const RenameDialog = ({
       onOpenChange={onOpenChange}
       withoutCloseButton
       contentOptions={{
-        style: { minHeight: 0, padding: '12px 0', borderRadius: 22 },
+        className: styles.modalContent,
       }}
     >
       <div className={styles.header}>

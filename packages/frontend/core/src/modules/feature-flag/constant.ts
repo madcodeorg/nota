@@ -3,7 +3,6 @@ import type { FlagInfo } from './types';
 // const isNotStableBuild = BUILD_CONFIG.appBuildType !== 'stable';
 const isCanaryBuild = BUILD_CONFIG.appBuildType === 'canary';
 const isMobile = BUILD_CONFIG.isMobileEdition;
-const isIOS = BUILD_CONFIG.isIOS;
 
 export const AFFINE_FLAGS = {
   enable_ai: {
@@ -172,7 +171,7 @@ export const AFFINE_FLAGS = {
     description:
       'com.affine.settings.workspace.experimental-features.enable-mobile-edgeless-editing.description',
     configurable: isMobile,
-    defaultState: false,
+    defaultState: true,
   },
   enable_pdf_embed_preview: {
     category: 'affine',
@@ -196,8 +195,15 @@ export const AFFINE_FLAGS = {
     category: 'affine',
     displayName: 'Enable AI Button',
     description: 'Enable AI Button on mobile',
-    configurable: isMobile && isIOS,
-    defaultState: isMobile && isIOS,
+    configurable: false,
+    defaultState: false,
+  },
+  enable_mobile_meetings: {
+    category: 'affine',
+    displayName: 'Enable Mobile Meetings',
+    description: 'Enable Voice & Meetings on mobile devices',
+    configurable: false,
+    defaultState: false,
   },
   enable_turbo_renderer: {
     category: 'blocksuite',
@@ -289,7 +295,7 @@ export const AFFINE_FLAGS = {
     displayName: 'Enable Mobile Database Editing',
     description: 'Enable mobile database editing',
     configurable: isMobile,
-    defaultState: false,
+    defaultState: true,
   },
   enable_pdfmake_export: {
     category: 'blocksuite',

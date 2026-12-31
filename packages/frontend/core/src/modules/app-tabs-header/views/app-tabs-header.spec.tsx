@@ -80,7 +80,7 @@ vi.mock('@nota/core/components/hooks/nota-async-hooks', () => ({
 vi.mock('@nota/core/components/hooks/use-catch-event-hook', () => ({
   useCatchEventCallback: (callback: unknown) => callback,
 }));
-vi.mock('@nota/component', () => ({
+vi.mock('@nota/component/ui/button', () => ({
   IconButton: ({
     children,
     icon,
@@ -94,7 +94,9 @@ vi.mock('@nota/component', () => ({
     tooltip?: string;
     tooltipShortcut?: string[];
   }) => <button {...props}>{children ?? icon}</button>,
-  Loading: () => null,
+}));
+vi.mock('@nota/component/ui/loading', () => ({ Loading: () => null }));
+vi.mock('@nota/component/ui/dnd', () => ({
   useDropTarget: () => ({
     dropTargetRef: () => {},
     draggedOver: false,
@@ -237,6 +239,8 @@ describe('desktop layout readiness', () => {
 
   test('inherits the document theme instead of forcing dark mode', () => {
     const { container } = render(<AppTabsHeader ready={false} />);
-    expect(container.firstElementChild?.getAttribute('data-theme')).toBeNull();
+    const header = container.firstElementChild;
+    expect(header).toBeInstanceOf(HTMLElement);
+    expect((header as HTMLElement).dataset.theme).toBeUndefined();
   });
 });

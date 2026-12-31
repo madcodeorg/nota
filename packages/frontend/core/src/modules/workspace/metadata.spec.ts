@@ -6,10 +6,13 @@ import {
 } from './metadata';
 
 describe('workspace flavour ownership', () => {
-  test.each(['local', 'google-drive'])('%s is user-owned', flavour => {
-    expect(isUserOwnedWorkspaceFlavour(flavour)).toBe(true);
-    expect(isServerBackedWorkspaceFlavour(flavour)).toBe(false);
-  });
+  test.each(['local', 'google-drive', 'nota-sync'])(
+    '%s is user-owned',
+    flavour => {
+      expect(isUserOwnedWorkspaceFlavour(flavour)).toBe(true);
+      expect(isServerBackedWorkspaceFlavour(flavour)).toBe(false);
+    }
+  );
 
   test.each(['nota-cloud', 'self-hosted-server'])(
     '%s is server-backed',

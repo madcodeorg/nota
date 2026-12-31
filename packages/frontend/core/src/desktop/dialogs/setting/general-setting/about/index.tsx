@@ -1,9 +1,11 @@
 import { OpenInNewIcon } from '@blocksuite/icons/rc';
+import { Button } from '@nota/component';
 import {
   SettingHeader,
   SettingRow,
   SettingWrapper,
 } from '@nota/component/setting-components';
+import { UsageReportingSetting } from '@nota/core/components/telemetry/usage-setting';
 import { appIconMap, appNames } from '@nota/core/utils/channel';
 import { NOTA_LINKS } from '@nota/core/utils/public-links';
 import { useI18n } from '@nota/i18n';
@@ -11,7 +13,7 @@ import { useI18n } from '@nota/i18n';
 import * as styles from './style.css';
 import { UpdateSettings } from './updates';
 
-export const AboutAffine = () => {
+export const AboutAffine = ({ onOpenSetup }: { onOpenSetup: () => void }) => {
   const t = useI18n();
   const channel = BUILD_CONFIG.appBuildType;
   const appIcon = appIconMap[channel];
@@ -21,7 +23,6 @@ export const AboutAffine = () => {
     <>
       <SettingHeader
         title={t['com.affine.aboutAFFiNE.title']()}
-        subtitle={t['com.affine.aboutAFFiNE.subtitle']()}
         data-testid="about-title"
       />
       <SettingWrapper title={t['com.affine.aboutAFFiNE.version.title']()}>
@@ -36,13 +37,16 @@ export const AboutAffine = () => {
           name={t['com.affine.aboutAFFiNE.version.editor.title']()}
           desc={BUILD_CONFIG.editorVersion}
         />
-        <SettingRow
-          name="Local-first"
-          desc="Notes, recordings, transcripts, and AI settings stay in your Nota workspace."
-          spreadCol={false}
-        />
+        <SettingRow name="Getting started">
+          <Button data-testid="setup-panel-trigger" onClick={onOpenSetup}>
+            Set up Nota
+          </Button>
+        </SettingRow>
       </SettingWrapper>
       {BUILD_CONFIG.isElectron ? <UpdateSettings /> : null}
+      <SettingWrapper title="Privacy">
+        <UsageReportingSetting />
+      </SettingWrapper>
       <SettingWrapper title={t['com.affine.aboutAFFiNE.contact.title']()}>
         <a
           className={styles.link}
@@ -56,7 +60,7 @@ export const AboutAffine = () => {
         <a
           className={styles.link}
           rel="noreferrer"
-          href={NOTA_LINKS.issues}
+          href={`${NOTA_LINKS.issues}/new/choose`}
           target="_blank"
         >
           {t['com.affine.aboutAFFiNE.contact.community']()}

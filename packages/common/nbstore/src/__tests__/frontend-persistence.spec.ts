@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 
+import { filter, firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Doc as YDoc, encodeStateAsUpdate } from 'yjs';
 
@@ -635,5 +636,28 @@ describe('DocFrontend local persistence waits', () => {
     await expect(frontend.waitForDocLoaded(doc.guid)).rejects.toBe(
       MANUALLY_STOP
     );
+  });
+
+  test('docState$ emits ready and loaded transitions immediately without 1s throttle lag', async () => {
+    const seed = new YDoc({ guid: 'fast-ready-doc' });
+    seed.getMap('meta').set('title', 'Instant');
+    await storage.pushDocUpdate({
+      docId: 'fast-ready-doc',
+      bin: encodeStateAsUpdate(seed),
+    });
+
+    frontend.start();
+    const doc = connectDoc('fast-ready-doc');
+    const startedAt = Date.now();
+    const readyState = await firstValueFrom(
+      frontend
+        .docState$(doc.guid)
+        .pipe(filter(state => state.ready && state.loaded))
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    expect(readyState.ready).toBe(true);
+    expect(readyState.loaded).toBe(true);
+    expect(elapsedMs).toBeLessThan(250);
   });
 });

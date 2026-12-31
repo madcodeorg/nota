@@ -13,6 +13,7 @@ export class ObjectPool<Key, T> {
     private readonly options: {
       onDelete?: (obj: T) => void;
       onDangling?: (obj: T) => boolean;
+      gcDelay?: number;
     } = {}
   ) {}
 
@@ -56,10 +57,10 @@ export class ObjectPool<Key, T> {
       clearInterval(this.timeoutToGc);
     }
 
-    // do gc every 1s
+    // do gc after delay (default 1s)
     this.timeoutToGc = setInterval(() => {
       this.gc();
-    }, 1000);
+    }, this.options.gcDelay ?? 1000);
   }
 
   private gc() {

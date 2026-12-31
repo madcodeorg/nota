@@ -5,11 +5,12 @@ import type { AffineTextAttributes } from '@blocksuite/affine/shared/types';
 import { type DeltaInsert, Text } from '@blocksuite/affine/store';
 import { WorkspaceImpl } from '@nota/core/modules/workspace/impls/workspace';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { Doc as YDoc } from 'yjs';
+import { Doc as YDoc, encodeStateAsUpdate } from 'yjs';
 
 import {
   buildWorkspaceDocuments,
   startWorkspaceContentIndexSync,
+  syncWorkspaceContentIndex,
 } from './ai-workspace-index';
 
 afterEach(() => {
@@ -305,6 +306,253 @@ describe('workspace AI index incremental sync', () => {
       expect(getStore).toHaveBeenCalledTimes(2);
       expect(getStore.mock.calls.every(([arg]) => arg?.id === 'a')).toBe(true);
       expect(getStore.mock.results.every(r => r.value === store)).toBe(true);
+    } finally {
+      workspace.dispose();
+      rootDoc.destroy();
+    }
+  });
+
+  test('exports unloaded persisted docs via staging without deleting or retaining live stores', async () => {
+    const { createNote, requests, workspace } = setup(
+      'incremental-persisted',
+      Response.json({ documents: [], workspaceId: 'incremental-persisted' })
+    );
+    const persistedBins = new Map<string, Uint8Array>();
+    const seedPersistedDoc = (id: string, title: string, content: string) => {
+      const builderRoot = new YDoc();
+      const builderWorkspace = new WorkspaceImpl({
+        id: workspace.id,
+        rootDoc: builderRoot,
+      });
+      builderWorkspace.meta.initialize();
+      try {
+        const doc = builderWorkspace.createDoc(id);
+        doc.load();
+        const store = doc.getStore({ id });
+        const page = store.addBlock('affine:page', { title: new Text(title) });
+        const note = store.addBlock('affine:note', {}, page);
+        store.addBlock('affine:paragraph', { text: new Text(content) }, note);
+        persistedBins.set(id, encodeStateAsUpdate(doc.spaceDoc));
+      } finally {
+        builderWorkspace.dispose();
+        builderRoot.destroy();
+      }
+
+      // Add only metadata to the live workspace; never call doc.load().
+      workspace.createDoc(id);
+      workspace.meta.setDocMeta(id, { title, updatedDate: 1500 });
+    };
+
+    // One already-loaded live doc, two unloaded persisted docs, one access-denied doc.
+    createNote('open-doc', 'Visible open note', 2000);
+    seedPersistedDoc('persisted-1', 'Persisted 1', 'Persisted marker one');
+    seedPersistedDoc('persisted-2', 'Persisted 2', 'Persisted marker two');
+    seedPersistedDoc('denied-doc', 'Secret Note', 'Confidential payload');
+
+    const persistedDoc1 = workspace.getDoc('persisted-1')!;
+    const getStoreSpy = vi.spyOn(persistedDoc1, 'getStore');
+    const readDocUpdate = vi.fn(async (docId: string) => {
+      return persistedBins.get(docId) ?? null;
+    });
+
+    const dispose = startWorkspaceContentIndexSync({
+      accessForDocument: async ({ docId }) => docId !== 'denied-doc',
+      readDocUpdate,
+      workspace,
+      workspaceId: workspace.id,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.waitFor(() => expect(upserts(requests)).toHaveLength(1));
+
+      const deletions = requests.filter(r => r.path.endsWith('/delete'));
+      expect(deletions).toHaveLength(1);
+      expect(deletions[0]?.body.docIds).toEqual(['denied-doc']);
+
+      const indexedDocs = upserts(requests)[0]?.body.documents as Array<{
+        docId: string;
+        markdown: string;
+      }>;
+      expect(indexedDocs.map(doc => doc.docId).sort()).toEqual([
+        'open-doc',
+        'persisted-1',
+        'persisted-2',
+      ]);
+      expect(
+        indexedDocs.find(doc => doc.docId === 'persisted-1')?.markdown
+      ).toContain('Persisted marker one');
+      expect(
+        indexedDocs.find(doc => doc.docId === 'persisted-2')?.markdown
+      ).toContain('Persisted marker two');
+
+      // Denied doc bytes were never read; live workspace docs stayed unloaded.
+      expect(readDocUpdate).not.toHaveBeenCalledWith('denied-doc');
+      expect(persistedDoc1.ready).toBe(false);
+      expect(getStoreSpy).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+      workspace.dispose();
+    }
+  });
+
+  test('does not delete or mark synced when storage read transiently fails', async () => {
+    const { requests, workspace } = setup(
+      'incremental-retry',
+      Response.json({ documents: [], workspaceId: 'incremental-retry' })
+    );
+    const builderRoot = new YDoc();
+    const builderWorkspace = new WorkspaceImpl({
+      id: workspace.id,
+      rootDoc: builderRoot,
+    });
+    builderWorkspace.meta.initialize();
+    let bin: Uint8Array;
+    try {
+      const doc = builderWorkspace.createDoc('flaky');
+      doc.load();
+      const store = doc.getStore({ id: 'flaky' });
+      const page = store.addBlock('affine:page', { title: new Text('Flaky') });
+      const note = store.addBlock('affine:note', {}, page);
+      store.addBlock('affine:paragraph', { text: new Text('Recovered') }, note);
+      bin = encodeStateAsUpdate(doc.spaceDoc);
+    } finally {
+      builderWorkspace.dispose();
+      builderRoot.destroy();
+    }
+
+    workspace.createDoc('flaky');
+    workspace.meta.setDocMeta('flaky', { title: 'Flaky', updatedDate: 1000 });
+
+    let attempts = 0;
+    const readDocUpdate = vi.fn(async () => {
+      attempts++;
+      if (attempts === 1) {
+        throw new Error('temporary idb read error');
+      }
+      return bin;
+    });
+
+    const dispose = startWorkspaceContentIndexSync({
+      accessForDocument: async () => true,
+      debounceMs: 10,
+      intervalMs: 100,
+      readDocUpdate,
+      workspace,
+      workspaceId: workspace.id,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.waitFor(() => expect(readDocUpdate).toHaveBeenCalledTimes(1));
+      // Must NOT send a delete request for a doc that failed to load.
+      expect(requests).toHaveLength(0);
+
+      // Next safety-net tick retries and succeeds.
+      await vi.advanceTimersByTimeAsync(110);
+      await vi.waitFor(() => expect(upserts(requests)).toHaveLength(1));
+      expect(upserts(requests)[0]?.body.documents[0]?.markdown).toContain(
+        'Recovered'
+      );
+      expect(requests.filter(r => r.path.endsWith('/delete'))).toHaveLength(0);
+    } finally {
+      dispose();
+      workspace.dispose();
+    }
+  });
+
+  test('short-circuits cleanly when manifest returns 404 without loading docs', async () => {
+    const { requests, workspace } = setup(
+      'incremental-404',
+      new Response('Not Found', { status: 404 })
+    );
+    workspace.createDoc('unloaded');
+    workspace.meta.setDocMeta('unloaded', {
+      title: 'Unloaded',
+      updatedDate: 1,
+    });
+    const readDocUpdate = vi.fn(async () => null);
+    const onError = vi.fn();
+
+    const dispose = startWorkspaceContentIndexSync({
+      accessForDocument: async () => true,
+      onError,
+      readDocUpdate,
+      workspace,
+      workspaceId: workspace.id,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.resolve();
+      expect(readDocUpdate).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(0);
+      expect(onError).not.toHaveBeenCalled();
+      expect(workspace.getDoc('unloaded')?.ready).toBe(false);
+    } finally {
+      dispose();
+      workspace.dispose();
+    }
+  });
+
+  test('awaits acquireDoc when syncing an unloaded doc directly', async () => {
+    const rootDoc = new YDoc();
+    let releaseCalls = 0;
+    const workspace = new WorkspaceImpl({
+      acquireDoc: docId => ({
+        ready: Promise.resolve().then(() => {
+          const doc = workspace.getDoc(docId)!;
+          doc.load();
+          const store = doc.getStore({ id: docId });
+          const page = store.addBlock('affine:page', {
+            title: new Text('Loaded lazily'),
+          });
+          const note = store.addBlock('affine:note', {}, page);
+          store.addBlock(
+            'affine:paragraph',
+            { text: new Text('Lazy body content') },
+            note
+          );
+        }),
+        release: () => {
+          releaseCalls++;
+        },
+      }),
+      id: 'direct-acquire',
+      rootDoc,
+    });
+    workspace.meta.initialize();
+    workspace.createDoc('lazy-doc');
+    workspace.meta.setDocMeta('lazy-doc', {
+      title: 'Loaded lazily',
+      updatedDate: 1000,
+    });
+
+    const requests: Array<{ body: Record<string, any>; path: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body));
+        requests.push({ body, path: url });
+        return Response.json({
+          indexed: body.documents?.length ?? 0,
+          removed: 0,
+          total: body.documents?.length ?? 0,
+          workspaceId: workspace.id,
+        });
+      })
+    );
+
+    try {
+      await syncWorkspaceContentIndex({
+        accessForDocument: async () => true,
+        documentIds: ['lazy-doc'],
+        workspace,
+        workspaceId: workspace.id,
+      });
+      expect(releaseCalls).toBe(1);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.path).toBe('/v1/workspace/content/upsert');
+      expect(requests[0]?.body.documents[0]?.markdown).toContain(
+        'Lazy body content'
+      );
     } finally {
       workspace.dispose();
       rootDoc.destroy();

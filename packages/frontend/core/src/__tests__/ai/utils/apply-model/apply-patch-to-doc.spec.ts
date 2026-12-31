@@ -47,8 +47,7 @@ describe('applyPatchToDoc', () => {
     });
   });
 
-  // FIXME: markdown parse error in test mode
-  it.skip('should replace a block', async () => {
+  it('should replace a block', async () => {
     const host = affine`
     <affine-page id="page">
       <affine-note id="note">
@@ -82,8 +81,7 @@ describe('applyPatchToDoc', () => {
     });
   });
 
-  // FIXME: markdown parse error in test mode
-  it.skip('should insert a block at index', async () => {
+  it('should insert a block at index', async () => {
     const host = affine`
     <affine-page id="page">
       <affine-note id="note">

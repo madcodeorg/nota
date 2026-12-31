@@ -22,7 +22,7 @@ import * as styles from './swipe-dialog.css';
 
 export interface SwipeDialogProps extends React.PropsWithChildren {
   triggerSize?: number;
-  title?: string;
+  title?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }

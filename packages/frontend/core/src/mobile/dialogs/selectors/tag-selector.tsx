@@ -13,7 +13,12 @@ import { GenericSelector } from './generic-selector';
 
 const TagIcon = ({ tagId }: { tagId: string }) => {
   const tagService = useService(TagService);
-  const tag = useLiveData(tagService.tagList.tagByTagId$(tagId));
+  const tag = useLiveData(
+    useMemo(
+      () => tagService.tagList.tagByTagId$(tagId),
+      [tagId, tagService.tagList]
+    )
+  );
   const color = useLiveData(tag?.color$);
 
   return (
@@ -31,7 +36,12 @@ const TagIcon = ({ tagId }: { tagId: string }) => {
 
 const TagLabel = ({ tagId }: { tagId: string }) => {
   const tagService = useService(TagService);
-  const tag = useLiveData(tagService.tagList.tagByTagId$(tagId));
+  const tag = useLiveData(
+    useMemo(
+      () => tagService.tagList.tagByTagId$(tagId),
+      [tagId, tagService.tagList]
+    )
+  );
   const name = useLiveData(tag?.value$);
 
   return name;

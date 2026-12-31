@@ -28,7 +28,6 @@ export const ThemeEditorSetting = () => {
   return (
     <SettingRow
       name={t['com.affine.appearanceSettings.customize-theme.title']()}
-      desc={t['com.affine.appearanceSettings.customize-theme.description']()}
     >
       <div style={{ display: 'flex', gap: 16 }}>
         {modified ? (

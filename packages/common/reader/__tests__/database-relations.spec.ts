@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { Array as YArray, Doc as YDoc, Map as YMap, Text as YText } from 'yjs';
 
-import { readAllBlocksFromDoc } from '../src';
+import { readAllBlocksFromDoc } from '../src/reader';
 
 test('indexes relation usage on existing database rows without reading target content', async () => {
   const doc = new YDoc({ guid: 'tasks-page' });

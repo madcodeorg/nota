@@ -8,6 +8,8 @@ export const wrapper = style([
   itemRoot,
   {
     color: cssVarV2('text/tertiary'),
+    background: 'transparent',
+    borderStyle: 'dashed',
   },
 ]);
 export const root = style({
@@ -18,8 +20,13 @@ export const iconWrapper = style([
   iconContainer,
   {
     color: cssVarV2('text/tertiary'),
-    fontSize: 24,
+    fontSize: 18,
   },
 ]);
 
-export const label = style([bodyRegular]);
+export const label = style([
+  bodyRegular,
+  {
+    fontSize: 14,
+  },
+]);

@@ -1,5 +1,5 @@
 import type { ReferenceParams } from '@blocksuite/affine/model';
-import { channelToScheme } from '@nota/core/utils';
+import { channelToScheme } from '@nota/core/utils/channel';
 import { isNil, pick, pickBy } from 'lodash-es';
 import type { ParsedQuery, ParseOptions } from 'query-string';
 import queryString from 'query-string';
@@ -102,7 +102,19 @@ export const isLink = (str: string) => {
 /**
  * @see /packages/frontend/core/src/router.tsx
  */
-export const routeModulePaths = ['all', 'collection', 'tag', 'trash'] as const;
+export const routeModulePaths = [
+  'home',
+  'all',
+  'chat',
+  'collection',
+  'graph',
+  'journals',
+  'meetings',
+  'settings',
+  'tag',
+  'tasks',
+  'trash',
+] as const;
 export type RouteModulePath = (typeof routeModulePaths)[number];
 
 const isRouteModulePath = (

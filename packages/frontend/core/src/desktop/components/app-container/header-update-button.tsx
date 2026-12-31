@@ -9,6 +9,7 @@ const UpdateButton = () => {
     updateAvailable,
     updateReady,
     downloadProgress,
+    isDownloading,
     downloadUpdate,
     quitAndInstall,
     appQuitting,
@@ -33,8 +34,11 @@ const UpdateButton = () => {
 
   if (!updateAvailable) return null;
 
-  // Progress starts at 0 before any download, so only count real progress.
-  if (downloadProgress !== null && downloadProgress > 0) {
+  const downloading =
+    Boolean(isDownloading) ||
+    (downloadProgress !== null && downloadProgress > 0);
+  if (downloading) {
+    const pct = Math.max(0, Math.round(downloadProgress ?? 0));
     return (
       <button
         type="button"
@@ -43,12 +47,9 @@ const UpdateButton = () => {
         disabled
       >
         <span className={styles.progress} aria-hidden>
-          <span
-            className={styles.progressFill}
-            style={{ width: `${downloadProgress}%` }}
-          />
+          <span className={styles.progressFill} style={{ width: `${pct}%` }} />
         </span>
-        Downloading {Math.round(downloadProgress)}%
+        {pct > 0 ? `Downloading ${pct}%` : 'Downloading...'}
       </button>
     );
   }

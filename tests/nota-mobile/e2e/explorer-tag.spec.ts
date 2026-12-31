@@ -1,9 +1,9 @@
-import { test } from '@nota-test/kit/mobile';
+import { test } from '@nota-test/kit/playwright';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import {
-  expandCollapsibleSection,
   getAttrOfActiveElement,
+  openHomeSection,
   openNavigationPanelNodeMenu,
 } from './utils';
 
@@ -34,8 +34,9 @@ async function createRootTag(
   name: string,
   color = 'var(--affine-palette-line-red)'
 ) {
-  const section = await expandCollapsibleSection(page, 'tags');
-  await section.getByTestId('navigation-panel-add-tag-button').tap();
+  await page.goto('/');
+  const section = await openHomeSection(page, 'tags');
+  await section.getByRole('button', { name: 'New tag' }).tap();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   // input name

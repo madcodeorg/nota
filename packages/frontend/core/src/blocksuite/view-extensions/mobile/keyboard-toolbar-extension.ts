@@ -45,15 +45,15 @@ export function KeyboardToolbarExtension(
 
     override mounted() {
       this._disposables.add(
-        affineVirtualKeyboardProvider.onChange(({ visible, height }) => {
-          batch(() => {
-            if (visible && this.staticHeight$.peek() !== height) {
-              this.staticHeight$.value = height;
-            }
-            this.visible$.value = visible;
-            this.height$.value = height;
-          });
-        })
+        affineVirtualKeyboardProvider.onChange(
+          ({ visible, height, viewportInset }) => {
+            batch(() => {
+              if (visible && height > 0) this.staticHeight$.value = height;
+              this.visible$.value = visible;
+              this.height$.value = viewportInset ?? height;
+            });
+          }
+        )
       );
     }
 

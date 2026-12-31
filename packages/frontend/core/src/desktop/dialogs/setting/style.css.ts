@@ -17,8 +17,6 @@ export const centerContainer = style({
 export const content = style({
   position: 'relative',
   width: '100%',
-  marginBottom: '24px',
-  minHeight: 'calc(var(--setting-modal-height) - 124px)',
   maxWidth: '640px',
 });
 export const suggestionLink = style({
@@ -35,27 +33,6 @@ export const suggestionLinkIcon = style({
   display: 'flex',
   margin: '3px 0',
 });
-export const footer = style({
-  display: 'flex',
-  justifyContent: 'center',
-  alignItems: 'center',
-  width: '100%',
-  paddingTop: '18px',
-  paddingBottom: '20px',
-  gap: '6px',
-  fontSize: cssVar('fontXs'),
-  color: cssVarV2('text/secondary'),
-  flexWrap: 'wrap',
-  maxWidth: '640px',
-  borderTop: `1px solid ${cssVarV2('layer/insideBorder/border')}`,
-});
-
-export const link = style({
-  color: cssVar('linkColor'),
-  fontWeight: 500,
-  cursor: 'pointer',
-});
-
 export const centeredLoading = style({
   display: 'flex',
   justifyContent: 'center',

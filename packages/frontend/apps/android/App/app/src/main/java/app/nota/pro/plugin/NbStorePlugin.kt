@@ -7,6 +7,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import kotlinx.coroutines.Dispatchers
+import org.json.JSONObject
 import timber.log.Timber
 import uniffi.nota_mobile_native.DocRecord
 import uniffi.nota_mobile_native.SetBlob
@@ -103,20 +104,89 @@ class NbStorePlugin : Plugin() {
   }
 
   @PluginMethod
+  fun createDocHistory(call: PluginCall) {
+    launch(Dispatchers.IO) {
+      try {
+        val id = call.getStringEnsure("id")
+        val docId = call.getStringEnsure("docId")
+        val record = DocRecord(docId, call.getStringEnsure("bin"), call.getLongEnsure("timestamp"))
+        docStoragePool.createDocHistory(id, record)
+        call.resolve()
+      } catch (e: Exception) {
+        call.reject("Failed to access local page history", null, e)
+      }
+    }
+  }
+
+  @PluginMethod
+  fun listDocHistories(call: PluginCall) {
+    launch(Dispatchers.IO) {
+      try {
+        val id = call.getStringEnsure("id")
+        val docId = call.getStringEnsure("docId")
+        val rows = docStoragePool.listDocHistories(id, docId, call.getLong("before"), call.getLongEnsure("limit").coerceIn(0L, 50L).toUInt())
+        call.resolve(JSObject().put("timestamps", JSArray(rows.map { it.timestamp })))
+      } catch (e: Exception) {
+        call.reject("Failed to access local page history", null, e)
+      }
+    }
+  }
+
+  @PluginMethod
+  fun getDocHistory(call: PluginCall) {
+    launch(Dispatchers.IO) {
+      try {
+        val id = call.getStringEnsure("id")
+        val docId = call.getStringEnsure("docId")
+        val bins = docStoragePool.getDocHistory(id, docId, call.getLongEnsure("timestamp"))
+        call.resolve(JSObject().put("bins", JSArray(bins)))
+      } catch (e: Exception) {
+        call.reject("Failed to access local page history", null, e)
+      }
+    }
+  }
+
+  @PluginMethod
+  fun deleteDocHistory(call: PluginCall) {
+    launch(Dispatchers.IO) {
+      try {
+        val id = call.getStringEnsure("id")
+        val docId = call.getStringEnsure("docId")
+        docStoragePool.deleteDocHistory(id, docId, call.getLongEnsure("timestamp"))
+        call.resolve()
+      } catch (e: Exception) {
+        call.reject("Failed to access local page history", null, e)
+      }
+    }
+  }
+
+  @PluginMethod
+  fun pushUpdateForRollback(call: PluginCall) {
+    launch(Dispatchers.IO) {
+      try {
+        val id = call.getStringEnsure("id")
+        val docId = call.getStringEnsure("docId")
+        val timestamp = docStoragePool.pushUpdateForRollback(id, docId, call.getStringEnsure("bin"), call.getLongEnsure("timestamp"))
+        call.resolve(JSObject().put("timestamp", timestamp))
+      } catch (e: Exception) {
+        call.reject("Failed to access local page history", null, e)
+      }
+    }
+  }
+
+  private fun DocRecord.toJSObject() = JSObject()
+    .put("docId", docId)
+    .put("bin", bin)
+    .put("timestamp", timestamp)
+
+  @PluginMethod
   fun getDocSnapshot(call: PluginCall) {
     launch(Dispatchers.IO) {
       try {
         val id = call.getStringEnsure("id")
         val docId = call.getStringEnsure("docId")
         val record = docStoragePool.getDocSnapshot(universalId = id, docId = docId)
-        record?.let {
-          call.resolve(
-            JSObject()
-              .put("docId", it.docId)
-              .put("bin", it.bin)
-              .put("timestamp", it.timestamp)
-          )
-        } ?: call.resolve()
+        record?.let { call.resolve(it.toJSObject()) } ?: call.resolve()
       } catch (e: Exception) {
         call.reject("Failed to get doc snapshot, ${e.message}", null, e)
       }
@@ -149,13 +219,20 @@ class NbStorePlugin : Plugin() {
         val id = call.getStringEnsure("id")
         val docId = call.getStringEnsure("docId")
         val updates = docStoragePool.getDocUpdates(universalId = id, docId = docId)
+        val result = JSObject()
+        if (call.getBoolean("includeSnapshot") == true) {
+          // Read updates first, as in DocStorageBase, so compaction cannot hide an update.
+          val snapshot = docStoragePool.getDocSnapshot(universalId = id, docId = docId)
+          // An omitted key identifies older APKs that only return updates.
+          result.put("snapshot", snapshot?.toJSObject() ?: JSONObject.NULL)
+        }
         val mapped = JSArray(updates.map {
           JSObject()
             .put("docId", it.docId)
             .put("timestamp", it.timestamp)
             .put("bin", it.bin)
         })
-        call.resolve(JSObject().put("updates", mapped))
+        call.resolve(result.put("updates", mapped))
       } catch (e: Exception) {
         call.reject("Failed to get doc updates, ${e.message}", null, e)
       }

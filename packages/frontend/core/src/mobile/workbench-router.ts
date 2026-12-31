@@ -1,13 +1,7 @@
 import type { RouteObject } from 'react-router-dom';
 
-import { Component as All } from './pages/workspace/all';
-import { Component as Collection } from './pages/workspace/collection';
-import { Component as CollectionDetail } from './pages/workspace/collection/detail';
 import { Component as Home } from './pages/workspace/home';
-import { Component as Journals } from './pages/workspace/journals';
-import { Component as Search } from './pages/workspace/search';
-import { Component as Tag } from './pages/workspace/tag';
-import { Component as TagDetail } from './pages/workspace/tag/detail';
+import { loadMobileDetailPage } from './utils/preload-doc';
 
 export const workbenchRoutes = [
   {
@@ -16,40 +10,39 @@ export const workbenchRoutes = [
   },
   {
     path: '/search',
-    Component: Search,
+    lazy: () => import('./pages/workspace/search'),
   },
   {
     path: '/all',
-    Component: All,
+    lazy: () => import('./pages/workspace/all'),
   },
   {
     path: '/ai',
-    lazy: () => import('@nota/core/desktop/pages/workspace/chat'),
+    lazy: () => import('./pages/workspace/ai'),
+  },
+  {
+    path: '/meetings',
+    lazy: () => import('./pages/workspace/meetings'),
   },
   {
     path: '/collection',
-    // lazy: () => import('./pages/workspace/collection/index'),
-    Component: Collection,
+    lazy: () => import('./pages/workspace/collection'),
   },
   {
     path: '/collection/:collectionId',
-    // lazy: () => import('./pages/workspace/collection/detail'),
-    Component: CollectionDetail,
+    lazy: () => import('./pages/workspace/collection/detail'),
   },
   {
     path: '/tag',
-    // lazy: () => import('./pages/workspace/tag/index'),
-    Component: Tag,
+    lazy: () => import('./pages/workspace/tag'),
   },
   {
     path: '/tag/:tagId',
-    // lazy: () => import('./pages/workspace/tag/detail'),
-    Component: TagDetail,
+    lazy: () => import('./pages/workspace/tag/detail'),
   },
   {
     path: '/journals',
-    // lazy: () => import('./pages/workspace/journals'),
-    Component: Journals,
+    lazy: () => import('./pages/workspace/journals'),
   },
   {
     path: '/trash',
@@ -57,7 +50,7 @@ export const workbenchRoutes = [
   },
   {
     path: '/:pageId',
-    lazy: () => import('./pages/workspace/detail/mobile-detail-page'),
+    lazy: loadMobileDetailPage,
   },
   {
     path: '*',

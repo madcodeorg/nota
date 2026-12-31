@@ -1,3 +1,4 @@
+import type { MobileHistoryPlugin } from '@nota/mobile-shared/nbstore/history';
 import type { CrawlResult, DocIndexedClock } from '@nota/nbstore';
 
 export interface Blob {
@@ -28,7 +29,12 @@ export interface DocClock {
   timestamp: number;
 }
 
-export interface NbStorePlugin {
+export interface NativeDocRecord extends DocClock {
+  // base64 encoded data
+  bin: string;
+}
+
+export interface NbStorePlugin extends MobileHistoryPlugin {
   connect: (options: {
     id: string;
     spaceId: string;
@@ -44,15 +50,10 @@ export interface NbStorePlugin {
     // base64 encoded data
     data: string;
   }) => Promise<{ timestamp: number }>;
-  getDocSnapshot: (options: { id: string; docId: string }) => Promise<
-    | {
-        docId: string;
-        // base64 encoded data
-        bin: string;
-        timestamp: number;
-      }
-    | undefined
-  >;
+  getDocSnapshot: (options: {
+    id: string;
+    docId: string;
+  }) => Promise<NativeDocRecord | undefined>;
   setDocSnapshot: (options: {
     id: string;
     docId: string;
@@ -60,13 +61,13 @@ export interface NbStorePlugin {
     bin: string;
     timestamp: number;
   }) => Promise<{ success: boolean }>;
-  getDocUpdates: (options: { id: string; docId: string }) => Promise<{
-    updates: {
-      docId: string;
-      timestamp: number;
-      // base64 encoded data
-      bin: string;
-    }[];
+  getDocUpdates: (options: {
+    id: string;
+    docId: string;
+    includeSnapshot?: boolean;
+  }) => Promise<{
+    updates: NativeDocRecord[];
+    snapshot?: NativeDocRecord | null;
   }>;
   markUpdatesMerged: (options: {
     id: string;
@@ -180,7 +181,7 @@ export interface NbStorePlugin {
     id: string;
     indexName: string;
     docId: string;
-  }) => Promise<{ text: string | null }>;
+  }) => Promise<{ text?: string | null }>;
   ftsGetMatches: (options: {
     id: string;
     indexName: string;

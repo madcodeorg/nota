@@ -133,12 +133,11 @@ test('indexes real Yjs content, references and blobs when native crawling return
   const indexerVersion = await indexerStorage.indexVersion();
 
   sync.start();
-  // The clock is written after the real crawler output has been indexed.
-  await vi.waitFor(async () => {
-    expect(await indexerSyncStorage.getDocIndexedClock(doc.guid)).toEqual({
-      ...clock,
-      indexerVersion,
-    });
+  // Wait for the lazy reader import and the final index flush.
+  await sync.waitForCompleted();
+  expect(await indexerSyncStorage.getDocIndexedClock(doc.guid)).toEqual({
+    ...clock,
+    indexerVersion,
   });
 
   expect(nativeCrawl).toHaveBeenCalledExactlyOnceWith(doc.guid);
@@ -235,4 +234,22 @@ test('indexes real Yjs content, references and blobs when native crawling return
       summary: 'Searchable quasar notes. See Linked research',
     },
   ]);
-});
+
+  blocks.clear();
+  const cleared = await docStorage.pushDocUpdate({
+    docId: doc.guid,
+    bin: encodeStateAsUpdate(doc),
+  });
+  await sync.waitForCompleted();
+  expect(await indexerSyncStorage.getDocIndexedClock(doc.guid)).toEqual({
+    ...cleared,
+    indexerVersion,
+  });
+  expect((await sync.search('block', { type: 'all' })).nodes).toEqual([]);
+  const empty = await sync.search(
+    'doc',
+    { type: 'all' },
+    { fields: ['summary'] }
+  );
+  expect(empty.nodes.map(node => node.fields.summary)).toEqual(['']);
+}, 30_000);

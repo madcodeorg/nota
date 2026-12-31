@@ -6,10 +6,12 @@ export class AsyncPriorityQueue extends PriorityQueue {
 
   async asyncPop(
     minimumPriority?: number,
-    abort?: AbortSignal
+    abort?: AbortSignal,
+    onPop?: (id: string) => void
   ): Promise<string> {
     const update = this.pop(minimumPriority);
     if (update) {
+      onPop?.(update);
       return update;
     } else {
       if (!this._waitForUpdate) {
@@ -30,7 +32,7 @@ export class AsyncPriorityQueue extends PriorityQueue {
         }),
       ]);
 
-      return this.asyncPop(minimumPriority, abort);
+      return this.asyncPop(minimumPriority, abort, onPop);
     }
   }
 

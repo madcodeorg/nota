@@ -42,10 +42,7 @@ export const TemplateDocSetting = () => {
 
   return (
     <SettingWrapper title={t['com.affine.settings.workspace.template.title']()}>
-      <SettingRow
-        name={t['com.affine.settings.workspace.template.journal']()}
-        desc={t['com.affine.settings.workspace.template.journal-desc']()}
-      >
+      <SettingRow name={t['com.affine.settings.workspace.template.journal']()}>
         <TemplateSelector
           testId="journal-template-selector"
           current={journalTemplateDocId}

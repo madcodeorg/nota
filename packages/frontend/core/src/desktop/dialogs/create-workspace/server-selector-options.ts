@@ -9,13 +9,22 @@ export function selectableWorkspaceServers<T extends { id: string }>(
 
 export function initialWorkspaceCreationTarget(
   requestedId: string | undefined,
-  options: { googleConnected: boolean; isElectron: boolean }
+  options: {
+    googleConnected: boolean;
+    notaSyncUnlocked?: boolean;
+    isElectron: boolean;
+  }
 ) {
   const safeRequestedId =
     options.isElectron && requestedId === 'nota-cloud'
       ? undefined
       : requestedId;
   return (
-    safeRequestedId ?? (options.googleConnected ? 'google-drive' : 'local')
+    safeRequestedId ??
+    (options.notaSyncUnlocked
+      ? 'nota-sync'
+      : options.googleConnected
+        ? 'google-drive'
+        : 'local')
   );
 }

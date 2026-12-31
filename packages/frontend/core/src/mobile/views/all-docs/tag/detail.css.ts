@@ -2,14 +2,14 @@ import { bodyEmphasized } from '@toeverything/theme/typography';
 import { style } from '@vanilla-extract/css';
 
 export const header = style({
-  background:
-    'linear-gradient(180deg, rgba(23, 25, 20, 0.98), rgba(16, 17, 15, 0.94))',
-  color: '#ebe4d5',
+  background: 'var(--affine-background-primary-color)',
+  color: 'var(--affine-text-primary-color)',
+  borderBottom: '1px solid var(--affine-border-color)',
 });
 export const headerContent = style([
   bodyEmphasized,
   {
-    color: '#ebe4d5',
+    color: 'var(--affine-text-primary-color)',
     whiteSpace: 'nowrap',
     textOverflow: 'ellipsis',
     overflow: 'hidden',
@@ -20,7 +20,7 @@ export const headerIcon = style({
   width: 24,
   height: 24,
   marginRight: 8,
-  color: 'rgba(235, 228, 213, 0.72)',
+  color: 'var(--affine-icon-color)',
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',

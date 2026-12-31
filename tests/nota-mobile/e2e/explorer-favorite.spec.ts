@@ -1,29 +1,27 @@
-import { test } from '@nota-test/kit/mobile';
-import { getBlockSuiteEditorTitle } from '@nota-test/kit/utils/page-logic';
-import { getCurrentDocIdFromUrl } from '@nota-test/kit/utils/url';
+import { test } from '@nota-test/kit/playwright';
 import { expect } from '@playwright/test';
 
-import { expandCollapsibleSection, pageBack } from './utils';
+import { openHomeSection } from './utils';
 
-test('Create new doc in favorites', async ({ page }) => {
-  const section = await expandCollapsibleSection(page, 'favorites');
-  const newButton = section.getByTestId(
-    'navigation-panel-bar-add-favorite-button'
-  );
-  await newButton.tap();
+test('starring and unstarring a recent note updates Favorites in place', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const recent = page.getByTestId('recent-docs-list');
+  const firstNote = recent.getByTestId('doc-card').first();
+  await expect(firstNote).toBeVisible();
+  const docId = await firstNote.evaluate(el => el.dataset.docId);
+  const star = recent.locator('button[aria-pressed]').first();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await star.tap();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/\/home/);
 
-  // const testTitleText = 'Test Favorited Doc';
-  const title = getBlockSuiteEditorTitle(page);
-  await expect(title).toBeVisible();
-  // TODO(@CatsJuice): Mobile editor is not ready yet
-  // await title.fill(testTitleText);
-  const docId = getCurrentDocIdFromUrl(page);
-
-  await pageBack(page);
-  const section2 = await expandCollapsibleSection(page, 'favorites');
-  const node = section2.getByTestId(`navigation-panel-doc-${docId}`);
+  const favorites = await openHomeSection(page, 'favorites');
+  await expect(favorites.getByTestId('home-segment-add')).toHaveCount(0);
+  const node = favorites.getByTestId(`navigation-panel-doc-${docId}`);
   await expect(node).toBeVisible();
-
-  // const label = node.getByText(testTitleText);
-  // await expect(label).toBeVisible();
+  await star.tap();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(node).toHaveCount(0);
 });

@@ -3,6 +3,7 @@ import {
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '@nota/core/modules/workspace-engine';
+import { mobileHistory } from '@nota/mobile-shared/nbstore/history';
 import {
   decodePayload,
   MOBILE_BLOB_FILE_PREFIX,
@@ -25,6 +26,7 @@ export * from './definitions';
 export const NbStore = registerPlugin<NbStorePlugin>('NbStoreDocStorage');
 
 export const NbStoreNativeDBApis: NativeDBApis = {
+  ...mobileHistory(NbStore),
   connect: async function (id: string): Promise<void> {
     const { peer, type, id: spaceId } = parseUniversalId(id);
     return await NbStore.connect({ id, spaceId, spaceType: type, peer });

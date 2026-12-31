@@ -126,9 +126,6 @@ const MenubarSetting = () => {
                 name={t[
                   'com.affine.appearanceSettings.menubar.windowBehavior.openOnLeftClick.toggle'
                 ]()}
-                desc={t[
-                  'com.affine.appearanceSettings.menubar.windowBehavior.openOnLeftClick.description'
-                ]()}
               >
                 <Switch
                   checked={traySetting.openOnLeftClick}
@@ -140,9 +137,6 @@ const MenubarSetting = () => {
               <SettingRow
                 name={t[
                   'com.affine.appearanceSettings.menubar.windowBehavior.minimizeToTray.toggle'
-                ]()}
-                desc={t[
-                  'com.affine.appearanceSettings.menubar.windowBehavior.minimizeToTray.description'
                 ]()}
               >
                 <Switch
@@ -158,9 +152,6 @@ const MenubarSetting = () => {
             name={t[
               'com.affine.appearanceSettings.menubar.windowBehavior.closeToTray.toggle'
             ]()}
-            desc={t[
-              'com.affine.appearanceSettings.menubar.windowBehavior.closeToTray.description'
-            ]()}
           >
             <Switch
               checked={traySetting.closeToTray}
@@ -171,9 +162,6 @@ const MenubarSetting = () => {
             <SettingRow
               name={t[
                 'com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.toggle'
-              ]()}
-              desc={t[
-                'com.affine.appearanceSettings.menubar.windowBehavior.startMinimized.description'
               ]()}
             >
               <Switch
@@ -201,28 +189,16 @@ export const AppearanceSettings = () => {
 
   return (
     <>
-      <SettingHeader
-        title={t['com.affine.appearanceSettings.title']()}
-        subtitle={t['com.affine.appearanceSettings.subtitle']()}
-      />
+      <SettingHeader title={t['com.affine.appearanceSettings.title']()} />
 
       <SettingWrapper title={t['com.affine.appearanceSettings.theme.title']()}>
-        <SettingRow
-          name={t['com.affine.appearanceSettings.color.title']()}
-          desc={t['com.affine.appearanceSettings.color.description']()}
-        >
+        <SettingRow name={t['com.affine.appearanceSettings.color.title']()}>
           <ThemeSettings />
         </SettingRow>
-        <SettingRow
-          name="Accent color"
-          desc="Used for buttons, selection and highlights across Nota."
-        >
+        <SettingRow name="Accent color">
           <AccentColorSettings />
         </SettingRow>
-        <SettingRow
-          name={t['com.affine.appearanceSettings.language.title']()}
-          desc={t['com.affine.appearanceSettings.language.description']()}
-        >
+        <SettingRow name={t['com.affine.appearanceSettings.language.title']()}>
           <div className={settingWrapper}>
             <LanguageMenu />
           </div>
@@ -230,7 +206,6 @@ export const AppearanceSettings = () => {
         {BUILD_CONFIG.isElectron ? (
           <SettingRow
             name={t['com.affine.appearanceSettings.clientBorder.title']()}
-            desc={t['com.affine.appearanceSettings.clientBorder.description']()}
             data-testid="client-border-style-trigger"
           >
             <Switch
@@ -263,7 +238,6 @@ export const AppearanceSettings = () => {
         <SettingWrapper title={t['com.affine.setting.appearance.links']()}>
           <SettingRow
             name={t['com.affine.setting.appearance.open-in-app']()}
-            desc={t['com.affine.setting.appearance.open-in-app.hint']()}
             data-testid="open-in-app-links-trigger"
           >
             <OpenInAppLinksMenu />
@@ -277,9 +251,6 @@ export const AppearanceSettings = () => {
         {BUILD_CONFIG.isElectron ? (
           <SettingRow
             name={t['com.affine.appearanceSettings.noisyBackground.title']()}
-            desc={t[
-              'com.affine.appearanceSettings.noisyBackground.description'
-            ]()}
           >
             <Switch
               checked={appSettings.enableNoisyBackground}
@@ -292,9 +263,6 @@ export const AppearanceSettings = () => {
         {BUILD_CONFIG.isElectron && environment.isMacOs && (
           <SettingRow
             name={t['com.affine.appearanceSettings.translucentUI.title']()}
-            desc={t[
-              'com.affine.appearanceSettings.translucentUI.description'
-            ]()}
           >
             <Switch
               checked={appSettings.enableBlurBackground}
@@ -307,9 +275,6 @@ export const AppearanceSettings = () => {
         <SettingRow
           name={t[
             'com.affine.appearanceSettings.showLinkedDocInSidebar.title'
-          ]()}
-          desc={t[
-            'com.affine.appearanceSettings.showLinkedDocInSidebar.description'
           ]()}
         >
           <Switch

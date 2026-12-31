@@ -10,7 +10,7 @@ import {
   Skeleton,
   useLitPortalFactory,
 } from '@nota/component';
-import { getViewManager } from '@nota/core/blocksuite/manager/view';
+import { createViewManager } from '@nota/core/blocksuite/manager/view';
 import {
   patchReferenceRenderer,
   type ReferenceReactRenderer,
@@ -130,6 +130,12 @@ const CollapsibleSection = ({
   );
 };
 
+let previewViewManager: ReturnType<typeof createViewManager> | null = null;
+function getPreviewViewManager() {
+  previewViewManager ??= createViewManager();
+  return previewViewManager;
+}
+
 const usePreviewExtensions = () => {
   const [reactToLit, portals] = useLitPortalFactory();
   const framework = useFramework();
@@ -165,9 +171,8 @@ const usePreviewExtensions = () => {
   const enableAI = useEnableAI();
 
   const extensions = useMemo(() => {
-    const manager = getViewManager()
-      .config.init()
-      .foundation(framework)
+    const manager = getPreviewViewManager()
+      .config.foundation(framework)
       .ai(enableAI, framework)
       .theme(framework)
       .database(framework)

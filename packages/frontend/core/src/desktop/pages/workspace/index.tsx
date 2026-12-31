@@ -1,6 +1,7 @@
 import { ZipTransformer } from '@blocksuite/affine/widgets/linked-doc';
 import { DNDContext } from '@nota/component';
 import { NotaOtherPageLayout } from '@nota/component/nota-other-page-layout';
+import { useSyncWorkspaceRoute } from '@nota/core/components/sign-in/sync-workspace';
 import { workbenchRoutes } from '@nota/core/desktop/workbench-router';
 import { DefaultServerService, ServersService } from '@nota/core/modules/cloud';
 import { GlobalDialogService } from '@nota/core/modules/dialogs';
@@ -25,6 +26,8 @@ import type { PropsWithChildren, ReactElement } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   matchPath,
+  matchRoutes,
+  Navigate,
   useLocation,
   useParams,
   useSearchParams,
@@ -89,10 +92,9 @@ export const Component = (): ReactElement => {
       match &&
       match.params.docId &&
       match.params.workspaceId &&
-      // TODO(eyhn): need a better way to check if it's a docId
-      workbenchRoutes.find(route =>
-        matchPath(route.path, '/' + match.params.docId)
-      )?.path === '/:pageId'
+      matchRoutes(workbenchRoutes, { pathname: '/' + match.params.docId })?.at(
+        -1
+      )?.params.pageId
     ) {
       return {
         docId: match.params.docId,
@@ -194,7 +196,14 @@ export const Component = (): ReactElement => {
     serverFromSearchParams,
   ]);
 
-  if (workspaceNotFound) {
+  const syncRoute = useSyncWorkspaceRoute(
+    params.workspaceId,
+    meta,
+    listLoading
+  );
+  if (syncRoute === 'redirect') return <Navigate to="/" replace />;
+  if (syncRoute === 'loading') return <AppContainer fallback />;
+  if (workspaceNotFound && !meta) {
     if (detailDocRoute) {
       return (
         <FrameworkScope scope={server?.scope}>
@@ -219,7 +228,7 @@ export const Component = (): ReactElement => {
 
   return (
     <FrameworkScope scope={server?.scope}>
-      <WorkspacePage meta={meta} />
+      <WorkspacePage key={meta.id} meta={meta} />
     </FrameworkScope>
   );
 };
@@ -325,6 +334,8 @@ const WorkspacePage = ({ meta }: { meta: WorkspaceMetadata }) => {
       );
       return () => {
         window.currentWorkspace = undefined;
+        Reflect.deleteProperty(window, 'exportWorkspaceSnapshot');
+        Reflect.deleteProperty(window, 'importWorkspaceSnapshot');
         globalContextService.globalContext.workspaceId.set(null);
         globalContextService.globalContext.workspaceFlavour.set(null);
       };

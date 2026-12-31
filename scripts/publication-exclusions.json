@@ -4,6 +4,7 @@
     "CLAUDE.md",
     "design-qa.md",
     ":-",
+    ".github/workflows/deploy-nota-sync-aws.yml",
     "packages/frontend/native/index.generated.d.ts",
     "libonnxruntime.1.17.1.dylib",
     "libsherpa-onnx-c-api.dylib"
@@ -63,7 +64,8 @@
     "docs/benchmarks/*",
     "docs/launch/*",
     "docs/developing-server.md",
-    "docs/PUBLICATION.md"
+    "docs/PUBLICATION.md",
+    "cloud/*"
   ],
   "blockedPaths": [
     "packages/backend/server",

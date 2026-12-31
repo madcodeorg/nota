@@ -1,6 +1,6 @@
 {
   "name": "@nota/ios",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Nota iOS application",
   "type": "module",
   "private": true,
@@ -16,12 +16,13 @@
   "dependencies": {
     "@blocksuite/affine": "workspace:*",
     "@blocksuite/icons": "^2.2.17",
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/browser": "^8.0.5",
-    "@capacitor/core": "^8.6.0",
-    "@capacitor/haptics": "^8.0.2",
-    "@capacitor/ios": "^8.6.0",
-    "@capacitor/keyboard": "^8.0.6",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/browser": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capgo/capacitor-updater": "9.1.1",
     "@nota/component": "workspace:*",
     "@nota/core": "workspace:*",
     "@nota/env": "workspace:*",
@@ -32,7 +33,6 @@
     "@nota/nbstore": "workspace:*",
     "@nota/track": "workspace:*",
     "async-call-rpc": "^6.4.2",
-    "capacitor-plugin-app-tracking-transparency": "^2.0.5",
     "idb": "^8.0.4",
     "next-themes": "^0.4.6",
     "react": "^19.3.1",
@@ -41,13 +41,14 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.0",
+    "@capacitor/cli": "^9.2.1",
     "@nota-tools/cli": "workspace:*",
     "@nota-tools/utils": "workspace:*",
     "@nota/native": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "cross-env": "^10.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

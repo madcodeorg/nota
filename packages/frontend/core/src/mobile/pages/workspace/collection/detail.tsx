@@ -1,10 +1,10 @@
 import { CollectionService } from '@nota/core/modules/collection';
 import { GlobalContextService } from '@nota/core/modules/global-context';
 import { useLiveData, useServices } from '@nota/infra';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 
-import { CollectionDetail } from '../../../views';
+import { CollectionDetail } from '../../../views/all-docs/collection';
 
 export const Component = () => {
   const { collectionService, globalContextService } = useServices({
@@ -14,10 +14,12 @@ export const Component = () => {
 
   const globalContext = globalContextService.globalContext;
   const params = useParams();
+  const collectionId = params.collectionId;
   const collection = useLiveData(
-    params.collectionId
-      ? collectionService.collection$(params.collectionId)
-      : null
+    useMemo(
+      () => (collectionId ? collectionService.collection$(collectionId) : null),
+      [collectionId, collectionService]
+    )
   );
 
   useEffect(() => {

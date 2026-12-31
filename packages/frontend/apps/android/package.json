@@ -1,6 +1,6 @@
 {
   "name": "@nota/android",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Nota Android application",
   "private": true,
   "scripts": {
@@ -13,12 +13,13 @@
   "dependencies": {
     "@blocksuite/affine": "workspace:*",
     "@blocksuite/icons": "^2.2.17",
-    "@capacitor/android": "^8.6.0",
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.0",
-    "@capacitor/keyboard": "^8.0.6",
-    "@capacitor/status-bar": "^8.0.4",
-    "@capgo/capacitor-inappbrowser": "^8.27.1",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/status-bar": "^9.0.2",
+    "@capgo/capacitor-inappbrowser": "^9.1.0",
+    "@capgo/capacitor-updater": "9.1.1",
     "@nota/component": "workspace:*",
     "@nota/core": "workspace:*",
     "@nota/env": "workspace:*",
@@ -35,10 +36,11 @@
     "react-router-dom": "^6.30.6"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.6.0",
+    "@capacitor/cli": "^9.2.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "cross-env": "^10.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

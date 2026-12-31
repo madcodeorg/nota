@@ -33,7 +33,7 @@ import { AppContainer } from '../../components/app-container';
  * - initCloud: boolean, if true, when user is logged in, create a cloud workspace
  */
 export const Component = ({
-  defaultIndexRoute = 'all',
+  defaultIndexRoute = 'home',
   children,
   fallback,
 }: {
@@ -191,7 +191,7 @@ export const Component = ({
         if (createdWorkspace.defaultPageId) {
           jumpToPage(createdWorkspace.meta.id, createdWorkspace.defaultPageId);
         } else {
-          openPage(createdWorkspace.meta.id, 'all');
+          openPage(createdWorkspace.meta.id, defaultIndexRoute);
         }
       })
       .catch(err => {
@@ -200,6 +200,7 @@ export const Component = ({
         console.error('Failed to create first app data', err);
       });
   }, [
+    defaultIndexRoute,
     jumpToPage,
     jumpToSignIn,
     openPage,

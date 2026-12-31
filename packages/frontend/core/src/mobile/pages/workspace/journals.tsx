@@ -7,9 +7,9 @@ import { ViewService, WorkbenchService } from '@nota/core/modules/workbench';
 import { i18nTime } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
 import dayjs from 'dayjs';
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 
-import { AppTabs, PageHeader } from '../../components';
+import { Page, PageHeader } from '../../components';
 import { JournalDatePicker } from './detail/journal-date-picker';
 import * as styles from './journals.css';
 
@@ -45,30 +45,35 @@ export const JournalsPageWithConfirmation = () => {
     workbench.openDoc(journal.id, { replaceHistory: true, at: 'active' });
   }, [dateString, journalService, location.pathname, view, workbench]);
 
+  const header = useMemo(
+    () => (
+      <PageHeader
+        className={styles.header}
+        bottom={
+          <JournalDatePicker
+            date={dateString}
+            onChange={handleDateChange}
+            withDotDates={allJournalDates}
+            className={styles.journalDatePicker}
+          />
+        }
+        contentClassName={styles.headerTitle}
+        bottomSpacer={94}
+      >
+        {i18nTime(dayjs(dateString), { absolute: { accuracy: 'month' } })}
+      </PageHeader>
+    ),
+    [allJournalDates, dateString, handleDateChange]
+  );
+
   if (!ready) return null;
 
   return (
-    <>
+    <Page header={header} tab>
       <div className={styles.container}>
-        <PageHeader
-          className={styles.header}
-          bottom={
-            <JournalDatePicker
-              date={dateString}
-              onChange={handleDateChange}
-              withDotDates={allJournalDates}
-              className={styles.journalDatePicker}
-            />
-          }
-          contentClassName={styles.headerTitle}
-          bottomSpacer={94}
-        >
-          {i18nTime(dayjs(dateString), { absolute: { accuracy: 'month' } })}
-        </PageHeader>
         <JournalPlaceholder dateString={dateString} />
       </div>
-      <AppTabs background="#10110f" />
-    </>
+    </Page>
   );
 };
 

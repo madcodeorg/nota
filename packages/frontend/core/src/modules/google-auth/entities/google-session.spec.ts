@@ -421,3 +421,86 @@ describe('GoogleSession secure persistence', () => {
     expect(session.status$.value).toBe('connected');
   });
 });
+
+describe('GoogleSession mobile secure storage parity', () => {
+  test('hydrates, writes, and clears sessions via secure storage on iOS without localStorage', async () => {
+    const tokens = {
+      ...expiredBrokerTokens(),
+      accessToken: 'ios-valid-token',
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    };
+    const secureApi = {
+      clearSession: vi.fn().mockResolvedValue({ connected: false }),
+      getSession: vi.fn().mockResolvedValue({ tokens, userInfo: user }),
+      setSession: vi.fn().mockResolvedValue({ connected: true }),
+    };
+    vi.stubGlobal('BUILD_CONFIG', {
+      ...BUILD_CONFIG,
+      isElectron: false,
+      isIOS: true,
+    });
+    vi.stubGlobal('__apis', { googleAuth: secureApi });
+
+    const session = createGoogleSession();
+    await vi.waitFor(() => expect(session.status$.value).toBe('connected'));
+
+    expect(secureApi.getSession).toHaveBeenCalledOnce();
+    expect(session.getTokensSnapshot()?.accessToken).toBe('ios-valid-token');
+    expect(window.localStorage.length).toBe(0);
+
+    await session.clear();
+    expect(secureApi.clearSession).toHaveBeenCalledOnce();
+    expect(session.status$.value).toBe('disconnected');
+  });
+
+  test('refreshes expired broker tokens and persists rotated session on Android', async () => {
+    const expired = expiredBrokerTokens();
+    const secureApi = {
+      clearSession: vi.fn().mockResolvedValue({ connected: false }),
+      getSession: vi
+        .fn()
+        .mockResolvedValue({ tokens: expired, userInfo: user }),
+      setSession: vi.fn().mockResolvedValue({ connected: true }),
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          accessToken: 'android-rotated-access',
+          expiresIn: 3600,
+          refreshToken: 'android-rotated-refresh',
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal('BUILD_CONFIG', {
+      ...BUILD_CONFIG,
+      isAndroid: true,
+      isElectron: false,
+    });
+    vi.stubGlobal('__apis', { googleAuth: secureApi });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const session = createGoogleSession();
+    await vi.waitFor(() => expect(session.status$.value).toBe('connected'));
+
+    await expect(session.getAccessToken()).resolves.toBe(
+      'android-rotated-access'
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://thenota.app/api/google/refresh',
+      expect.objectContaining({
+        body: JSON.stringify({ refreshToken: 'refresh-token' }),
+        method: 'POST',
+      })
+    );
+    expect(secureApi.setSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tokens: expect.objectContaining({
+          accessToken: 'android-rotated-access',
+          refreshToken: 'android-rotated-refresh',
+        }),
+      }),
+      expect.any(String)
+    );
+  });
+});

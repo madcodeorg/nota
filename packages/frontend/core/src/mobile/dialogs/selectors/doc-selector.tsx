@@ -14,14 +14,24 @@ import { GenericSelector } from './generic-selector';
 
 const DocIcon = ({ docId }: { docId: string }) => {
   const docDisplayMetaService = useService(DocDisplayMetaService);
-  const Icon = useLiveData(docDisplayMetaService.icon$(docId));
+  const Icon = useLiveData(
+    useMemo(
+      () => docDisplayMetaService.icon$(docId),
+      [docDisplayMetaService, docId]
+    )
+  );
 
   return <Icon />;
 };
 
 const DocLabel = ({ docId }: { docId: string }) => {
   const docDisplayMetaService = useService(DocDisplayMetaService);
-  const label = useLiveData(docDisplayMetaService.title$(docId));
+  const label = useLiveData(
+    useMemo(
+      () => docDisplayMetaService.title$(docId),
+      [docDisplayMetaService, docId]
+    )
+  );
   return label;
 };
 

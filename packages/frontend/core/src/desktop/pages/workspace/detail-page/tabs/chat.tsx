@@ -131,7 +131,7 @@ export const EditorChatPanel = ({
     [docId, workspaceId]
   );
   const liveEditor = editor?.doc.id === docId ? editor : null;
-  const mockStd = useMockStd(docId);
+  const mockStd = useMockStd(liveEditor?.host ? null : docId);
   const host = liveEditor?.host ?? mockStd?.host;
 
   const appSidebarConfig = useMemo<AppSidebarConfig>(() => {

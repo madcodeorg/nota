@@ -13,6 +13,7 @@ import * as style from './style.css';
 type WorkspaceStatus =
   | 'local'
   | 'syncCloud'
+  | 'notaSync'
   | 'googleDrive'
   | 'selfHosted'
   | 'joinedWorkspace'
@@ -55,6 +56,10 @@ const getConditions = (
       label: 'syncCloud',
     },
     {
+      condition: flavour === 'nota-sync',
+      label: 'notaSync',
+    },
+    {
       condition: flavour === 'google-drive',
       label: 'googleDrive',
     },
@@ -65,6 +70,7 @@ const getConditions = (
     {
       condition:
         flavour !== 'nota-cloud' &&
+        flavour !== 'nota-sync' &&
         flavour !== 'google-drive' &&
         flavour !== 'local',
       label: 'selfHosted',
@@ -79,6 +85,10 @@ const getLabelMap = (t: ReturnType<typeof useI18n>): LabelMap => ({
   },
   syncCloud: {
     value: t['com.affine.workspace.cloud.description'](),
+    background: cssVarV2('chip/label/blue'),
+  },
+  notaSync: {
+    value: 'Nota Sync (E2EE)',
     background: cssVarV2('chip/label/blue'),
   },
   googleDrive: {

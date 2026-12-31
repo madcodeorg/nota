@@ -797,6 +797,16 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -822,9 +832,13 @@ fun uniffi_nota_mobile_native_checksum_method_docstoragepool_connect(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_crawl_doc_data(
 ): Short
+fun uniffi_nota_mobile_native_checksum_method_docstoragepool_create_doc_history(
+): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_blob(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc(
+): Short
+fun uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc_history(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_disconnect(
 ): Short
@@ -850,6 +864,8 @@ fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clock(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clocks(
 ): Short
+fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_history(
+): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_snapshot(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_updates(
@@ -868,9 +884,13 @@ fun uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clo
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_list_blobs(
 ): Short
+fun uniffi_nota_mobile_native_checksum_method_docstoragepool_list_doc_histories(
+): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_mark_updates_merged(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update(
+): Short
+fun uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update_for_rollback(
 ): Short
 fun uniffi_nota_mobile_native_checksum_method_docstoragepool_release_blobs(
 ): Short
@@ -947,9 +967,13 @@ fun uniffi_nota_mobile_native_fn_method_docstoragepool_connect(`ptr`: Pointer,`u
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_crawl_doc_data(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,
 ): Long
+fun uniffi_nota_mobile_native_fn_method_docstoragepool_create_doc_history(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`snapshot`: RustBuffer.ByValue,
+): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_delete_blob(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`permanently`: Byte,
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_delete_doc(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,
+): Long
+fun uniffi_nota_mobile_native_fn_method_docstoragepool_delete_doc_history(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`timestamp`: Long,
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_disconnect(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,
 ): Long
@@ -975,6 +999,8 @@ fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_clock(`ptr`: Poin
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_clocks(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,
 ): Long
+fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_history(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`timestamp`: Long,
+): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_snapshot(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_updates(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,
@@ -993,9 +1019,13 @@ fun uniffi_nota_mobile_native_fn_method_docstoragepool_get_peer_remote_clocks(`p
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_list_blobs(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,
 ): Long
+fun uniffi_nota_mobile_native_fn_method_docstoragepool_list_doc_histories(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`before`: RustBuffer.ByValue,`limit`: Int,
+): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_mark_updates_merged(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`updates`: RustBuffer.ByValue,
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_push_update(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`update`: RustBuffer.ByValue,
+): Long
+fun uniffi_nota_mobile_native_fn_method_docstoragepool_push_update_for_rollback(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,`docId`: RustBuffer.ByValue,`update`: RustBuffer.ByValue,`expected`: Long,
 ): Long
 fun uniffi_nota_mobile_native_fn_method_docstoragepool_release_blobs(`ptr`: Pointer,`universalId`: RustBuffer.ByValue,
 ): Long
@@ -1143,118 +1173,133 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if (lib.uniffi_nota_mobile_native_checksum_func_hashcash_mint() != 23633.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_func_hashcash_mint() != 63474.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_func_new_doc_storage_pool() != 32882.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_func_new_doc_storage_pool() != 16591.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_clear_clocks() != 51151.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_clear_clocks() != 12329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_connect() != 19047.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_connect() != 62644.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_crawl_doc_data() != 36347.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_crawl_doc_data() != 35495.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_blob() != 53695.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_create_doc_history() != 46971.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc() != 4005.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_blob() != 28782.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_disconnect() != 20410.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc() != 34614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_add_document() != 37651.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_delete_doc_history() != 52756.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_delete_document() != 47292.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_disconnect() != 15539.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_flush_index() != 9921.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_add_document() != 31462.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_document() != 45953.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_delete_document() != 63425.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_matches() != 35972.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_flush_index() != 41558.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_index_version() != 44498.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_document() != 18240.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_search() != 28341.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_get_matches() != 16847.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob() != 56927.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_index_version() != 14780.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob_uploaded_at() != 41270.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_fts_search() != 15458.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clock() != 48394.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob() != 9433.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clocks() != 46082.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_blob_uploaded_at() != 38235.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_snapshot() != 31220.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clock() != 38455.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_updates() != 65430.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_clocks() != 32770.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clock() != 56577.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_history() != 51351.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clocks() != 13441.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_snapshot() != 51126.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clock() != 34705.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_doc_updates() != 65338.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clocks() != 47148.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clock() != 58191.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clock() != 47662.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pulled_remote_clocks() != 24614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clocks() != 14523.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clock() != 47614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_list_blobs() != 6777.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_pushed_clocks() != 65045.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_mark_updates_merged() != 42713.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clock() != 47650.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update() != 20688.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_get_peer_remote_clocks() != 31229.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_release_blobs() != 2203.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_list_blobs() != 4049.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob() != 31398.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_list_doc_histories() != 34228.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob_uploaded_at() != 7188.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_mark_updates_merged() != 61820.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_doc_snapshot() != 5287.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update() != 19721.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pulled_remote_clock() != 33923.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_push_update_for_rollback() != 16894.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pushed_clock() != 16565.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_release_blobs() != 3281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_remote_clock() != 46506.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob() != 63268.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_space_id() != 21955.toShort()) {
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_blob_uploaded_at() != 20023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_doc_snapshot() != 64440.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pulled_remote_clock() != 52251.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_pushed_clock() != 40703.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_peer_remote_clock() != 56486.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_nota_mobile_native_checksum_method_docstoragepool_set_space_id() != 11513.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1699,10 +1744,14 @@ public interface DocStoragePoolInterface {
     
     suspend fun `crawlDocData`(`universalId`: kotlin.String, `docId`: kotlin.String): CrawlResult
     
+    suspend fun `createDocHistory`(`universalId`: kotlin.String, `snapshot`: DocRecord)
+
     suspend fun `deleteBlob`(`universalId`: kotlin.String, `key`: kotlin.String, `permanently`: kotlin.Boolean)
     
     suspend fun `deleteDoc`(`universalId`: kotlin.String, `docId`: kotlin.String)
     
+    suspend fun `deleteDocHistory`(`universalId`: kotlin.String, `docId`: kotlin.String, `timestamp`: kotlin.Long)
+
     suspend fun `disconnect`(`universalId`: kotlin.String)
     
     suspend fun `ftsAddDocument`(`universalId`: kotlin.String, `indexName`: kotlin.String, `docId`: kotlin.String, `text`: kotlin.String, `index`: kotlin.Boolean)
@@ -1727,6 +1776,8 @@ public interface DocStoragePoolInterface {
     
     suspend fun `getDocClocks`(`universalId`: kotlin.String, `after`: kotlin.Long?): List<DocClock>
     
+    suspend fun `getDocHistory`(`universalId`: kotlin.String, `docId`: kotlin.String, `timestamp`: kotlin.Long): List<kotlin.String>
+
     suspend fun `getDocSnapshot`(`universalId`: kotlin.String, `docId`: kotlin.String): DocRecord?
     
     suspend fun `getDocUpdates`(`universalId`: kotlin.String, `docId`: kotlin.String): List<DocUpdate>
@@ -1745,10 +1796,14 @@ public interface DocStoragePoolInterface {
     
     suspend fun `listBlobs`(`universalId`: kotlin.String): List<ListedBlob>
     
+    suspend fun `listDocHistories`(`universalId`: kotlin.String, `docId`: kotlin.String, `before`: kotlin.Long?, `limit`: kotlin.UInt): List<DocClock>
+
     suspend fun `markUpdatesMerged`(`universalId`: kotlin.String, `docId`: kotlin.String, `updates`: List<kotlin.Long>): kotlin.UInt
     
     suspend fun `pushUpdate`(`universalId`: kotlin.String, `docId`: kotlin.String, `update`: kotlin.String): kotlin.Long
     
+    suspend fun `pushUpdateForRollback`(`universalId`: kotlin.String, `docId`: kotlin.String, `update`: kotlin.String, `expected`: kotlin.Long): kotlin.Long
+
     suspend fun `releaseBlobs`(`universalId`: kotlin.String)
     
     suspend fun `setBlob`(`universalId`: kotlin.String, `blob`: SetBlob)
@@ -1921,6 +1976,28 @@ open class DocStoragePool: Disposable, AutoCloseable, DocStoragePoolInterface
     
     @Throws(UniffiException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `createDocHistory`(`universalId`: kotlin.String, `snapshot`: DocRecord) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_create_doc_history(
+                thisPtr,
+                FfiConverterString.lower(`universalId`),FfiConverterTypeDocRecord.lower(`snapshot`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        UniffiException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(UniffiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deleteBlob`(`universalId`: kotlin.String, `key`: kotlin.String, `permanently`: kotlin.Boolean) {
         return uniffiRustCallAsync(
         callWithPointer { thisPtr ->
@@ -1963,6 +2040,28 @@ open class DocStoragePool: Disposable, AutoCloseable, DocStoragePoolInterface
     }
 
     
+    @Throws(UniffiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteDocHistory`(`universalId`: kotlin.String, `docId`: kotlin.String, `timestamp`: kotlin.Long) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_delete_doc_history(
+                thisPtr,
+                FfiConverterString.lower(`universalId`),FfiConverterString.lower(`docId`),FfiConverterLong.lower(`timestamp`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        UniffiException.ErrorHandler,
+    )
+    }
+
+
     @Throws(UniffiException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `disconnect`(`universalId`: kotlin.String) {
@@ -2221,6 +2320,27 @@ open class DocStoragePool: Disposable, AutoCloseable, DocStoragePoolInterface
     
     @Throws(UniffiException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getDocHistory`(`universalId`: kotlin.String, `docId`: kotlin.String, `timestamp`: kotlin.Long) : List<kotlin.String> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_get_doc_history(
+                thisPtr,
+                FfiConverterString.lower(`universalId`),FfiConverterString.lower(`docId`),FfiConverterLong.lower(`timestamp`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceString.lift(it) },
+        // Error FFI converter
+        UniffiException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(UniffiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getDocSnapshot`(`universalId`: kotlin.String, `docId`: kotlin.String) : DocRecord? {
         return uniffiRustCallAsync(
         callWithPointer { thisPtr ->
@@ -2410,6 +2530,27 @@ open class DocStoragePool: Disposable, AutoCloseable, DocStoragePoolInterface
     
     @Throws(UniffiException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `listDocHistories`(`universalId`: kotlin.String, `docId`: kotlin.String, `before`: kotlin.Long?, `limit`: kotlin.UInt) : List<DocClock> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_list_doc_histories(
+                thisPtr,
+                FfiConverterString.lower(`universalId`),FfiConverterString.lower(`docId`),FfiConverterOptionalLong.lower(`before`),FfiConverterUInt.lower(`limit`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeDocClock.lift(it) },
+        // Error FFI converter
+        UniffiException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(UniffiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `markUpdatesMerged`(`universalId`: kotlin.String, `docId`: kotlin.String, `updates`: List<kotlin.Long>) : kotlin.UInt {
         return uniffiRustCallAsync(
         callWithPointer { thisPtr ->
@@ -2437,6 +2578,27 @@ open class DocStoragePool: Disposable, AutoCloseable, DocStoragePoolInterface
             UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_push_update(
                 thisPtr,
                 FfiConverterString.lower(`universalId`),FfiConverterString.lower(`docId`),FfiConverterString.lower(`update`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_i64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_complete_i64(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_free_i64(future) },
+        // lift function
+        { FfiConverterLong.lift(it) },
+        // Error FFI converter
+        UniffiException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(UniffiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pushUpdateForRollback`(`universalId`: kotlin.String, `docId`: kotlin.String, `update`: kotlin.String, `expected`: kotlin.Long) : kotlin.Long {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_nota_mobile_native_fn_method_docstoragepool_push_update_for_rollback(
+                thisPtr,
+                FfiConverterString.lower(`universalId`),FfiConverterString.lower(`docId`),FfiConverterString.lower(`update`),FfiConverterLong.lower(`expected`),
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_nota_mobile_native_rust_future_poll_i64(future, callback, continuation) },

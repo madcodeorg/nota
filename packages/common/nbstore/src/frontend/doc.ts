@@ -194,12 +194,70 @@ export class DocFrontend {
   }
 
   docState$(docId: string): Observable<DocFrontendDocState> {
-    return this._docState$(docId).pipe(
-      throttleTime(1000, undefined, {
-        trailing: true,
-        leading: true,
-      })
-    );
+    return new Observable<DocFrontendDocState>(subscriber => {
+      let lastEmitted: DocFrontendDocState | null = null;
+      let pending: DocFrontendDocState | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const flush = (state: DocFrontendDocState) => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        pending = null;
+        lastEmitted = state;
+        subscriber.next(state);
+      };
+
+      const subscription = this._docState$(docId).subscribe({
+        next: state => {
+          // Never throttle readiness, load completion, or persistence error transitions:
+          // waiting 1s after SQLite loads rootDoc or an active note stalls startup and clicks.
+          const isImmediateTransition =
+            lastEmitted === null ||
+            lastEmitted.ready !== state.ready ||
+            lastEmitted.loaded !== state.loaded ||
+            lastEmitted.persistenceErrorMessage !==
+              state.persistenceErrorMessage ||
+            lastEmitted.persistenceRetrying !== state.persistenceRetrying;
+
+          if (isImmediateTransition) {
+            flush(state);
+            return;
+          }
+
+          if (!timer) {
+            flush(state);
+            timer = setTimeout(() => {
+              timer = null;
+              if (pending) {
+                const nextState = pending;
+                pending = null;
+                lastEmitted = nextState;
+                subscriber.next(nextState);
+              }
+            }, 1000);
+          } else {
+            pending = state;
+          }
+        },
+        error: err => subscriber.error(err),
+        complete: () => {
+          if (pending) {
+            flush(pending);
+          }
+          subscriber.complete();
+        },
+      });
+
+      return () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        subscription.unsubscribe();
+      };
+    });
   }
 
   private readonly _state$ = combineLatest([
@@ -569,13 +627,25 @@ export class DocFrontend {
     const newPriority = oldPriority + priority;
 
     this.prioritySettings.set(id, newPriority);
-    this.status.jobDocQueue.setPriority(id, newPriority);
+    const hasPendingLoad =
+      this.status.jobMap.get(id)?.some(job => job.type === 'load') ?? false;
+    this.status.jobDocQueue.setPriority(
+      id,
+      hasPendingLoad && newPriority > 0 ? newPriority + 1000 : newPriority
+    );
 
     return () => {
       const currentPriority = this.prioritySettings.get(id) ?? 0;
       const restoredPriority = currentPriority - priority;
       this.prioritySettings.set(id, restoredPriority);
-      this.status.jobDocQueue.setPriority(id, restoredPriority);
+      const stillHasLoad =
+        this.status.jobMap.get(id)?.some(job => job.type === 'load') ?? false;
+      this.status.jobDocQueue.setPriority(
+        id,
+        stillHasLoad && restoredPriority > 0
+          ? restoredPriority + 1000
+          : restoredPriority
+      );
 
       undoSyncPriority?.();
     };
@@ -602,12 +672,16 @@ export class DocFrontend {
   }
 
   private schedule(job: Job) {
-    const priority = this.prioritySettings.get(job.docId) ?? 0;
-    this.status.jobDocQueue.push(job.docId, priority);
-
+    const basePriority = this.prioritySettings.get(job.docId) ?? 0;
     const existingJobs = this.status.jobMap.get(job.docId) ?? [];
     existingJobs.push(job);
     this.status.jobMap.set(job.docId, existingJobs);
+
+    const hasLoad =
+      job.type === 'load' || existingJobs.some(item => item.type === 'load');
+    const priority =
+      hasLoad && basePriority > 0 ? basePriority + 1000 : basePriority;
+    this.status.jobDocQueue.push(job.docId, priority);
     this.statusUpdatedSubject$.next(job.docId);
   }
 

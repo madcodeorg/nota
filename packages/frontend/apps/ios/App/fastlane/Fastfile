@@ -13,6 +13,8 @@
 # Uncomment the line if you want fastlane to automatically update itself
 # update_fastlane
 
+require 'json'
+
 default_platform(:ios)
 
 platform :ios do
@@ -26,11 +28,32 @@ platform :ios do
       duration: 1200, # optional (maximum 1200)
       in_house: false # optional but may be required if using match/sigh
     )
-    current_build_number = app_store_build_number(live: false)
-    increment_build_number(xcodeproj: "App.xcodeproj", build_number: current_build_number + 1)
+    current_build_number = app_store_build_number(live: false).to_i
+    build_number = current_build_number + 1
+    # The OTA runtime checks the web bundle against CFBundleVersion on launch.
+    stamp_path = File.expand_path('../App/public/nota-mobile-update.json', __dir__)
+    stamped = File.file?(stamp_path)
+    if stamped
+      stamp = JSON.parse(File.read(stamp_path))
+      build_number = stamp['nativeBuild']
+      unless stamp['schema'] == 1 && stamp['platform'] == 'ios' && stamp['channel'] == 'stable' &&
+             stamp['appId'] == 'app.nota.pro' && stamp['sequence'] == 0 && build_number.is_a?(Integer)
+        UI.user_error!('Rebuild and copy the stable iOS web bundle before archiving.')
+      end
+      if build_number <= current_build_number
+        UI.user_error!("Rebuild the iOS web bundle with NOTA_MOBILE_BUILD above #{current_build_number}.")
+      end
+      if ENV['NOTA_MOBILE_BUILD'] && ENV['NOTA_MOBILE_BUILD'] != build_number.to_s
+        UI.user_error!('The copied iOS web bundle does not match NOTA_MOBILE_BUILD.')
+      end
+    elsif ENV['NOTA_MOBILE_UPDATE_CHANNEL'] == 'stable'
+      UI.user_error!('Copy the configured stable web bundle into the iOS app before archiving.')
+    end
+    increment_build_number(xcodeproj: "App.xcodeproj", build_number: build_number)
     build_app(
       workspace: "App.xcworkspace",
-      scheme: "App"
+      scheme: "App",
+      export_options: stamped ? { manageAppVersionAndBuildNumber: false } : {}
     )
     upload_to_testflight(skip_waiting_for_build_processing: true, api_key: api_key) if ENV['BUILD_TARGET'] == 'distribution'
   end

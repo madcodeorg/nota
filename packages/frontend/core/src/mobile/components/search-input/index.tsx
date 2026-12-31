@@ -49,7 +49,6 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
     const containerRef = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(window.innerWidth);
     const [inputValue, setInputValue] = useState(value);
-
     const clipPath = useMemo(
       () =>
         getFigmaSquircleSvgPath({
@@ -60,41 +59,52 @@ export const SearchInput = forwardRef<HTMLInputElement, SearchInputProps>(
         }),
       [cornerRadius, cornerSmoothing, height, width]
     );
-
     useEffect(() => {
       setWidth(containerRef.current?.offsetWidth ?? 0);
     }, []);
 
-    const emitValue = useMemo(() => {
-      const cb = (value: string) => onInput?.(value);
-      return debounceDuration ? debounce(cb, debounceDuration) : cb;
-    }, [debounceDuration, onInput]);
-
-    const handleInput: FormEventHandler<HTMLInputElement> = useCallback(
-      e => {
-        const value = e.currentTarget.value;
-        setInputValue(value);
-        emitValue(value);
-      },
-      [emitValue]
+    const onInputRef = useRef(onInput);
+    onInputRef.current = onInput;
+    const emitValue = useMemo(
+      () =>
+        debounce(
+          (next: string) => onInputRef.current?.(next),
+          debounceDuration
+        ),
+      [debounceDuration]
     );
 
-    const inputRef = (el: HTMLInputElement | null) => {
-      focusRef.current = el;
-      if (upstreamRef) {
-        if (typeof upstreamRef === 'function') {
-          upstreamRef(el);
-        } else {
-          upstreamRef.current = el;
-        }
-      }
+    useEffect(() => {
+      setInputValue(value);
+      return () => emitValue.cancel();
+    }, [value, emitValue]);
+
+    const handleInput: FormEventHandler<HTMLInputElement> = e => {
+      const nextValue = e.currentTarget.value;
+      setInputValue(nextValue);
+      if (debounceDuration) emitValue(nextValue);
+      else onInput?.(nextValue);
     };
+
+    const inputRef = useCallback(
+      (el: HTMLInputElement | null) => {
+        focusRef.current = el;
+        if (upstreamRef) {
+          if (typeof upstreamRef === 'function') {
+            upstreamRef(el);
+          } else {
+            upstreamRef.current = el;
+          }
+        }
+      },
+      [focusRef, upstreamRef]
+    );
 
     return (
       <div
         onClick={onClick}
-        ref={containerRef}
         className={clsx(styles.wrapper, className)}
+        ref={containerRef}
         style={{ ...style, height, clipPath: `path('${clipPath}')` }}
       >
         <div className={styles.prefixIcon}>

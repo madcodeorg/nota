@@ -1,28 +1,25 @@
 PODS:
-  - Capacitor (8.4.2):
-    - CapacitorCordova
-  - CapacitorApp (8.1.1):
+  - Capacitor (9.2.1)
+  - CapacitorApp (9.0.3):
     - Capacitor
-  - CapacitorBrowser (8.0.4):
+  - CapacitorBrowser (9.0.3):
     - Capacitor
-  - CapacitorCordova (8.4.2)
-  - CapacitorHaptics (8.0.2):
+  - CapacitorHaptics (9.0.0):
     - Capacitor
-  - CapacitorKeyboard (8.0.5):
+  - CapacitorKeyboard (9.0.0):
     - Capacitor
-  - CapacitorPluginAppTrackingTransparency (2.0.5):
-    - Capacitor
-  - CryptoSwift (1.8.3)
+  - CapgoCapacitorUpdater (9.1.1):
+    - Capacitor (~> 9.0)
+  - CryptoSwift (1.10.0)
 
 DEPENDENCIES:
   - "Capacitor (from `../../../../../node_modules/@capacitor/ios`)"
   - "CapacitorApp (from `../../../../../node_modules/@capacitor/app`)"
   - "CapacitorBrowser (from `../../../../../node_modules/@capacitor/browser`)"
-  - "CapacitorCordova (from `../../../../../node_modules/@capacitor/ios`)"
   - "CapacitorHaptics (from `../../../../../node_modules/@capacitor/haptics`)"
   - "CapacitorKeyboard (from `../../../../../node_modules/@capacitor/keyboard`)"
-  - CapacitorPluginAppTrackingTransparency (from `../../../../../node_modules/capacitor-plugin-app-tracking-transparency`)
-  - CryptoSwift (~> 1.8.3)
+  - "CapgoCapacitorUpdater (from `../../../../../node_modules/@capgo/capacitor-updater`)"
+  - CryptoSwift (~> 1.10.0)
 
 SPEC REPOS:
   trunk:
@@ -35,25 +32,22 @@ EXTERNAL SOURCES:
     :path: "../../../../../node_modules/@capacitor/app"
   CapacitorBrowser:
     :path: "../../../../../node_modules/@capacitor/browser"
-  CapacitorCordova:
-    :path: "../../../../../node_modules/@capacitor/ios"
   CapacitorHaptics:
     :path: "../../../../../node_modules/@capacitor/haptics"
   CapacitorKeyboard:
     :path: "../../../../../node_modules/@capacitor/keyboard"
-  CapacitorPluginAppTrackingTransparency:
-    :path: "../../../../../node_modules/capacitor-plugin-app-tracking-transparency"
+  CapgoCapacitorUpdater:
+    :path: "../../../../../node_modules/@capgo/capacitor-updater"
 
 SPEC CHECKSUMS:
-  Capacitor: 52f999235b8bd6a7d01694753f4f4d54d182e3a3
-  CapacitorApp: 305bd13c44f6f9d164e2ee66a4faa956ed8c0e06
-  CapacitorBrowser: 752e0208aa07c7aa63d1f7cde895a3e9519b2656
-  CapacitorCordova: 345eacdc4c8282415446aea4acd8c77d82480bd4
-  CapacitorHaptics: 296f771ecd89c7a1bd92a7b6826a7d268e2e70f5
-  CapacitorKeyboard: b6b0744890cdb1d9a96e2cafcc9253fdcc55de3b
-  CapacitorPluginAppTrackingTransparency: 92ae9c1cfb5cf477753db9269689332a686f675a
-  CryptoSwift: 967f37cea5a3294d9cce358f78861652155be483
+  Capacitor: 4e48439a071489acf339a4d2302fef9c1b54baf6
+  CapacitorApp: 058b1d956f845f843f61d03aaa02ea615dff8c34
+  CapacitorBrowser: 077b4681b73606b8dbc3dd7095bc0f9f3905cc9b
+  CapacitorHaptics: 180b7d3726681c916015a89d56ea460f03d4d6d5
+  CapacitorKeyboard: e83f70475eba1ad40d04ea1bc91789a844058d76
+  CapgoCapacitorUpdater: c4d8e64896829e7987adff93fc536787f9c0969c
+  CryptoSwift: e2e7776512f250e66205955da748e7a4e4abffe0
 
-PODFILE CHECKSUM: e45daabcd636b2fc9ec22e43f73cfe1c1c62d835
+PODFILE CHECKSUM: a1c15cc8a6ae4f41bf38c052114af74c52a96534
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0

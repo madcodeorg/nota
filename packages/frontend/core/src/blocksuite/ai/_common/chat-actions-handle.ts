@@ -474,7 +474,7 @@ export const SAVE_AS_DOC = {
   title: 'Save as doc',
   showWhen: () => true,
   toast: 'New doc created',
-  handler: (host: EditorHost, content: string) => {
+  handler: async (host: EditorHost, content: string) => {
     reportResponse('result:add-page');
     const doc = host.store.workspace.createDoc();
     const newDoc = doc.getStore();
@@ -483,26 +483,22 @@ export const SAVE_AS_DOC = {
     newDoc.addBlock('affine:surface', {}, rootId);
     const noteId = newDoc.addBlock('affine:note', {}, rootId);
 
+    try {
+      await insertFromMarkdown(undefined, content, newDoc, noteId, 0);
+    } catch (error) {
+      console.error(error);
+      host.std.getOptional(NotificationProvider)?.notify({
+        title: 'Failed to save chat to a doc',
+        accent: 'error',
+        onClose() {},
+      });
+      return false;
+    }
+
     host.std.getOptional(RefNodeSlotsProvider)?.docLinkClicked.next({
       pageId: newDoc.id,
       host,
     });
-    let complete = false;
-    (function addContent() {
-      if (complete) return;
-      const newHost = document.querySelector('editor-host');
-      // FIXME: this is a hack to wait for the host to be ready, now we don't have a way to know if the new host is ready
-      if (!newHost || newHost === host) {
-        setTimeout(addContent, 100);
-        return;
-      }
-      complete = true;
-      const { store } = newHost;
-      insertFromMarkdown(newHost, content, store, noteId, 0).catch(
-        console.error
-      );
-    })();
-
     return true;
   },
 };

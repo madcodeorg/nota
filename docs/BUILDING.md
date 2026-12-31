@@ -50,6 +50,29 @@ For desktop development, see the [Electron development steps](building-desktop-c
 
 Local models are configured through Settings or the AI service's documented local configuration. Hosted providers are optional and use user-owned credentials. A basic source checkout does not include AI model weights.
 
+## Optional feature counts
+
+Source builds have no reporting destination by default. The [privacy notice](PRIVACY.md#optional-feature-counts) explains the per-device switch. The [app](../packages/frontend/track/src/usage.ts), [standalone receiver](../scripts/usage-reports.mjs) and [hosted receiver](../scripts/usage-lambda.mjs) use the same [feature list](../packages/frontend/track/src/usage-schema.ts). Both receivers use the same [request validation](../scripts/usage-request.mjs).
+
+Run the standalone receiver with Node 22.22.1. In a second terminal, run the report command to read the daily UTC totals from the same SQLite file.
+
+```sh
+node scripts/usage-reports.mjs serve /path/to/usage.sqlite
+node scripts/usage-reports.mjs report /path/to/usage.sqlite
+```
+
+The receiver listens on 127.0.0.1 at port 8787 or `PORT`. For local development, set `NOTA_USAGE_REPORT_URL=http://127.0.0.1:8787/v1/usage` when starting the client. For release builds, set the build environment variable or GitHub repository variable `NOTA_USAGE_REPORT_URL` to `https://<your-host>/v1/usage`. Use the same destination when building the desktop renderer and main process. Changing the receiver requires a new opt-in.
+
+Proxy only POST and OPTIONS for this path over HTTPS. Disable request logging there and apply rate limits. Reports are unauthenticated, so totals are approximate. Keep the database outside the web root. The receiver has no HTTP read endpoint.
+
+An example report after two note creations and one import follows.
+
+```json
+{ "platform": "android", "counts": { "note_created": 2, "import_completed": 1 } }
+```
+
+Each count is capped at 100 per batch. Failed uploads are dropped. When changing the fields or actions collected, update the notice and bump the consent key in `usage.ts` so people can decide again.
+
 ## Validation
 
 Use the smallest test that covers your change first. Root scripts are declared in [`package.json`](../package.json):

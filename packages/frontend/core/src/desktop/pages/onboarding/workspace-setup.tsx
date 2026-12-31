@@ -15,6 +15,7 @@ import { useService } from '@nota/infra';
 import { useEffect, useRef, useState } from 'react';
 
 import { GoogleDriveStoragePanel } from '../../dialogs/setting/workspace-setting/storage/google-drive';
+import { NotaSyncStoragePanel } from '../../dialogs/setting/workspace-setting/storage/nota-sync';
 import * as styles from './nota-welcome.css';
 import { NotaSetupPanel } from './setup-panel';
 import {
@@ -125,7 +126,12 @@ function useWorkspaceSetup(onClose: () => void) {
       onFinish,
       onImport,
       imported,
-      driveContent: <GoogleDriveStoragePanel onConnected={onConnected} />,
+      driveContent: (
+        <>
+          <NotaSyncStoragePanel onConnected={onConnected} />
+          <GoogleDriveStoragePanel onConnected={onConnected} />
+        </>
+      ),
     },
   };
 }

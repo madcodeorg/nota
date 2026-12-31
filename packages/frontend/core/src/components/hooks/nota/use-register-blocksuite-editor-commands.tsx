@@ -25,7 +25,7 @@ import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServiceOptional } from '@nota/infra';
 import { track } from '@nota/track';
 import { useSetAtom } from 'jotai';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useLayoutEffect } from 'react';
 
 import { pageHistoryModalAtom } from '../../../components/atoms/page-history';
 import { useBlockSuiteMetaHelper } from './use-block-suite-meta-helper';
@@ -100,7 +100,7 @@ export function useRegisterBlocksuiteEditorCommands(
 
   const openInAppService = useServiceOptional(OpenInAppService);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) {
       return;
     }

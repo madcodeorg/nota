@@ -461,7 +461,7 @@ export function setupMeetingPopup() {
 
     if (decision.action === 'auto-start') {
       pendingAutoStartKey = decision.key;
-      await startMeetingFromPopup();
+      await startMeetingFromPopup({ automatic: true });
       await popupManager.get('meeting').show();
       if (await waitForMeetingRecordingStart()) {
         persistMeetingTriggerDecision(decision.key, Date.now());

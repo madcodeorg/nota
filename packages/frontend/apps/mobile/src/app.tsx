@@ -14,7 +14,6 @@ import {
 import { PopupWindowProvider } from '@nota/core/modules/url';
 import { configureBrowserWorkbenchModule } from '@nota/core/modules/workbench';
 import { configureBrowserWorkspaceFlavours } from '@nota/core/modules/workspace-engine';
-import { getWorkerUrl } from '@nota/env/worker';
 import { Framework, FrameworkRoot, getCurrentStore } from '@nota/infra';
 import { OpClient } from '@nota/infra/op';
 import { StoreManagerClient } from '@nota/nbstore/worker/client';
@@ -22,16 +21,12 @@ import { setTelemetryTransport } from '@nota/track';
 import { Suspense } from 'react';
 import { RouterProvider } from 'react-router-dom';
 
-let storeManagerClient: StoreManagerClient;
+import { getOrCreateNbstoreWorker } from './nbstore-worker-boot';
 
-const workerUrl = getWorkerUrl('nbstore');
-if (window.SharedWorker) {
-  const worker = new SharedWorker(workerUrl, { name: 'nota-shared-worker' });
-  storeManagerClient = new StoreManagerClient(new OpClient(worker.port));
-} else {
-  const worker = new Worker(workerUrl);
-  storeManagerClient = new StoreManagerClient(new OpClient(worker));
-}
+const worker = getOrCreateNbstoreWorker();
+const storeManagerClient = new StoreManagerClient(
+  new OpClient('port' in worker ? worker.port : worker)
+);
 setTelemetryTransport(storeManagerClient.telemetry);
 window.addEventListener('beforeunload', () => {
   storeManagerClient.dispose();

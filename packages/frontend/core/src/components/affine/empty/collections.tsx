@@ -53,8 +53,7 @@ export const EmptyCollections = (props: UniversalEmptyProps) => {
     <EmptyLayout
       illustrationLight={collectionListLight}
       illustrationDark={collectionListDark}
-      title={t['com.affine.empty.collections.title']()}
-      description={t['com.affine.empty.collections.description']()}
+      title={t['com.affine.empty.collections.description']()}
       action={
         showAction ? (
           <ActionButton

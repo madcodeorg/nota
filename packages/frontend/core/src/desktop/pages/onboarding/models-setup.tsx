@@ -222,11 +222,14 @@ export function NotaModelsSetup({
     document.addEventListener('visibilitychange', whenVisible);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
-    const poll = async () => {
-      await refreshHealth();
-      if (!disposed) timer = setTimeout(() => void poll(), 2000);
+    const poll = () => {
+      refreshHealth()
+        .then(() => {
+          if (!disposed) timer = setTimeout(poll, 2000);
+        })
+        .catch(console.error);
     };
-    if (activeDownload) timer = setTimeout(() => void poll(), 2000);
+    if (activeDownload) timer = setTimeout(poll, 2000);
     return () => {
       disposed = true;
       clearTimeout(timer);
@@ -438,9 +441,6 @@ export function NotaModelsSetup({
 
   const actions = (model: Model | undefined, name?: string) => {
     if (!model) return null;
-    const downloading =
-      model.downloadStatus === 'queued' ||
-      model.downloadStatus === 'downloading';
     return (
       <div className={styles.actions}>
         {canDownloadLocalModel(model) ? (
@@ -449,7 +449,9 @@ export function NotaModelsSetup({
             className={styles.button}
             disabled={controlsDisabled}
             aria-label={`Download ${name ?? localModelName(model.id)}`}
-            onClick={() => void modelAction(model, 'download')}
+            onClick={() => {
+              modelAction(model, 'download').catch(console.error);
+            }}
           >
             {model.downloadStatus === 'error' ? 'Retry download' : 'Download'}
           </button>
@@ -461,13 +463,12 @@ export function NotaModelsSetup({
             className={styles.button}
             disabled={controlsDisabled}
             aria-label={`Check ${name ?? localModelName(model.id)}`}
-            onClick={() => void modelAction(model, 'probe')}
+            onClick={() => {
+              modelAction(model, 'probe').catch(console.error);
+            }}
           >
             Check model
           </button>
-        ) : null}
-        {downloading ? (
-          <span className={styles.detail}>You can continue setup later.</span>
         ) : null}
       </div>
     );
@@ -488,10 +489,9 @@ export function NotaModelsSetup({
       <div className={styles.box}>
         {showChat ? (
           <section className={styles.choice}>
-            <h3 className={styles.choiceTitle}>AI chat</h3>
-            <label className={styles.detail} htmlFor="nota-chat-provider">
-              Chat provider
-            </label>
+            <h3 className={styles.choiceTitle}>
+              <label htmlFor="nota-chat-provider">Chat provider</label>
+            </h3>
             <select
               id="nota-chat-provider"
               className={styles.select}
@@ -510,9 +510,8 @@ export function NotaModelsSetup({
             {chatProvider === 'chatgpt' ? (
               <>
                 <p className={styles.detail}>
-                  ChatGPT requires an eligible plan and an internet connection.
-                  Signing in does not change your saved provider. Save and
-                  continue to use this model.
+                  Requires internet and an eligible ChatGPT plan. Save to switch
+                  providers.
                 </p>
                 <ChatGPTConnection
                   compact
@@ -527,9 +526,6 @@ export function NotaModelsSetup({
               </>
             ) : (
               <>
-                <p className={styles.detail}>
-                  Used for Nota AI, note actions and meeting summaries.
-                </p>
                 <select
                   className={styles.select}
                   aria-label="Local chat model"
@@ -557,17 +553,17 @@ export function NotaModelsSetup({
                   ))}
                 </select>
                 {requirements(chat)}
-                <p className={styles.detail} role="status">
-                  {chat
-                    ? busy === `probe:${chat.id}`
-                      ? 'Checking model…'
-                      : busy === `download:${chat.id}`
-                        ? 'Starting download…'
-                        : localModelStatusLabel(chat, false)
-                    : chatId
-                      ? 'Current local model is managed outside this model list.'
-                      : 'Your current AI settings will be preserved.'}
-                </p>
+                {chatId ? (
+                  <p className={styles.detail} role="status">
+                    {chat
+                      ? busy === `probe:${chat.id}`
+                        ? 'Checking model…'
+                        : busy === `download:${chat.id}`
+                          ? 'Starting download…'
+                          : localModelStatusLabel(chat, false)
+                      : 'Current model managed separately.'}
+                  </p>
+                ) : null}
                 {chat && chatSelection?.reason ? (
                   <p className={styles.detail}>{chatSelection.reason}</p>
                 ) : null}
@@ -579,9 +575,6 @@ export function NotaModelsSetup({
         {showSpeech ? (
           <section className={styles.choice}>
             <h3 className={styles.choiceTitle}>Transcription model</h3>
-            <p className={styles.detail}>
-              Turns meeting recordings into text on your device.
-            </p>
             <select
               className={styles.select}
               aria-label="Transcription model"
@@ -639,9 +632,8 @@ export function NotaModelsSetup({
               After-meeting transcript (optional)
             </h3>
             <p className={styles.detail}>
-              Re-reads the recording when a meeting ends for a more accurate
-              final transcript. Uses about 2 GB more RAM while it runs, then
-              frees it. Live captions are unchanged.
+              Improves the final transcript after recording. Uses about 2 GB
+              more RAM while running.
             </p>
             {requirements(postMeetingModel)}
             <p className={styles.detail} role="status">
@@ -678,9 +670,10 @@ export function NotaModelsSetup({
             type="button"
             className={styles.subtle}
             disabled={loading || busy !== null}
-            onClick={() =>
-              settings ? void refreshHealth() : setReload(value => value + 1)
-            }
+            onClick={() => {
+              if (settings) refreshHealth().catch(console.error);
+              else setReload(value => value + 1);
+            }}
           >
             {loadError ? 'Retry model status' : 'Refresh status'}
           </button>
@@ -689,15 +682,13 @@ export function NotaModelsSetup({
           type="button"
           className={styles.primary}
           disabled={controlsDisabled || invalidSelection || !!loadError}
-          onClick={() => void save()}
+          onClick={() => {
+            save().catch(console.error);
+          }}
         >
           {busy === 'save' ? 'Saving…' : 'Save and continue'}
         </button>
       </div>
-      <p className={styles.caption}>
-        Recording access is requested when you record. You can change these
-        choices in Settings.
-      </p>
     </section>
   );
 }

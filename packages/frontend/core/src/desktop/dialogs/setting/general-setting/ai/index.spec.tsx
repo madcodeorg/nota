@@ -850,9 +850,7 @@ describe('AI settings panel', () => {
     expect(input.getAttribute('min')).toBe('1');
     expect(input.getAttribute('max')).toBe('50');
     expect(
-      screen.getByText(
-        'Allows 1–50 tool rounds, followed by a final answer if the limit is reached.'
-      )
+      screen.getByText('1–50 rounds before the final answer.')
     ).toBeTruthy();
     await act(async () => {
       fireEvent.change(input, { target: { value: '50' } });

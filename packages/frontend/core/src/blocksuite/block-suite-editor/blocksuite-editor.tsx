@@ -1,6 +1,5 @@
 import { appendParagraphCommand } from '@blocksuite/affine/blocks/paragraph';
 import type { DocTitle } from '@blocksuite/affine/fragments/doc-title';
-import { DisposableGroup } from '@blocksuite/affine/global/disposable';
 import { IS_LINUX } from '@blocksuite/affine/global/env';
 import type { DocMode, RootBlockModel } from '@blocksuite/affine/model';
 import { focusBlockEnd } from '@blocksuite/affine/shared/commands';
@@ -22,7 +21,14 @@ import { Slot } from '@radix-ui/react-slot';
 import { cssVar } from '@toeverything/theme';
 import clsx from 'clsx';
 import type { CSSProperties, HTMLAttributes } from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type { DefaultOpenProperty } from '../../components/properties';
 import { BlocksuiteDocEditor, BlocksuiteEdgelessEditor } from './lit-adaper';
@@ -41,6 +47,7 @@ export interface AffineEditorContainer extends HTMLElement {
 }
 
 export interface EditorProps extends HTMLAttributes<HTMLDivElement> {
+  active?: boolean;
   page: Store;
   mode: DocMode;
   shared?: boolean;
@@ -52,6 +59,7 @@ export interface EditorProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const BlockSuiteEditorImpl = ({
+  active = true,
   mode,
   page,
   className,
@@ -72,9 +80,13 @@ const BlockSuiteEditorImpl = ({
   const editorSetting = useService(EditorSettingService).editorSetting;
 
   const { enableMiddleClickPaste } = useLiveData(
-    editorSetting.settings$.selector(s => ({
-      enableMiddleClickPaste: s.enableMiddleClickPaste,
-    }))
+    useMemo(
+      () =>
+        editorSetting.settings$.selector(s => ({
+          enableMiddleClickPaste: s.enableMiddleClickPaste,
+        })),
+      [editorSetting]
+    )
   );
 
   /**
@@ -202,20 +214,31 @@ const BlockSuiteEditorImpl = ({
     return;
   }, [enableMiddleClickPaste]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = affineEditorContainerProxy;
+    const dispatcher = editor.std?.event;
+    if (!active) {
+      if (dispatcher) dispatcher.active = false;
+      return;
+    }
     globalThis.currentEditor = editor;
-    const disposableGroup = new DisposableGroup();
+    return () => {
+      if (dispatcher) dispatcher.active = false;
+      if (globalThis.currentEditor === editor) {
+        globalThis.currentEditor = undefined;
+      }
+    };
+  }, [active, affineEditorContainerProxy]);
+
+  useLayoutEffect(() => {
+    if (!onEditorReady) return;
+    const editor = affineEditorContainerProxy;
     let canceled = false;
+    let dispose: (() => void) | void;
 
     editor.updateComplete
       .then(() => {
-        if (onEditorReady && !canceled) {
-          const dispose = onEditorReady(editor);
-          if (dispose) {
-            disposableGroup.add(dispose);
-          }
-        }
+        if (!canceled && editor.isConnected) dispose = onEditorReady(editor);
       })
       .catch(error => {
         console.error('Error updating editor', error);
@@ -223,7 +246,7 @@ const BlockSuiteEditorImpl = ({
 
     return () => {
       canceled = true;
-      disposableGroup.dispose();
+      dispose?.();
     };
   }, [affineEditorContainerProxy, onEditorReady]);
 
@@ -253,6 +276,7 @@ const BlockSuiteEditorImpl = ({
         />
       ) : (
         <BlocksuiteEdgelessEditor
+          active={active}
           shared={shared}
           page={page}
           ref={edgelessRef}
@@ -262,20 +286,42 @@ const BlockSuiteEditorImpl = ({
   );
 };
 
+let edgelessTemplatesRegistered = false;
+
 export const BlockSuiteEditor = (props: EditorProps) => {
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !props.page.root);
   const [longerLoading, setLongerLoading] = useState(false);
+
+  // Load edgeless templates & stickers lazily only when entering edgeless mode.
+  useEffect(() => {
+    if (props.mode !== 'edgeless' || edgelessTemplatesRegistered) {
+      return;
+    }
+    edgelessTemplatesRegistered = true;
+    void import('./register-templates')
+      .then(({ registerTemplates }) => {
+        registerTemplates();
+      })
+      .catch(error => {
+        edgelessTemplatesRegistered = false;
+        console.error('Failed to register edgeless templates', error);
+      });
+  }, [props.mode]);
   // eslint-disable-next-line react-hooks/purity
   const [loadStartTime] = useState(Date.now());
   const workspaceService = useService(WorkspaceService);
 
   const editorSetting = useService(EditorSettingService).editorSetting;
   const settings = useLiveData(
-    editorSetting.settings$.selector(s => ({
-      fontFamily: s.fontFamily,
-      customFontFamily: s.customFontFamily,
-      fullWidthLayout: s.fullWidthLayout,
-    }))
+    useMemo(
+      () =>
+        editorSetting.settings$.selector(s => ({
+          fontFamily: s.fontFamily,
+          customFontFamily: s.customFontFamily,
+          fullWidthLayout: s.fullWidthLayout,
+        })),
+      [editorSetting]
+    )
   );
   const fontFamily = useMemo(() => {
     const activeFontKey =
@@ -295,11 +341,12 @@ export const BlockSuiteEditor = (props: EditorProps) => {
       : fontStyle.value;
   }, [props.fontStyleOverride, settings.customFontFamily, settings.fontFamily]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.page.root) {
       setIsLoading(false);
       return;
     }
+    setIsLoading(true);
 
     const disposable = props.page.slots.rootAdded.subscribe(() => {
       disposable.unsubscribe();
@@ -334,9 +381,11 @@ export const BlockSuiteEditor = (props: EditorProps) => {
   }, [isLoading, loadStartTime, props.page]);
 
   useEffect(() => {
+    const controller = new AbortController();
     workspaceService.workspace.engine.doc
-      .waitForDocLoaded(props.page.id)
+      .waitForDocLoaded(props.page.id, controller.signal)
       .then(() => {
+        if (controller.signal.aborted) return;
         track.doc.$.$.loadDoc({
           workspaceId: props.page.workspace.id,
           docId: props.page.id,
@@ -345,6 +394,7 @@ export const BlockSuiteEditor = (props: EditorProps) => {
         });
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         track.doc.$.$.loadDoc({
           workspaceId: props.page.workspace.id,
           docId: props.page.id,
@@ -352,6 +402,7 @@ export const BlockSuiteEditor = (props: EditorProps) => {
           success: false,
         });
       });
+    return () => controller.abort();
   }, [loadStartTime, props.page, workspaceService]);
 
   return (

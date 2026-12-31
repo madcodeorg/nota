@@ -14,11 +14,22 @@ import {
 export function useAIWorkspaceIndex() {
   const framework = useFramework();
   const workspaceService = useService(WorkspaceService);
-  const {
-    docCollection,
-    flavour,
-    id: workspaceId,
-  } = workspaceService.workspace;
+  const workspace = workspaceService.workspace;
+  const { docCollection, flavour, id: workspaceId } = workspace;
+
+  const readDocUpdate = useCallback(
+    async (docId: string) => {
+      const record = await workspace.engine.doc.storage.getDoc(docId);
+      return record?.bin ?? null;
+    },
+    [workspace]
+  );
+
+  const waitForDocLoaded = useCallback(
+    (docId: string, signal?: AbortSignal) =>
+      workspace.engine.doc.waitForDocLoaded(docId, signal),
+    [workspace]
+  );
 
   const accessForDocument = useCallback<WorkspaceContentAccessForDocument>(
     async ({ docId }) => {
@@ -50,9 +61,17 @@ export function useAIWorkspaceIndex() {
         onError: error => {
           console.warn('Failed to sync workspace content for AI search', error);
         },
+        readDocUpdate,
+        waitForDocLoaded,
         workspace: docCollection,
         workspaceId,
       }),
-    [accessForDocument, docCollection, workspaceId]
+    [
+      accessForDocument,
+      docCollection,
+      readDocUpdate,
+      waitForDocLoaded,
+      workspaceId,
+    ]
   );
 }

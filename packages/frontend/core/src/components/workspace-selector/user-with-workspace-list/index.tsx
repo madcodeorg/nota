@@ -13,7 +13,7 @@ import { ServerFeature } from '@nota/graphql';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService, useServiceOptional } from '@nota/infra';
 import { track } from '@nota/track';
-import { useCallback } from 'react';
+import { type ReactNode, useCallback } from 'react';
 
 import { AddWorkspace } from './add-workspace';
 import * as styles from './index.css';
@@ -55,6 +55,7 @@ export const SignInItem = () => {
 
 interface UserWithWorkspaceListProps {
   onEventEnd?: () => void;
+  menuActions?: ReactNode;
   onClickWorkspace?: (workspace: WorkspaceMetadata) => void;
   onCreatedWorkspace?: (payload: {
     metadata: WorkspaceMetadata;
@@ -65,6 +66,7 @@ interface UserWithWorkspaceListProps {
 
 export const UserWithWorkspaceList = ({
   onEventEnd,
+  menuActions,
   onClickWorkspace,
   onCreatedWorkspace,
   showEnableCloudButton,
@@ -161,6 +163,7 @@ export const UserWithWorkspaceList = ({
             {t['com.affine.workspaceList.importDocs']()}
           </MenuItem>
         ) : null}
+        {menuActions}
         <AddWorkspace
           onAddWorkspace={onAddWorkspace}
           onNewWorkspace={onNewWorkspace}

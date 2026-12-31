@@ -18,6 +18,12 @@ export const envBuildType = (process.env.BUILD_TYPE || REPLACE_ME_BUILD_ENV)
 
 export const overrideSession = process.env.BUILD_TYPE === 'internal';
 
+export function shouldStartHidden(args: string[]) {
+  return process.platform === 'darwin' && args.includes('--start-hidden');
+}
+
+export const startHidden = shouldStartHidden(process.argv);
+
 export const buildType = ReleaseTypeSchema.parse(envBuildType);
 
 export const mode = process.env.NODE_ENV;

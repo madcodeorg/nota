@@ -4,6 +4,7 @@ import {
   type IconButtonProps,
   useIsInsideModal,
 } from '@nota/component';
+import { useI18n } from '@nota/i18n';
 import { useService } from '@nota/infra';
 import { useCallback, useEffect, useMemo } from 'react';
 
@@ -25,6 +26,7 @@ export const NavigationBackButton = ({
 }: NavigationBackButtonProps) => {
   const navigationGesture = useService(NavigationGestureService);
   const isInsideModal = useIsInsideModal();
+  const t = useI18n();
 
   const handleRouteBack = useCallback(() => {
     backAction ? backAction() : history.back();
@@ -51,6 +53,11 @@ export const NavigationBackButton = ({
       style={style}
       onClick={handleRouteBack}
       icon={icon ?? (isInsideModal ? <CloseIcon /> : <ArrowLeftSmallIcon />)}
+      aria-label={
+        isInsideModal
+          ? t['com.affine.peek-view-controls.close']()
+          : t['com.affine.backButton']()
+      }
       data-testid="page-header-back"
       {...otherProps}
     />

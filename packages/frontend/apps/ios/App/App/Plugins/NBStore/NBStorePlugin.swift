@@ -12,6 +12,11 @@ public class NbStorePlugin: CAPPlugin, CAPBridgedPlugin {
     CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "setSpaceId", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "pushUpdate", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "createDocHistory", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "listDocHistories", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "getDocHistory", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "deleteDocHistory", returnType: CAPPluginReturnPromise),
+    CAPPluginMethod(name: "pushUpdateForRollback", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "getDocSnapshot", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "setDocSnapshot", returnType: CAPPluginReturnPromise),
     CAPPluginMethod(name: "getDocUpdates", returnType: CAPPluginReturnPromise),
@@ -109,6 +114,72 @@ public class NbStorePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve(["timestamp": timestamp])
       } catch {
         call.reject("Failed to push update, \(error)", nil, error)
+      }
+    }
+  }
+
+  @objc func createDocHistory(_ call: CAPPluginCall) {
+    Task {
+      do {
+        let id = try call.getStringEnsure("id")
+        let docId = try call.getStringEnsure("docId")
+        let record = DocRecord(docId: docId, bin: try call.getStringEnsure("bin"), timestamp: Int64(try call.getIntEnsure("timestamp")))
+        try await docStoragePool.createDocHistory(universalId: id, snapshot: record)
+        call.resolve()
+      } catch {
+        call.reject("Failed to access local page history", nil, error)
+      }
+    }
+  }
+
+  @objc func listDocHistories(_ call: CAPPluginCall) {
+    Task {
+      do {
+        let id = try call.getStringEnsure("id")
+        let docId = try call.getStringEnsure("docId")
+        let rows = try await docStoragePool.listDocHistories(universalId: id, docId: docId, before: call.getInt("before").map { Int64($0) }, limit: UInt32(clamping: try call.getIntEnsure("limit")))
+        call.resolve(["timestamps": rows.map { $0.timestamp }])
+      } catch {
+        call.reject("Failed to access local page history", nil, error)
+      }
+    }
+  }
+
+  @objc func getDocHistory(_ call: CAPPluginCall) {
+    Task {
+      do {
+        let id = try call.getStringEnsure("id")
+        let docId = try call.getStringEnsure("docId")
+        let bins = try await docStoragePool.getDocHistory(universalId: id, docId: docId, timestamp: Int64(try call.getIntEnsure("timestamp")))
+        call.resolve(["bins": bins])
+      } catch {
+        call.reject("Failed to access local page history", nil, error)
+      }
+    }
+  }
+
+  @objc func deleteDocHistory(_ call: CAPPluginCall) {
+    Task {
+      do {
+        let id = try call.getStringEnsure("id")
+        let docId = try call.getStringEnsure("docId")
+        try await docStoragePool.deleteDocHistory(universalId: id, docId: docId, timestamp: Int64(try call.getIntEnsure("timestamp")))
+        call.resolve()
+      } catch {
+        call.reject("Failed to access local page history", nil, error)
+      }
+    }
+  }
+
+  @objc func pushUpdateForRollback(_ call: CAPPluginCall) {
+    Task {
+      do {
+        let id = try call.getStringEnsure("id")
+        let docId = try call.getStringEnsure("docId")
+        let timestamp = try await docStoragePool.pushUpdateForRollback(universalId: id, docId: docId, update: try call.getStringEnsure("bin"), expected: Int64(try call.getIntEnsure("timestamp")))
+        call.resolve(["timestamp": timestamp])
+      } catch {
+        call.reject("Failed to access local page history", nil, error)
       }
     }
   }

@@ -9,12 +9,13 @@ import {
   DocExplorerContext,
 } from '@nota/core/components/explorer/context';
 import { DocsExplorer } from '@nota/core/components/explorer/docs-view/docs-list';
-import { PageHeader } from '@nota/core/mobile/components';
 import { Page } from '@nota/core/mobile/components/page';
+import { PageHeader } from '@nota/core/mobile/components/page-header';
 import type { Collection } from '@nota/core/modules/collection';
 import { useLiveData } from '@nota/infra';
 import { useEffect, useState } from 'react';
 
+import { useDocTouchStart } from '../../../utils/preload-doc';
 import * as styles from './detail.css';
 
 export const DetailHeader = ({ collection }: { collection: Collection }) => {
@@ -41,6 +42,7 @@ const CollectionDocs = ({ collection }: { collection: Collection }) => {
     })
   );
   const groups = useLiveData(explorerContextValue.groups$);
+
   const isEmpty =
     groups.length === 0 ||
     (groups.length && groups.every(group => !group.items.length));
@@ -81,10 +83,14 @@ export const CollectionDetail = ({
 }: {
   collection: Collection;
 }) => {
+  const onTouchStart = useDocTouchStart();
   const info = useLiveData(collection.info$);
   if (info.allowList.length === 0 && info.rules.filters.length === 0) {
     return (
-      <Page header={<DetailHeader collection={collection} />}>
+      <Page
+        onTouchStartCapture={onTouchStart}
+        header={<DetailHeader collection={collection} />}
+      >
         <div style={{ flexGrow: 1 }}>
           <EmptyCollectionDetail collection={collection} absoluteCenter />
         </div>
@@ -93,7 +99,10 @@ export const CollectionDetail = ({
   }
 
   return (
-    <Page header={<DetailHeader collection={collection} />}>
+    <Page
+      onTouchStartCapture={onTouchStart}
+      header={<DetailHeader collection={collection} />}
+    >
       <CollectionDocs collection={collection} />
     </Page>
   );

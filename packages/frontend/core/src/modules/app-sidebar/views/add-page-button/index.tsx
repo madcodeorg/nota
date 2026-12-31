@@ -14,15 +14,14 @@ import { useI18n } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
 import track from '@nota/track';
 import {
-  IconChevronDown,
   IconFileDescription,
   IconFileText,
-  IconPlus,
   IconShape2,
 } from '@tabler/icons-react';
 import clsx from 'clsx';
 import type React from 'react';
 import { type MouseEvent, useCallback } from 'react';
+import { LuSquarePen } from 'react-icons/lu';
 
 import * as styles from './index.css';
 
@@ -64,6 +63,7 @@ const useNewDoc = () => {
 interface AddPageButtonProps {
   className?: string;
   style?: React.CSSProperties;
+  children?: React.ReactNode;
 }
 
 const sideBottom = { side: 'bottom' as const };
@@ -80,7 +80,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   );
 }
 
-function AddPageWithAsk({ className, style }: AddPageButtonProps) {
+function AddPageWithAsk({ className, style, children }: AddPageButtonProps) {
   const t = useI18n();
   const createDoc = useNewDoc();
   const workbench = useService(WorkbenchService).workbench;
@@ -150,23 +150,27 @@ function AddPageWithAsk({ className, style }: AddPageButtonProps) {
         </>
       }
     >
-      <Button
-        tooltip={t['New Page']()}
-        tooltipOptions={sideBottom}
-        data-testid="sidebar-new-page-with-ask-button"
-        className={clsx([styles.withAskRoot, className])}
-        style={style}
-      >
-        <div className={styles.withAskContent}>
-          <IconPlus size={18} stroke={2.1} />
-          <IconChevronDown size={14} stroke={2.1} />
-        </div>
-      </Button>
+      {children ? (
+        <button type="button" className={className} style={style}>
+          {children}
+        </button>
+      ) : (
+        <Button
+          aria-label="New note"
+          tooltip={t['New Page']()}
+          tooltipOptions={sideBottom}
+          data-testid="sidebar-new-page-with-ask-button"
+          className={clsx([styles.withAskRoot, className])}
+          style={style}
+        >
+          <LuSquarePen size={18} aria-hidden />
+        </Button>
+      )}
     </Menu>
   );
 }
 
-function AddPageWithoutAsk({ className, style }: AddPageButtonProps) {
+function AddPageWithoutAsk({ className, style, children }: AddPageButtonProps) {
   const createDoc = useNewDoc();
 
   const onClickNewPage = useCallback(
@@ -179,8 +183,23 @@ function AddPageWithoutAsk({ className, style }: AddPageButtonProps) {
 
   const t = useI18n();
 
+  if (children) {
+    return (
+      <button
+        type="button"
+        className={className}
+        style={style}
+        onClick={onClickNewPage}
+        onAuxClick={onClickNewPage}
+      >
+        {children}
+      </button>
+    );
+  }
+
   return (
     <IconButton
+      aria-label="New note"
       tooltip={t['New Page']()}
       tooltipOptions={sideBottom}
       data-testid="sidebar-new-page-button"
@@ -190,7 +209,7 @@ function AddPageWithoutAsk({ className, style }: AddPageButtonProps) {
       onClick={onClickNewPage}
       onAuxClick={onClickNewPage}
     >
-      <IconPlus size={18} stroke={2.1} />
+      <LuSquarePen size={18} aria-hidden />
     </IconButton>
   );
 }

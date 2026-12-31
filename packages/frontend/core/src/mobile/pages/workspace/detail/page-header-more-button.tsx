@@ -16,8 +16,6 @@ import {
 import { useFavorite } from '@nota/core/blocksuite/block-suite-header/favorite';
 import { Guard, useGuard } from '@nota/core/components/guard';
 import { IsFavoriteIcon } from '@nota/core/components/pure/icons';
-import { DocInfoSheet } from '@nota/core/mobile/components';
-import { MobileTocMenu } from '@nota/core/mobile/components/toc-menu';
 import { DocService } from '@nota/core/modules/doc';
 import { EditorService } from '@nota/core/modules/editor';
 import { ViewService } from '@nota/core/modules/workbench/services/view';
@@ -25,14 +23,32 @@ import { preventDefault } from '@nota/core/utils';
 import { useI18n } from '@nota/i18n';
 import { useLiveData, useService } from '@nota/infra';
 import { track } from '@nota/track';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import { JournalConflictsMenuItem } from './menu/journal-conflicts';
 import { JournalTodayActivityMenuItem } from './menu/journal-today-activity';
 import { EditorModeSwitch } from './menu/mode-switch';
 import * as styles from './page-header-more-button.css';
 
-export const PageHeaderMenuButton = () => {
+const DocInfoSheet = lazy(() =>
+  import('@nota/core/mobile/components/doc-info').then(m => ({
+    default: m.DocInfoSheet,
+  }))
+);
+const MobileTocMenu = lazy(() =>
+  import('@nota/core/mobile/components/toc-menu').then(m => ({
+    default: m.MobileTocMenu,
+  }))
+);
+
+const PageHeaderMenuItems = () => {
   const t = useI18n();
 
   const doc = useService(DocService).doc;
@@ -41,13 +57,6 @@ export const PageHeaderMenuButton = () => {
 
   const editorService = useService(EditorService);
   const editorContainer = useLiveData(editorService.editor.editorContainer$);
-
-  const [open, setOpen] = useState(false);
-  const location = useLiveData(useService(ViewService).view.location$);
-
-  const isInTrash = useLiveData(
-    editorService.editor.doc.meta$.map(meta => meta.trash)
-  );
   const primaryMode = useLiveData(editorService.editor.doc.primaryMode$);
   const title = useLiveData(editorService.editor.doc.title$);
 
@@ -73,18 +82,6 @@ export const PageHeaderMenuButton = () => {
           : t['com.affine.toastMessage.defaultMode.page.message'](),
     });
   }, [primaryMode, editorService, t]);
-
-  const handleMenuOpenChange = useCallback((open: boolean) => {
-    if (open) {
-      track.$.header.docOptions.open();
-    }
-    setOpen(open);
-  }, []);
-
-  useEffect(() => {
-    // when the location is changed, close the menu
-    handleMenuOpenChange(false);
-  }, [handleMenuOpenChange, location.pathname]);
 
   const handleToggleFavorite = useCallback(() => {
     track.$.header.docOptions.toggleFavorite();
@@ -117,7 +114,7 @@ export const PageHeaderMenuButton = () => {
     });
   }, [doc, openConfirmModal, t]);
 
-  const EditMenu = (
+  return (
     <>
       <EditorModeSwitch />
       <JournalTodayActivityMenuItem suffix={<MenuSeparator />} />
@@ -147,7 +144,11 @@ export const PageHeaderMenuButton = () => {
           onClick: preventDefault,
         }}
         title={title ?? t['unnamed']()}
-        items={<DocInfoSheet docId={docId} />}
+        items={
+          <Suspense fallback={null}>
+            <DocInfoSheet docId={docId} />
+          </Suspense>
+        }
       >
         <span>{t['com.affine.page-properties.page-info.view']()}</span>
       </MenuSub>
@@ -155,7 +156,9 @@ export const PageHeaderMenuButton = () => {
         title={t['com.affine.header.menu.toc']()}
         items={
           <div className={styles.outlinePanel}>
-            <MobileTocMenu editor={editorContainer?.host ?? null} />
+            <Suspense fallback={null}>
+              <MobileTocMenu editor={editorContainer?.host ?? null} />
+            </Suspense>
           </div>
         }
       >
@@ -178,12 +181,38 @@ export const PageHeaderMenuButton = () => {
       </Guard>
     </>
   );
+};
+
+export const PageHeaderMenuButton = () => {
+  const editorService = useService(EditorService);
+  const [open, setOpen] = useState(false);
+  const location = useLiveData(useService(ViewService).view.location$);
+
+  const isInTrash = useLiveData(
+    useMemo(
+      () => editorService.editor.doc.meta$.map(meta => meta.trash),
+      [editorService]
+    )
+  );
+
+  const handleMenuOpenChange = useCallback((nextOpen: boolean) => {
+    if (nextOpen) {
+      track.$.header.docOptions.open();
+    }
+    setOpen(nextOpen);
+  }, []);
+
+  useEffect(() => {
+    // when the location is changed, close the menu
+    handleMenuOpenChange(false);
+  }, [handleMenuOpenChange, location.pathname]);
+
   if (isInTrash) {
     return null;
   }
   return (
     <MobileMenu
-      items={EditMenu}
+      items={open ? <PageHeaderMenuItems /> : null}
       contentOptions={{
         align: 'center',
       }}
@@ -194,6 +223,7 @@ export const PageHeaderMenuButton = () => {
     >
       <IconButton
         size={24}
+        aria-label="Page options"
         data-testid="detail-page-header-more-button"
         className={styles.iconButton}
       >

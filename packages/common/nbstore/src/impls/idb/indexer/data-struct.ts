@@ -34,6 +34,11 @@ export type DataStructROTransaction = IDBPTransaction<
   'readonly' | 'readwrite'
 >;
 
+export type IndexerWrite =
+  | { type: 'deleteByQuery'; query: Query<any> }
+  | { type: 'delete'; id: string }
+  | { type: 'insert' | 'update'; document: IndexerDocument };
+
 let debugMarkCount = 0;
 
 export class DataStruct {
@@ -219,23 +224,18 @@ export class DataStruct {
   async batchWrite(
     trx: DataStructRWTransaction,
     table: keyof IndexerSchema,
-    deleteByQueries: Query<any>[],
-    deletes: string[],
-    inserts: IndexerDocument<any>[],
-    updates: IndexerDocument<any>[]
+    writes: IndexerWrite[]
   ) {
     using _ = await this.measure(`batchWrite`);
-    for (const query of deleteByQueries) {
-      await this.deleteByQuery(trx, table, query);
-    }
-    for (const del of deletes) {
-      await this.delete(trx, table, del);
-    }
-    for (const inst of inserts) {
-      await this.insert(trx, table, inst);
-    }
-    for (const update of updates) {
-      await this.update(trx, table, update);
+    // Replay in order so a later page replacement can delete earlier inserts.
+    for (const write of writes) {
+      if (write.type === 'deleteByQuery') {
+        await this.deleteByQuery(trx, table, write.query);
+      } else if (write.type === 'delete') {
+        await this.delete(trx, table, write.id);
+      } else {
+        await this[write.type](trx, table, write.document);
+      }
     }
   }
 

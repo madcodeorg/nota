@@ -88,7 +88,7 @@ export const LocalHistoryStoragePanel = () => {
             openConfirmModal({
               title: 'Delete local history and removed files?',
               description:
-                'This permanently deletes all saved page versions in this workspace on this device and reclaims removed files no longer used by current pages. Current pages and their active files stay. Cleanup stops if Nota cannot safely check a page. Save a recovery backup first if you need these older versions.',
+                'This permanently deletes saved versions and unused files for this workspace on this device. Current pages and their active files stay. Back up any versions you need first.',
               confirmText: 'Delete history and removed files',
               onConfirm: clear,
             })
@@ -98,9 +98,8 @@ export const LocalHistoryStoragePanel = () => {
         </Button>
       </SettingRow>
       <p>
-        Removed files stay available while history exists. Clearing history
-        checks current pages before reclaiming unused files. The workspace file
-        may keep its size. Editing creates new versions again.
+        Nota checks current pages before deleting unused files. The workspace
+        file may stay the same size.
       </p>
       {error ? <p role="alert">{error}</p> : null}
     </>

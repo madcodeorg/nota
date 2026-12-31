@@ -42,10 +42,14 @@ vi.mock('@nota/core/modules/dialogs', () => ({
 vi.mock('@nota/core/modules/google-auth', () => ({
   GoogleAuthService: class GoogleAuthService {},
 }));
+vi.mock('../../dialogs/setting/workspace-setting/storage/nota-sync', () => ({
+  NotaSyncStoragePanel: () => null,
+}));
 vi.mock('@nota/core/modules/workspace/services/transform', () => ({
   WorkspaceTransformService: class WorkspaceTransformService {},
 }));
 vi.mock('@nota/core/modules/workspace-engine/impls/google-drive', () => ({
+  lockedDriveWorkspaces: () => [],
   getGoogleDriveWorkspaceOwner: () => mocks.owner,
   isGoogleDriveWorkspaceSyncPaused: () => mocks.paused,
   setGoogleDriveWorkspaceSyncPaused: mocks.setPaused,
@@ -72,6 +76,7 @@ vi.mock('@nota/infra', () => ({
       };
     if (service.name === 'GoogleAuthService')
       return {
+        configured: true,
         connect: mocks.connect,
         session: {
           userInfo$: {
@@ -141,20 +146,10 @@ vi.mock('./setup-panel', () => ({
     onChatAction,
   }: {
     step:
-      | 'models'
-      | 'drive'
-      | 'transcription'
-      | 'chat'
-      | 'permissions'
-      | 'import';
+      'models' | 'drive' | 'transcription' | 'chat' | 'permissions' | 'import';
     onStepChange: (
       step:
-        | 'models'
-        | 'drive'
-        | 'transcription'
-        | 'chat'
-        | 'permissions'
-        | 'import'
+        'models' | 'drive' | 'transcription' | 'chat' | 'permissions' | 'import'
     ) => void;
     onFinish: () => void;
     driveContent: ReactNode;
@@ -170,18 +165,40 @@ vi.mock('./setup-panel', () => ({
       <h2>{step}</h2>
       {step === 'models' ? (
         <>
-          <button onClick={() => void onChatSelected('chosen-model')}>
+          <button
+            onClick={() =>
+              void onChatSelected('chosen-model').catch(error => {
+                throw error;
+              })
+            }
+          >
             Save chat choice
           </button>
           <button
-            onClick={() => void onChatSelected('account-model', 'chatgpt')}
+            onClick={() =>
+              void onChatSelected('account-model', 'chatgpt').catch(error => {
+                throw error;
+              })
+            }
           >
             Save ChatGPT choice
           </button>
-          <button onClick={() => void onChatAction('chosen-model', 'download')}>
+          <button
+            onClick={() =>
+              void onChatAction('chosen-model', 'download').catch(error => {
+                throw error;
+              })
+            }
+          >
             Download chat model
           </button>
-          <button onClick={() => void onChatAction('chosen-model', 'probe')}>
+          <button
+            onClick={() =>
+              void onChatAction('chosen-model', 'probe').catch(error => {
+                throw error;
+              })
+            }
+          >
             Probe chat model
           </button>
         </>

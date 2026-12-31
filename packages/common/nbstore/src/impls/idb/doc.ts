@@ -194,19 +194,27 @@ export class IndexedDBDocStorage extends HistoricalDocStorage<IDBConnectionOptio
     return { docId: update.docId, timestamp };
   }
 
-  protected override async getDocSnapshot(docId: string) {
-    const trx = this.db.transaction('snapshots', 'readonly');
-    const record = await trx.store.get(docId);
-
-    if (!record) {
-      return null;
-    }
-
+  protected override async getDocSnapshotAndUpdates(docId: string) {
+    const trx = this.db.transaction(['snapshots', 'updates'], 'readonly');
+    const [record, updates] = await Promise.all([
+      trx.objectStore('snapshots').get(docId),
+      trx.objectStore('updates').index('docId').getAll(docId),
+      trx.done,
+    ]);
     return {
-      docId,
-      bin: record.bin,
-      timestamp: record.updatedAt,
+      snapshot: record
+        ? { docId, bin: record.bin, timestamp: record.updatedAt }
+        : null,
+      updates: updates.map(update => ({
+        docId,
+        bin: update.bin,
+        timestamp: update.createdAt,
+      })),
     };
+  }
+
+  protected override async getDocSnapshot(docId: string) {
+    return (await this.getDocSnapshotAndUpdates(docId)).snapshot;
   }
 
   override async deleteDoc(docId: string) {
@@ -251,23 +259,51 @@ export class IndexedDBDocStorage extends HistoricalDocStorage<IDBConnectionOptio
     return (await trx.store.get(docId)) ?? null;
   }
 
+  protected override async persistMergedSnapshot(
+    merged: DocRecord,
+    previous: DocRecord | null,
+    updates: DocRecord[]
+  ) {
+    await this.setDocSnapshot(merged, previous, updates);
+  }
+
   protected override async setDocSnapshot(
-    snapshot: DocRecord
+    snapshot: DocRecord,
+    previous: DocRecord | null,
+    updates: DocRecord[] = []
   ): Promise<boolean> {
-    const trx = this.db.transaction('snapshots', 'readwrite');
-    const record = await trx.store.get(snapshot.docId);
-
-    if (!record || record.updatedAt < snapshot.timestamp) {
-      await trx.store.put({
-        docId: snapshot.docId,
-        bin: snapshot.bin,
-        createdAt: record?.createdAt ?? snapshot.timestamp,
-        updatedAt: snapshot.timestamp,
-      });
+    const { docId, timestamp, bin } = snapshot;
+    const trx = this.db.transaction(['snapshots', 'updates'], 'readwrite');
+    void trx.done.catch(() => {});
+    const snapshots = trx.objectStore('snapshots');
+    const pending = trx.objectStore('updates');
+    const [record, inputs] = await Promise.all([
+      snapshots.get(docId),
+      Promise.all(
+        updates.map(update => pending.get([docId, update.timestamp]))
+      ),
+    ]);
+    if (
+      record?.updatedAt.getTime() !== previous?.timestamp.getTime() ||
+      (record &&
+        previous &&
+        (record.updatedAt > timestamp ||
+          !sameBytes(record.bin, previous.bin))) ||
+      inputs.some((input, i) => !input || !sameBytes(input.bin, updates[i].bin))
+    ) {
+      await trx.done;
+      return false;
     }
-
-    trx.commit();
-    await trx.done;
+    await Promise.all([
+      snapshots.put({
+        docId,
+        bin,
+        createdAt: record?.createdAt ?? timestamp,
+        updatedAt: timestamp,
+      }),
+      ...updates.map(update => pending.delete([docId, update.timestamp])),
+      trx.done,
+    ]);
     return true;
   }
 
@@ -415,14 +451,7 @@ export class IndexedDBDocStorage extends HistoricalDocStorage<IDBConnectionOptio
   }
 
   protected override async getDocUpdates(docId: string): Promise<DocRecord[]> {
-    const trx = this.db.transaction('updates', 'readonly');
-    const updates = await trx.store.index('docId').getAll(docId);
-
-    return updates.map(update => ({
-      docId,
-      bin: update.bin,
-      timestamp: update.createdAt,
-    }));
+    return (await this.getDocSnapshotAndUpdates(docId)).updates;
   }
 
   protected override async markUpdatesMerged(

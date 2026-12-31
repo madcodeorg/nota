@@ -51,8 +51,7 @@ export const EmptyDocs = ({
     <EmptyLayout
       illustrationLight={docsIllustrationLight}
       illustrationDark={docsIllustrationDark}
-      title={t['com.affine.empty.docs.title']()}
-      description={
+      title={
         type === 'trash'
           ? t['com.affine.empty.docs.trash-description']()
           : t['com.affine.empty.docs.all-description']()

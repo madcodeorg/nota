@@ -24,7 +24,7 @@ async function exportDoc(doc: Store) {
     snapshot,
     assets: job.assetsManager,
   });
-  download(file.blob, file.fileName);
+  return download(file.blob, file.fileName);
 }
 
 export const PdfTransformer = {

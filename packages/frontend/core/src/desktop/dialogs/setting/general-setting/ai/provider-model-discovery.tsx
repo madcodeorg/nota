@@ -65,9 +65,14 @@ export function ProviderModelDiscovery({
     <>
       <SettingRow
         name="Provider catalog"
-        desc="Uses saved credentials. Save changes before discovery. A listed model does not verify generation or tool support."
+        desc="Uses saved credentials. Generation and tool support are unverified."
       >
-        <Button disabled={disabled || busy} onClick={() => void discover()}>
+        <Button
+          disabled={disabled || busy}
+          onClick={() => {
+            discover().catch(console.error);
+          }}
+        >
           {busy ? 'Loading models…' : 'Discover models'}
         </Button>
       </SettingRow>

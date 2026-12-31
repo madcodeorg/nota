@@ -12,42 +12,32 @@ export class DocRecordList extends Entity {
 
   private readonly pool = new Map<string, DocRecord>();
 
-  public readonly docsMap$ = LiveData.from<Map<string, DocRecord>>(
-    this.store.watchDocIds().pipe(
-      map(
-        ids =>
-          new Map(
-            ids.map(id => {
-              const exists = this.pool.get(id);
-              if (exists) {
-                return [id, exists];
-              }
-              const record = this.framework.createEntity(DocRecord, { id });
-              this.pool.set(id, record);
-              return [id, record];
-            })
-          )
-      )
-    ),
-    new Map()
+  private getRecord(id: string) {
+    let record = this.pool.get(id);
+    if (!record) {
+      record = this.framework.createEntity(DocRecord, { id });
+      this.pool.set(id, record);
+    }
+    return record;
+  }
+
+  // Opening one note only needs membership and its own record. Keep the
+  // complete record list lazy for consumers that actually enumerate it.
+  private readonly ids$ = LiveData.from(
+    this.store.watchDocIds().pipe(map(ids => new Set(ids))),
+    new Set<string>()
+  );
+
+  public readonly docsMap$ = this.ids$.map(
+    ids => new Map(Array.from(ids, id => [id, this.getRecord(id)] as const))
   );
 
   public readonly docs$ = this.docsMap$.selector(d => Array.from(d.values()));
 
   public readonly trashDocs$ = LiveData.from<DocRecord[]>(
-    this.store.watchTrashDocIds().pipe(
-      map(ids =>
-        ids.map(id => {
-          const exists = this.pool.get(id);
-          if (exists) {
-            return exists;
-          }
-          const record = this.framework.createEntity(DocRecord, { id });
-          this.pool.set(id, record);
-          return record;
-        })
-      )
-    ),
+    this.store
+      .watchTrashDocIds()
+      .pipe(map(ids => ids.map(id => this.getRecord(id)))),
     []
   );
 
@@ -62,7 +52,9 @@ export class DocRecordList extends Entity {
   );
 
   public doc$(id: string) {
-    return this.docsMap$.selector(map => map.get(id));
+    return this.ids$
+      .map(ids => (ids.has(id) ? this.getRecord(id) : undefined))
+      .distinctUntilChanged();
   }
 
   public setPrimaryMode(id: string, mode: DocMode) {

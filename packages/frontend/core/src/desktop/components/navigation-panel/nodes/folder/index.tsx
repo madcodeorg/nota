@@ -24,6 +24,7 @@ import { useLiveData, useService, useServices } from '@nota/infra';
 import { track } from '@nota/track';
 import { difference } from 'lodash-es';
 import { useCallback, useMemo, useState } from 'react';
+import { LuFolder, LuFolderOpen } from 'react-icons/lu';
 import {
   RiAddFill,
   RiArchiveStackFill,
@@ -32,7 +33,6 @@ import {
   RiFileTextFill,
   RiFolder3Fill,
   RiFolderForbidFill,
-  RiFolderOpenFill,
   RiPriceTag3Fill,
 } from 'react-icons/ri';
 
@@ -192,9 +192,17 @@ const NavigationPanelFolderIcon: NavigationPanelTreeNodeIcon = ({
 }) => {
   const FolderIcon =
     !collapsed || (!!draggedOver && treeInstruction?.type === 'make-child')
-      ? RiFolderOpenFill
-      : RiFolder3Fill;
-  return <FolderIcon className={className} size={18} />;
+      ? LuFolderOpen
+      : LuFolder;
+  return (
+    <FolderIcon
+      className={className}
+      size={18}
+      strokeWidth={1.8}
+      color="#b2823b"
+      fill="rgba(178,130,59,0.11)"
+    />
+  );
 };
 
 const NavigationPanelFolderNodeFolder = ({
@@ -860,7 +868,12 @@ const NavigationPanelFolderDocNode = ({
     () => [...(parentPath ?? []), `doc-node-${node.id}`],
     [parentPath, node.id]
   );
-  const collapsed = useLiveData(navigationPanelService.collapsed$(path));
+  const collapsed = useLiveData(
+    useMemo(
+      () => navigationPanelService.collapsed$(path),
+      [navigationPanelService, path]
+    )
+  );
   const setCollapsed = useCallback(
     (value: boolean) => {
       navigationPanelService.setCollapsed(path, value);
@@ -868,9 +881,16 @@ const NavigationPanelFolderDocNode = ({
     [navigationPanelService, path]
   );
 
-  const active =
-    useLiveData(globalContextService.globalContext.docId.$) === docId;
-  const docRecord = useLiveData(docsService.list.doc$(docId));
+  const active = useLiveData(
+    useMemo(
+      () =>
+        globalContextService.globalContext.docId.$.selector(id => id === docId),
+      [globalContextService, docId]
+    )
+  );
+  const docRecord = useLiveData(
+    useMemo(() => docsService.list.doc$(docId), [docsService, docId])
+  );
   const docTitle = useLiveData(docRecord?.title$);
   const isInTrash = useLiveData(docRecord?.trash$);
   const enableEmojiIcon = useLiveData(

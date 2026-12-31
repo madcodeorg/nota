@@ -2,14 +2,14 @@ use super::*;
 
 #[uniffi::export(async_runtime = "tokio")]
 impl DocStoragePool {
-  pub async fn crawl_doc_data(&self, universal_id: String, doc_id: String) -> Result<CrawlResult> {
-    let result = self
-      .inner
-      .get(universal_id.clone())
-      .await?
-      .crawl_doc_data(&doc_id)
-      .await?;
-    Ok(result.into())
+  pub async fn crawl_doc_data(&self, universal_id: String, _doc_id: String) -> Result<CrawlResult> {
+    let _ = self.inner.get(universal_id).await?;
+    // Native doc binary parsing was removed in favor of nbstore's JS Yjs crawler fallback.
+    Ok(CrawlResult {
+      blocks: Vec::new(),
+      title: String::new(),
+      summary: String::new(),
+    })
   }
 
   pub async fn fts_add_document(

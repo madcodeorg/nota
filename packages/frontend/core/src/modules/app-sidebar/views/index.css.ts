@@ -77,7 +77,7 @@ export const navStyle = style({
   display: 'flex',
   flexDirection: 'column',
   opacity: 1,
-  transition: 'opacity 160ms ease 100ms',
+  transition: 'opacity 120ms ease',
   selectors: {
     [`${navWrapperStyle}[data-open="false"] &`]: {
       opacity: 0,
@@ -86,7 +86,7 @@ export const navStyle = style({
     },
     [`${navWrapperStyle}[data-open="true"][data-is-floating="true"] &`]: {
       opacity: 1,
-      transition: 'opacity 140ms ease 40ms',
+      transition: 'opacity 100ms ease',
     },
   },
 });

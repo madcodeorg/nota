@@ -16,9 +16,12 @@ const mocks = vi.hoisted(() => ({
   owner: undefined as string | undefined,
   paused: false,
   setPaused: vi.fn(),
+  configured: true,
   connect: vi.fn(),
   disconnect: vi.fn(),
   toDrive: vi.fn(),
+  locked: vi.fn(),
+  unlock: vi.fn(),
   toLocal: vi.fn(),
   jump: vi.fn(),
 }));
@@ -33,6 +36,8 @@ vi.mock('@nota/core/modules/workspace/services/transform', () => ({
 }));
 vi.mock('@nota/core/modules/workspace-engine/impls/google-drive', () => ({
   getGoogleDriveWorkspaceOwner: () => mocks.owner,
+  lockedDriveWorkspaces: mocks.locked,
+  unlockGoogleDriveWorkspace: mocks.unlock,
   isGoogleDriveWorkspaceSyncPaused: () => mocks.paused,
   setGoogleDriveWorkspaceSyncPaused: (...args: unknown[]) =>
     mocks.setPaused(...args),
@@ -51,6 +56,7 @@ vi.mock('@nota/infra', () => ({
             transformDriveToLocal: mocks.toLocal,
           }
         : {
+            configured: mocks.configured,
             connect: mocks.connect,
             disconnect: mocks.disconnect,
             session: {
@@ -62,6 +68,7 @@ vi.mock('@nota/infra', () => ({
             },
           },
 }));
+vi.mock('@nota/component/ui/modal', () => ({ Modal: () => null }));
 vi.mock('@nota/component/setting-components', () => ({
   SettingRow: ({
     name,
@@ -89,7 +96,9 @@ import { GoogleDriveStoragePanel } from './google-drive';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.configured = true;
   mocks.user = null;
+  mocks.locked.mockReturnValue([]);
   mocks.owner = undefined;
   mocks.paused = false;
   mocks.workspace = {
@@ -112,11 +121,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('optional Google Drive storage controls', () => {
-  test('connects explicitly and opens a verified synced copy while explaining that the original remains', async () => {
+  test('explains a missing Drive client before starting authentication', () => {
+    mocks.configured = false;
     render(<GoogleDriveStoragePanel />);
     expect(
-      screen.getByText(/Your original local workspace is retained/)
+      screen.getByText(/sign-in is unavailable in this build/)
     ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Connect Google Drive' })
+    );
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.toDrive).not.toHaveBeenCalled();
+  });
+
+  test('connects explicitly and opens a verified synced copy while explaining that the original remains', async () => {
+    render(<GoogleDriveStoragePanel />);
+    expect(screen.getByText(/The original stays on this device/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole('button', { name: 'Connect Google Drive' })
     );
@@ -272,4 +292,24 @@ describe('optional Google Drive storage controls', () => {
     expect(mocks.connect).not.toHaveBeenCalled();
     expect(mocks.disconnect).not.toHaveBeenCalled();
   });
+});
+
+test('a signed-in local user can unlock an existing encrypted Drive workspace without creating a copy', async () => {
+  mocks.user = { sub: 'owner' };
+  mocks.locked.mockReturnValue([{ id: 'gd1-unlocked', accountId: 'owner' }]);
+  render(<GoogleDriveStoragePanel />);
+  fireEvent.change(screen.getByLabelText(/Recovery code for workspace/), {
+    target: { value: 'TEST-CODE' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Unlock workspace' }));
+  await waitFor(() =>
+    expect(mocks.jump).toHaveBeenCalledWith('gd1-unlocked', 'all')
+  );
+  expect(mocks.unlock).toHaveBeenCalledWith(
+    'gd1-unlocked',
+    'owner',
+    'TEST-CODE'
+  );
+  expect(mocks.toDrive).not.toHaveBeenCalled();
+  expect(mocks.connect).not.toHaveBeenCalled();
 });

@@ -13,7 +13,7 @@ import type {
 import { IndexerStorageBase } from '../../../storage';
 import { fromPromise } from '../../../utils/from-promise';
 import { IDBConnection, type IDBConnectionOptions } from '../db';
-import { DataStruct } from './data-struct';
+import { DataStruct, type IndexerWrite } from './data-struct';
 import { backoffRetry, exhaustMapWithTrailing } from './utils';
 
 export class IndexedDBIndexerStorage extends IndexerStorageBase {
@@ -28,18 +28,12 @@ export class IndexedDBIndexerStorage extends IndexerStorageBase {
    * The write operations of IndexedDBIndexerStorage are first cached in pendingUpdates,
    * and then committed to IndexedDB in a batch through the refresh method.
    */
-  private readonly pendingUpdates: Record<
-    keyof IndexerSchema,
+  private readonly pendingUpdates: Record<keyof IndexerSchema, IndexerWrite[]> =
     {
-      deleteByQueries: Query<any>[];
-      deletes: string[];
-      inserts: IndexerDocument[];
-      updates: IndexerDocument[];
-    }
-  > = {
-    doc: { deleteByQueries: [], deletes: [], inserts: [], updates: [] },
-    block: { deleteByQueries: [], deletes: [], inserts: [], updates: [] },
-  };
+      doc: [],
+      block: [],
+    };
+  private refreshQueue = Promise.resolve();
 
   get channel() {
     return this.connection.inner.channel;
@@ -126,14 +120,14 @@ export class IndexedDBIndexerStorage extends IndexerStorageBase {
     table: T,
     query: Query<T>
   ): Promise<void> {
-    this.pendingUpdates[table].deleteByQueries.push(query);
+    this.pendingUpdates[table].push({ type: 'deleteByQuery', query });
   }
 
   override insert<T extends keyof IndexerSchema>(
     table: T,
     document: IndexerDocument
   ): Promise<void> {
-    this.pendingUpdates[table].inserts.push(document);
+    this.pendingUpdates[table].push({ type: 'insert', document });
     return Promise.resolve();
   }
 
@@ -141,7 +135,7 @@ export class IndexedDBIndexerStorage extends IndexerStorageBase {
     table: T,
     id: string
   ): Promise<void> {
-    this.pendingUpdates[table].deletes.push(id);
+    this.pendingUpdates[table].push({ type: 'delete', id });
     return Promise.resolve();
   }
 
@@ -149,46 +143,50 @@ export class IndexedDBIndexerStorage extends IndexerStorageBase {
     table: T,
     document: IndexerDocument
   ): Promise<void> {
-    this.pendingUpdates[table].updates.push(document);
+    this.pendingUpdates[table].push({ type: 'update', document });
     return Promise.resolve();
   }
 
-  override async refresh<T extends keyof IndexerSchema>(
-    table: T
-  ): Promise<void> {
-    const trx = await this.data.readwrite(this.database);
+  override refresh(table?: keyof IndexerSchema): Promise<void> {
     const tables = table ? [table] : (['doc', 'block'] as const);
-    for (const table of tables) {
-      await this.data.batchWrite(
-        trx,
-        table,
-        this.pendingUpdates[table].deleteByQueries,
-        this.pendingUpdates[table].deletes,
-        this.pendingUpdates[table].inserts,
-        this.pendingUpdates[table].updates
-      );
-      this.pendingUpdates[table] = {
-        deleteByQueries: [],
-        deletes: [],
-        inserts: [],
-        updates: [],
-      };
-    }
-    this.emitTableUpdated(table);
+    const result = this.refreshQueue.then(() => this.flush(tables));
+    this.refreshQueue = result.catch(() => {});
+    return result;
   }
 
-  override async refreshIfNeed(): Promise<void> {
-    const needRefreshTable = Object.entries(this.pendingUpdates)
-      .filter(
-        ([, updates]) =>
-          updates.deleteByQueries.length > 0 ||
-          updates.deletes.length > 0 ||
-          updates.inserts.length > 0 ||
-          updates.updates.length > 0
-      )
-      .map(([table]) => table as keyof IndexerSchema);
-    for (const table of needRefreshTable) {
-      await this.refresh(table);
+  override refreshIfNeed(): Promise<void> {
+    return this.refresh();
+  }
+
+  private async flush(tables: readonly (keyof IndexerSchema)[]) {
+    const batches = tables
+      .filter(table => this.pendingUpdates[table].length)
+      .map(table => ({ table, writes: this.pendingUpdates[table].slice() }));
+    if (!batches.length) return;
+
+    const trx = await this.data.readwrite(this.database);
+    void trx.done.catch(() => {});
+    try {
+      for (const { table, writes } of batches) {
+        await this.data.batchWrite(trx, table, writes);
+      }
+      await trx.done;
+    } catch (error) {
+      try {
+        trx.abort();
+      } catch {
+        // IndexedDB may already have aborted the transaction.
+      }
+      await trx.done.catch(() => {});
+      throw error;
+    }
+
+    // Only acknowledge the committed prefix. New writes belong to the next refresh.
+    for (const { table, writes } of batches) {
+      this.pendingUpdates[table].splice(0, writes.length);
+    }
+    for (const { table } of batches) {
+      this.emitTableUpdated(table);
     }
   }
 

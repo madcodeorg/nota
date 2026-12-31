@@ -42,6 +42,7 @@ import { configureLifecycleModule } from './lifecycle';
 import { configureMediaModule } from './media';
 import { configureNavigationModule } from './navigation';
 import { configureNavigationPanelModule } from './navigation-panel';
+import { configureNotaSyncModule } from './nota-sync';
 import { configureOpenInApp } from './open-in-app';
 import { configureOrganizeModule } from './organize';
 import { configurePaywallModule } from './paywall';
@@ -132,4 +133,5 @@ export function configureCommonModules(framework: Framework) {
   configurePaywallModule(framework);
   configureIconPickerModule(framework);
   configureGoogleAuthModule(framework);
+  configureNotaSyncModule(framework);
 }

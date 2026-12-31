@@ -3,6 +3,8 @@ import {
   access,
   copyFile,
   cp as copyDirectory,
+  lstat,
+  lutimes,
   mkdir,
   readdir,
   readFile,
@@ -107,13 +109,11 @@ const DEFAULT_ELECTRON_LOCALES_KEEP = new Set([
 
 const AI_BACKEND_RUNTIME_PACKAGES = [
   '@huggingface/transformers',
-  '@img/colour',
   'detect-libc',
   'onnxruntime-common',
   'onnxruntime-node',
   'semver',
   'sherpa-onnx-node',
-  'sharp',
 ];
 
 const sherpaRuntimePackage = (targetPlatform, targetArch) => {
@@ -167,54 +167,71 @@ const seededLocalModelIds = (() => {
   return [];
 })();
 
-const sharpRuntimePackages = (targetPlatform, targetArch) => {
-  const runtimePlatform = targetPlatform === 'mas' ? 'darwin' : targetPlatform;
+// @huggingface/transformers has a top-level `import sharp from "sharp"` for
+// vision utilities that Nota never invokes (Nota uses it only for text
+// embeddings and ONNX text helpers). Ship a tiny stub instead of 18.6 MiB of
+// sharp + libvips native binaries.
+const writeSharpRuntimeStub = async nodeModulesDir => {
+  const sharpDir = path.join(nodeModulesDir, 'sharp');
+  await mkdir(sharpDir, { recursive: true });
+  await Promise.all([
+    writeFile(
+      path.join(sharpDir, 'package.json'),
+      JSON.stringify(
+        {
+          name: 'sharp',
+          version: '0.0.0-nota-stub',
+          main: './index.cjs',
+          exports: {
+            '.': {
+              import: './index.mjs',
+              require: './index.cjs',
+            },
+          },
+        },
+        null,
+        2
+      )
+    ),
+    writeFile(
+      path.join(sharpDir, 'index.mjs'),
+      "export default function sharp() { throw new Error('sharp is not bundled in Nota'); }\n"
+    ),
+    writeFile(
+      path.join(sharpDir, 'index.cjs'),
+      "module.exports = function sharp() { throw new Error('sharp is not bundled in Nota'); };\n"
+    ),
+  ]);
+};
 
-  if (runtimePlatform === 'darwin') {
-    if (targetArch !== 'arm64' && targetArch !== 'x64') {
-      throw new Error(
-        `Unsupported sharp target: ${runtimePlatform}-${targetArch}`
-      );
-    }
-
-    return [
-      `@img/sharp-${runtimePlatform}-${targetArch}`,
-      `@img/sharp-libvips-${runtimePlatform}-${targetArch}`,
-    ];
+// Strip TypeScript types, raw src/, and web/minified duplicate dist bundles
+// from @huggingface/transformers (~11.6 MiB saved), keeping only Node ESM/CJS
+// runtime entrypoints and metadata required by Node and release checks.
+const pruneTransformersPackage = async nodeModulesDir => {
+  const pkgRoot = path.join(nodeModulesDir, '@huggingface', 'transformers');
+  await Promise.all([
+    rm(path.join(pkgRoot, 'types'), { recursive: true, force: true }),
+    rm(path.join(pkgRoot, 'src'), { recursive: true, force: true }),
+    rm(path.join(pkgRoot, 'README.md'), { force: true }),
+  ]);
+  const distDir = path.join(pkgRoot, 'dist');
+  let distEntries;
+  try {
+    distEntries = await readdir(distDir);
+  } catch {
+    return;
   }
-
-  if (runtimePlatform === 'linux') {
-    if (
-      targetArch !== 'arm64' &&
-      targetArch !== 'arm' &&
-      targetArch !== 'x64'
-    ) {
-      throw new Error(
-        `Unsupported sharp target: ${runtimePlatform}-${targetArch}`
-      );
-    }
-
-    return [
-      `@img/sharp-${runtimePlatform}-${targetArch}`,
-      `@img/sharp-libvips-${runtimePlatform}-${targetArch}`,
-    ];
-  }
-
-  if (runtimePlatform === 'win32') {
-    if (
-      targetArch !== 'arm64' &&
-      targetArch !== 'ia32' &&
-      targetArch !== 'x64'
-    ) {
-      throw new Error(
-        `Unsupported sharp target: ${runtimePlatform}-${targetArch}`
-      );
-    }
-
-    return [`@img/sharp-${runtimePlatform}-${targetArch}`];
-  }
-
-  throw new Error(`Unsupported sharp target: ${runtimePlatform}-${targetArch}`);
+  const keepDistFiles = new Set([
+    'transformers.node.mjs',
+    'transformers.node.cjs',
+  ]);
+  await Promise.all(
+    distEntries
+      .filter(name => !keepDistFiles.has(name))
+      .map(name =>
+        rm(path.join(distDir, name), { recursive: true, force: true })
+      )
+  );
 };
 
 const nativeBinarySuffix = (targetPlatform, targetArch) => {
@@ -368,12 +385,16 @@ const copyAiBackendRuntimePackages = async (
   const packages = [
     ...AI_BACKEND_RUNTIME_PACKAGES,
     sherpaRuntimePackage(targetPlatform, targetArch),
-    ...sharpRuntimePackages(targetPlatform, targetArch),
   ];
 
   for (const packageName of packages) {
     await copyNodeRuntimePackage(packageName, nodeModulesDir);
   }
+
+  await Promise.all([
+    writeSharpRuntimeStub(nodeModulesDir),
+    pruneTransformersPackage(nodeModulesDir),
+  ]);
 
   for (const packageDir of ONNX_RUNTIME_NODE_PACKAGE_DIRS) {
     await pruneOnnxRuntimeNodePackage(
@@ -576,6 +597,30 @@ const trimElectronPakLocales = async (resourcesAppDir, targetPlatform) => {
   );
 };
 
+// Info-ZIP records both access and modification times. Keep unchanged assets'
+// ZIP headers stable so the updater can reuse the surrounding blocks.
+const normalizeMacRendererTimes = async (resourcesAppDir, targetPlatform) => {
+  if (targetPlatform !== 'darwin') return;
+
+  const root = path.join(
+    `${resourcesAppDir}.asar.unpacked`,
+    'resources/web-static'
+  );
+  const stats = await lstat(root).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!stats?.isDirectory()) return;
+
+  const stamp = new Date('2000-01-01T00:00:00Z');
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  await Promise.all(
+    entries.map(entry =>
+      lutimes(path.join(entry.parentPath, entry.name), stamp, stamp)
+    )
+  );
+  await lutimes(root, stamp, stamp);
+};
+
 const resolvePackagedMacAppPath = buildPath =>
   buildPath.endsWith('.app')
     ? buildPath
@@ -611,7 +656,6 @@ const sanitizeFinalMacInfoPlist = async (buildPath, targetPlatform) => {
   for (const key of [
     'NSBluetoothAlwaysUsageDescription',
     'NSBluetoothPeripheralUsageDescription',
-    'NSCameraUsageDescription',
   ]) {
     await removeMacInfoPlistKey(infoPlistPath, key);
   }
@@ -899,8 +943,10 @@ export default {
     // We need the following line for updater
     extraResource: [
       './resources/native',
-      // electron-updater reads this from Resources to find its download cache.
-      './resources/app-update.yml',
+      // MacUpdater reuses the previous update.zip from this channel's cache.
+      platform === 'darwin' && buildType === 'beta'
+        ? './resources/beta/app-update.yml'
+        : './resources/app-update.yml',
       path.join(repoRootDir, 'LICENSE'),
       path.join(repoRootDir, 'NOTICE'),
       path.join(repoRootDir, 'THIRD_PARTY_NOTICES.md'),
@@ -928,6 +974,11 @@ export default {
       // Native helpers/addons are copied once as top-level Resources. Keeping
       // their source directory out of ASAR avoids a second unpacked copy.
       /^\/resources\/native($|\/)/,
+      // Exclude installer-only packaging assets and duplicated resource files
+      // from app.asar (runtime tray PNGs and Linux icon_*_64x64.png stay).
+      /^\/resources\/(?:appx|deb)($|\/)/,
+      /^\/resources\/(?:entitlements\..*\.plist|nota\.metainfo\.xml|(?:beta\/)?app-update\.yml)$/,
+      /^\/resources\/icons\/(?:dmg-background.*\.png|nsis-sidebar\.bmp|nota_installing\.gif|.*\.(?:icns|ico))$/,
       /^\/dist\/(?:helper|main|preload|shared)($|\/)/,
       // Seeded models are copied once via extraResource. Excluding the staging
       // directory prevents a second copy from being sealed inside app.asar.
@@ -964,6 +1015,13 @@ export default {
           .catch(done);
       },
     ],
+    afterAsar: [
+      (buildPath, _electronVersion, targetPlatform, _arch, done) => {
+        normalizeMacRendererTimes(buildPath, targetPlatform)
+          .then(() => done())
+          .catch(done);
+      },
+    ],
     afterComplete: [
       (buildPath, _electronVersion, targetPlatform, _arch, done) => {
         sanitizeFinalMacInfoPlist(buildPath, targetPlatform)
@@ -973,9 +1031,10 @@ export default {
           .catch(done);
       },
     ],
+    // In macOS ZIPs, give stable renderer assets their own compression
+    // streams so changing an earlier JS file doesn't invalidate their blocks.
     asar: {
-      unpack: 'node_modules/**/*',
-      unpackDir: 'node_modules',
+      unpack: `{**/*.node,**/*.dylib,**/*.so,**/*.so.*,**/*.dll,**/*.exe,**/node_modules/@huggingface/transformers/**${platform === 'darwin' ? ',**/resources/web-static/**/*.{ttf,woff,woff2,wasm,png,jpg}' : ''}}`,
     },
     extendInfo: {
       // onnxruntime-node 1.24.3's darwin binding requires macOS 14. Declaring
@@ -986,6 +1045,8 @@ export default {
       },
       NSAudioCaptureUsageDescription:
         'Allow Nota to capture system audio while recording your meetings.',
+      NSCameraUsageDescription:
+        'Scan a pairing QR code on your other device to unlock encrypted notes.',
       NSMicrophoneUsageDescription:
         'Please allow access so Nota can record meeting audio from your microphone.',
       NSCalendarsFullAccessUsageDescription:

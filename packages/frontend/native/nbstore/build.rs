@@ -28,7 +28,8 @@ async fn main() -> Result<(), std::io::Error> {
 
   get_migrator().run(&pool).await.unwrap();
 
-  println!("cargo::rustc-env=DATABASE_URL=sqlite://{db_path}");
+  let database_url = nota_schema::sqlx_build_url(&db_path);
+  println!("cargo::rustc-env=DATABASE_URL={database_url}");
 
   Ok(())
 }

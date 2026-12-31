@@ -34,8 +34,8 @@ export const EmptyLayout = ({
 
       {title || description ? (
         <div>
-          <p className={styles.title}>{title}</p>
-          <p className={styles.description}>{description}</p>
+          {title && <p className={styles.title}>{title}</p>}
+          {description && <p className={styles.description}>{description}</p>}
         </div>
       ) : null}
 

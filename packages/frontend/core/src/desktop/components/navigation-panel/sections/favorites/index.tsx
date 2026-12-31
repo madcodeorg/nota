@@ -33,7 +33,11 @@ import {
 } from './dnd';
 import { RootEmpty } from './empty';
 
-export const NavigationPanelFavorites = () => {
+export const NavigationPanelFavorites = ({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) => {
   const { favoriteService, workspaceService, navigationPanelService } =
     useServices({
       FavoriteService,
@@ -160,6 +164,25 @@ export const NavigationPanelFavorites = () => {
       [handleDrop]
     );
 
+  const treeContent = (
+    <NavigationPanelTreeRoot
+      placeholder={<RootEmpty onDrop={handleDrop} isLoading={isLoading} />}
+    >
+      {favorites.map(favorite => (
+        <NavigationPanelFavoriteNode
+          key={favorite.id}
+          favorite={favorite}
+          onDrop={handleOnChildrenDrop}
+          parentPath={path}
+        />
+      ))}
+    </NavigationPanelTreeRoot>
+  );
+
+  if (embedded) {
+    return <div data-testid="navigation-panel-favorites">{treeContent}</div>;
+  }
+
   return (
     <CollapsibleSection
       path={path}
@@ -195,18 +218,7 @@ export const NavigationPanelFavorites = () => {
         </>
       }
     >
-      <NavigationPanelTreeRoot
-        placeholder={<RootEmpty onDrop={handleDrop} isLoading={isLoading} />}
-      >
-        {favorites.map(favorite => (
-          <NavigationPanelFavoriteNode
-            key={favorite.id}
-            favorite={favorite}
-            onDrop={handleOnChildrenDrop}
-            parentPath={path}
-          />
-        ))}
-      </NavigationPanelTreeRoot>
+      {treeContent}
     </CollapsibleSection>
   );
 };

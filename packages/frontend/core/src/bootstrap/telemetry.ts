@@ -1,8 +1,4 @@
 import { tracker } from '@nota/track';
 
-tracker.init();
-
-// No Nota Cloud / telemetry server exists, so there is nowhere to send events.
-// Opt out unconditionally to avoid failing /api/telemetry/collect requests at
-// launch. (The tracker API stays usable as a no-op.)
+// Optional feature counts never enable the legacy event and identity tracker.
 tracker.opt_out_tracking();

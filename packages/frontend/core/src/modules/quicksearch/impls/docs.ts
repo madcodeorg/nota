@@ -1,6 +1,6 @@
 import { SearchIcon } from '@blocksuite/icons/rc';
 import { ServerFeature } from '@nota/graphql';
-import { effect, Entity, LiveData, onComplete, onStart } from '@nota/infra';
+import { effect, Entity, LiveData, onStart } from '@nota/infra';
 import { truncate } from 'lodash-es';
 import { catchError, EMPTY, map, of, switchMap, tap, throttleTime } from 'rxjs';
 
@@ -91,14 +91,27 @@ export class DocsQuickSearchSession
 
   searchLocally = !this.isCloudWorkspace;
 
-  query = effect(
-    tap(query => {
-      this.lastQuery = query;
-    }),
+  query = (query: string) => {
+    this.lastQuery = query;
+    if (query && !this.searchLocally && this.isSupportServerIndexer()) {
+      this.remoteQuery(query);
+      return;
+    }
+
+    // Clearing or choosing “Search locally” supersedes any queued server query.
+    if (this.isCloudWorkspace) this.remoteQuery.reset();
+    this.runQuery(query);
+  };
+
+  private readonly remoteQuery = effect(
     throttleTime<string>(500, undefined, {
       leading: false,
       trailing: true,
     }),
+    tap(query => this.runQuery(query))
+  );
+
+  private readonly runQuery = effect(
     switchMap((query: string) => {
       let out;
       if (!query) {
@@ -106,10 +119,6 @@ export class DocsQuickSearchSession
       } else {
         const preferRemote =
           !this.searchLocally && this.isSupportServerIndexer();
-        const preferMode =
-          this.searchLocally || !this.isSupportServerIndexer()
-            ? 'local'
-            : 'remote';
         const search$ = preferRemote
           ? this.docsSearchService.search$(query, 'remote').pipe(
               switchMap(docs => {
@@ -132,10 +141,10 @@ export class DocsQuickSearchSession
                 )
               )
             )
-          : this.docsSearchService.search$(query, preferMode).pipe(
+          : this.docsSearchService.search$(query, 'local').pipe(
               map(docs => ({
                 docs,
-                useLocalLabel: preferMode === 'local',
+                useLocalLabel: true,
               }))
             );
 
@@ -213,8 +222,7 @@ export class DocsQuickSearchSession
           );
           this.isQueryLoading$.next(false);
           return EMPTY;
-        }),
-        onComplete(() => {})
+        })
       );
     })
   );
@@ -222,6 +230,7 @@ export class DocsQuickSearchSession
   // TODO(@EYHN): load more
 
   override dispose(): void {
-    this.query.unsubscribe();
+    this.remoteQuery.unsubscribe();
+    this.runQuery.unsubscribe();
   }
 }

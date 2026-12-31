@@ -4,13 +4,15 @@ import { CompatibleFavoriteItemsAdapter } from '@nota/core/modules/favorite';
 import type { Tag } from '@nota/core/modules/tag';
 import { WorkbenchLink } from '@nota/core/modules/workbench';
 import { useLiveData, useService } from '@nota/infra';
-import { type MouseEvent, useCallback } from 'react';
+import { memo, type MouseEvent, useCallback, useMemo } from 'react';
 
 import { content, item, prefixIcon, suffixIcon } from './styles.css';
 
-export const TagItem = ({ tag }: { tag: Tag }) => {
+export const TagItem = memo(function TagItem({ tag }: { tag: Tag }) {
   const favAdapter = useService(CompatibleFavoriteItemsAdapter);
-  const isFavorite = useLiveData(favAdapter.isFavorite$(tag.id, 'tag'));
+  const isFavorite = useLiveData(
+    useMemo(() => favAdapter.isFavorite$(tag.id, 'tag'), [favAdapter, tag.id])
+  );
   const color = useLiveData(tag.color$);
   const name = useLiveData(tag.value$);
 
@@ -35,4 +37,4 @@ export const TagItem = ({ tag }: { tag: Tag }) => {
       />
     </WorkbenchLink>
   );
-};
+});

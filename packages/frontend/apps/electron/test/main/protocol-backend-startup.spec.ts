@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
     starting: true,
   },
   whenReady: vi.fn(),
+  beforeSend: vi.fn(),
+  received: vi.fn(),
 }));
 
 vi.mock('electron', () => ({
@@ -23,7 +25,10 @@ vi.mock('electron', () => ({
   },
   session: {
     defaultSession: {
-      webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
+      webRequest: {
+        onBeforeSendHeaders: mocks.beforeSend,
+        onHeadersReceived: mocks.received,
+      },
     },
   },
 }));
@@ -43,6 +48,46 @@ vi.mock('../../src/main/ai-backend', () => ({
 }));
 
 const { registerProtocol } = await import('../../src/main/protocol');
+
+it('bypasses both sides of the cookie bridge for optional feature counts', () => {
+  const url = 'https://counts.example/v1/usage';
+  vi.stubGlobal('BUILD_CONFIG', { ...BUILD_CONFIG, usageReportUrl: url });
+  try {
+    const beforeSend = mocks.beforeSend.mock.lastCall?.[0];
+    const received = mocks.received.mock.lastCall?.[0];
+    const done = vi.fn();
+    beforeSend(
+      {
+        url,
+        requestHeaders: {
+          cookie: 'private',
+          Authorization: 'private',
+          Referer: 'private',
+          'Content-Type': 'application/json',
+        },
+      },
+      done
+    );
+    expect(done).toHaveBeenCalledWith({
+      requestHeaders: { 'Content-Type': 'application/json' },
+    });
+    received(
+      {
+        url,
+        responseHeaders: {
+          'Set-Cookie': ['a=b'],
+          'Access-Control-Allow-Origin': ['*'],
+        },
+      },
+      done
+    );
+    expect(done).toHaveBeenLastCalledWith({
+      responseHeaders: { 'Access-Control-Allow-Origin': ['*'] },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 function apiRequest() {
   return new Request('assets://./v1/chat');

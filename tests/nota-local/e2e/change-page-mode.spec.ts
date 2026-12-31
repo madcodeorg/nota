@@ -24,6 +24,32 @@ test('Switch to edgeless by switch edgeless item', async ({ page }) => {
   await ensureInEdgelessMode(page);
 });
 
+test('cached whiteboard accepts shortcuts as soon as it reopens', async ({
+  page,
+}) => {
+  await page.addLocatorHandler(
+    page.getByTestId('sync-apps-announcement-dismiss'),
+    dismiss => dismiss.click()
+  );
+  await openHomePage(page);
+  await waitForEditorLoad(page);
+  const newNote = page.getByTestId('sidebar-new-page-button');
+  await newNote.click();
+  await page.getByRole('listitem').filter({ hasText: 'Edgeless' }).click();
+  const canvas = page.locator('affine-edgeless-root');
+  await expect(canvas).toBeVisible();
+
+  await newNote.click();
+  await expect(canvas).toBeHidden();
+  await expect(canvas).toBeAttached();
+  await page.goBack();
+  await expect(canvas).toBeVisible();
+
+  await page.keyboard.press('s');
+  const shape = canvas.locator('.edgeless-shape-button .icon-container');
+  await expect(shape).toHaveAttribute('active', '');
+});
+
 test('Quick Switch Doc Mode, Doc Mode should stable', async ({ page }) => {
   await openHomePage(page);
   await waitForEditorLoad(page);

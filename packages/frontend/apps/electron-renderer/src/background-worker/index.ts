@@ -4,6 +4,7 @@ import { apis } from '@nota/electron-api';
 import { OpConsumer } from '@nota/infra/op';
 import { broadcastChannelStorages } from '@nota/nbstore/broadcast-channel';
 import { cloudStorages } from '@nota/nbstore/cloud';
+import { notaE2eeStorages } from '@nota/nbstore/e2ee';
 import { googleDriveStorages } from '@nota/nbstore/google-drive';
 import { bindNativeDBApis, sqliteStorages } from '@nota/nbstore/sqlite';
 import { bindNativeDBV1Apis, sqliteV1Storages } from '@nota/nbstore/sqlite/v1';
@@ -23,6 +24,7 @@ const storeManager = new StoreManagerConsumer([
   ...broadcastChannelStorages,
   ...cloudStorages,
   ...googleDriveStorages,
+  ...notaE2eeStorages,
 ]);
 
 window.addEventListener('message', ev => {

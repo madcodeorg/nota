@@ -115,10 +115,7 @@ const FontFamilySettings = () => {
   );
 
   return (
-    <SettingRow
-      name={t['com.affine.appearanceSettings.font.title']()}
-      desc={t['com.affine.appearanceSettings.font.description']()}
-    >
+    <SettingRow name={t['com.affine.appearanceSettings.font.title']()}>
       <RadioGroup
         items={radioItems}
         value={settings.fontFamily}
@@ -286,9 +283,6 @@ const CustomFontFamilySettings = () => {
       name={t[
         'com.affine.settings.editorSettings.general.font-family.custom.title'
       ]()}
-      desc={t[
-        'com.affine.settings.editorSettings.general.font-family.custom.description'
-      ]()}
     >
       <Menu
         items={<FontMenuItems onSelect={onCustomFontFamilyChange} />}
@@ -334,9 +328,6 @@ const FontSizeSettings = () => {
   return (
     <SettingRow
       name={t['com.affine.settings.editorSettings.general.font-size.title']()}
-      desc={t[
-        'com.affine.settings.editorSettings.general.font-size.description'
-      ]()}
     >
       <div className={styles.fontSizeContainer}>
         <Slider
@@ -393,9 +384,6 @@ const NewDocDefaultModeSettings = () => {
     <SettingRow
       name={t[
         'com.affine.settings.editorSettings.general.default-new-doc.title'
-      ]()}
-      desc={t[
-        'com.affine.settings.editorSettings.general.default-new-doc.description'
       ]()}
     >
       <Menu
@@ -471,9 +459,6 @@ export const NewDocDateTitleSettings = () => {
         name={t[
           'com.affine.settings.editorSettings.general.auto-date-title.title'
         ]()}
-        desc={t[
-          'com.affine.settings.editorSettings.general.auto-date-title.description'
-        ]()}
       >
         <Switch
           data-testid="auto-title-new-doc-trigger"
@@ -485,9 +470,6 @@ export const NewDocDateTitleSettings = () => {
         <SettingRow
           name={t[
             'com.affine.settings.editorSettings.general.auto-date-title.format.title'
-          ]()}
-          desc={t[
-            'com.affine.settings.editorSettings.general.auto-date-title.format.description'
           ]()}
         >
           <Menu
@@ -518,9 +500,6 @@ export const NewDocDateTitleSettings = () => {
       <SettingRow
         name={t.t(
           'com.affine.settings.editorSettings.general.add-icon-option.title'
-        )}
-        desc={t.t(
-          'com.affine.settings.editorSettings.general.add-icon-option.description'
         )}
       >
         <Switch
@@ -559,7 +538,7 @@ const SpellCheckSettings = () => {
     <SettingRow
       name={t['com.affine.settings.editorSettings.general.spell-check.title']()}
       desc={
-        requireRestart ? (
+        requireRestart && (
           <div className={styles.spellCheckSettingDescription}>
             <Trans i18nKey="com.affine.settings.editorSettings.general.spell-check.restart-hint">
               Settings changed; please restart the app.
@@ -571,10 +550,6 @@ const SpellCheckSettings = () => {
               </button>
             </Trans>
           </div>
-        ) : (
-          t[
-            'com.affine.settings.editorSettings.general.spell-check.description'
-          ]()
         )
       }
     >
@@ -597,9 +572,6 @@ const MiddleClickPasteSettings = () => {
     <SettingRow
       name={t[
         'com.affine.settings.editorSettings.general.middle-click-paste.title'
-      ]()}
-      desc={t[
-        'com.affine.settings.editorSettings.general.middle-click-paste.description'
       ]()}
     >
       <Switch
@@ -626,9 +598,6 @@ const DefaultCodeBlockLineNumberSettings = () => {
     <SettingRow
       name={t[
         'com.affine.settings.editorSettings.general.default-code-block.line-numbers.title'
-      ]()}
-      desc={t[
-        'com.affine.settings.editorSettings.general.default-code-block.line-numbers.description'
       ]()}
     >
       <Switch
