@@ -298,7 +298,7 @@ export const BlockSuiteEditor = (props: EditorProps) => {
       return;
     }
     edgelessTemplatesRegistered = true;
-    void import('./register-templates')
+    void import('@nota/core/blocksuite/block-suite-editor/register-templates')
       .then(({ registerTemplates }) => {
         registerTemplates();
       })
