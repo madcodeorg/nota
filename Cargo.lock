@@ -2386,7 +2386,9 @@ dependencies = [
 name = "nota_schema"
 version = "0.0.0"
 dependencies = [
+ "percent-encoding",
  "sqlx",
+ "url",
 ]
 
 [[package]]
