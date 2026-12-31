@@ -38,7 +38,7 @@ function createPage(t, { runScript = true, omit } = {}) {
   };
 }
 
-void test('home page distinguishes local use, sync and upcoming iOS app', t => {
+void test('home page distinguishes local use, sync and mobile availability', t => {
   const { document } = createPage(t);
   const ownership = document
     .querySelector('.ownership-columns')
@@ -50,8 +50,8 @@ void test('home page distinguishes local use, sync and upcoming iOS app', t => {
   assert.match(ownership, /1 GB of free encrypted storage/);
   assert.match(faq, /No account is needed to write/);
   assert.match(faq, /sign in by email or Google/);
+  assert.match(faq, /Android beta APK/);
   assert.match(faq, /Nota for iOS is coming soon to iPhone and iPad/);
-  assert.doesNotMatch(pageHTML, /Android|Google Play|\/testers\//i);
   assert.match(faq, /Sync shares edits and deletions/);
   assert.match(faq, /With account unlock, Nota Cloud can decrypt/);
   assert.match(faq, /even after a password reset/);
@@ -226,7 +226,7 @@ void test('capture block toggles its demo recording state without media access',
   assert.equal(label.textContent, 'Record');
 });
 
-void test('download CTAs point to the download page for every platform', t => {
+void test('desktop links and Android APK are available before scripts load', t => {
   const { document } = createPage(t, { runScript: false });
   const downloadLinks = [...document.querySelectorAll('a.button')].filter(
     link => link.textContent.trim().startsWith('Download')
@@ -238,7 +238,9 @@ void test('download CTAs point to the download page for every platform', t => {
   assert.equal(groups.length, 2);
   for (const group of groups) {
     assert.equal(group.getAttribute('role'), 'group');
-    assert.equal(group.querySelectorAll('a').length, 3);
+    assert.equal(group.querySelectorAll('a').length, 4);
+    const apk = group.querySelector('a[download]');
+    assert.equal(apk.textContent.trim(), 'Android beta APK');
     for (const [platform, label, href] of [
       ['macos', 'macOS', '/download/'],
       ['windows', 'Windows', '/download/'],
@@ -290,6 +292,9 @@ void test('page anchors and local assets resolve, including CSS fonts and screen
         document.getElementById(decodeURIComponent(url.hash.slice(1))),
         `Missing anchor: ${reference}`
       );
+    } else if (element.matches('a[download]')) {
+      // Mobile releases are served separately from the checked-in site assets.
+      assert.match(reference, /^\/updates\/mobile\/preview\/nota-.+\.apk$/);
     } else {
       assertLocalFile(url);
     }
