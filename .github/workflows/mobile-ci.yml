@@ -144,14 +144,14 @@ jobs:
           electron-install: false
           full-cache: true
       - name: Use Node.js 24 LTS for Capacitor 9 CLI
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Read Rust toolchain version
         id: rustup-version
         run: |
@@ -215,7 +215,7 @@ jobs:
           done
       - name: Upload Android Debug APK
         if: ${{ !inputs.fixtures_run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-stable-debug-apk
           path: packages/frontend/apps/android/App/app/build/outputs/apk/stable/debug/*.apk
@@ -223,7 +223,7 @@ jobs:
           retention-days: 14
       - name: Upload side-by-side Nota Preview
         if: ${{ !inputs.fixtures_run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-preview-debug-apk
           path: packages/frontend/apps/android/App/app/build/outputs/apk/internal/debug/*.apk
@@ -231,7 +231,7 @@ jobs:
           retention-days: 14
       - name: Upload matching instrumentation APK
         if: ${{ !inputs.fixtures_run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-preview-instrumentation
           path: packages/frontend/apps/android/App/app/build/outputs/apk/androidTest/internal/debug/*.apk
@@ -261,7 +261,7 @@ jobs:
             --class androidx.work.impl.WorkDatabase_Impl --method '<init>()V' "$RUNNER_TEMP"/nota-beta/*.apk > /dev/null
       - name: Upload durable beta for offline signing
         if: ${{ inputs.build_beta }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-beta-unsigned
           path: ${{ runner.temp }}/nota-beta/
@@ -272,7 +272,7 @@ jobs:
         run: bash packages/frontend/apps/android/ota-qa/prepare.sh
       - name: Retain emulator inputs for independent retries
         if: ${{ inputs.verify_updates && !inputs.fixtures_run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-update-fixtures
           path: |
@@ -302,7 +302,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: packages/frontend/apps/android/ota-qa
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nota-android-update-fixtures
           run-id: ${{ inputs.fixtures_run || github.run_id }}
@@ -310,7 +310,7 @@ jobs:
           path: ${{ runner.temp }}/nota-ota-qa
       - name: Download the release candidate for the optimized app smoke test
         if: ${{ inputs.build_beta || inputs.smoke_beta_run }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: nota-android-beta-unsigned
           run-id: ${{ inputs.build_beta && github.run_id || inputs.smoke_beta_run }}
@@ -337,7 +337,7 @@ jobs:
           script: bash packages/frontend/apps/android/ota-qa/verify.sh
       - name: Upload mobile update test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-android-update-acceptance
           path: ${{ runner.temp }}/nota-ota-reports/
@@ -360,13 +360,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nota-android-preview-debug-apk
           run-id: ${{ inputs.fixtures_run || github.run_id }}
           github-token: ${{ github.token }}
           path: preview
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: nota-android-preview-instrumentation
           run-id: ${{ inputs.fixtures_run || github.run_id }}
@@ -394,7 +394,7 @@ jobs:
             adb shell am instrument -w app.nota.pro.preview.test/androidx.test.runner.AndroidJUnitRunner | tee keyboard-test.txt
             adb logcat -d -s EditorKeyboardTest AndroidRuntime ActivityManager > keyboard-log.txt
             grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' keyboard-test.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android-keyboard-test-results
@@ -418,7 +418,7 @@ jobs:
           electron-install: false
           full-cache: true
       - name: Use Node.js 24 LTS for Capacitor 9 CLI
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
       - name: Read Rust toolchain version
@@ -511,7 +511,7 @@ jobs:
           }
           JS
       - name: Upload iOS / iPadOS Simulator app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nota-ios-simulator-app
           path: packages/frontend/apps/ios/App/build/DerivedData/Build/Products/Debug-iphonesimulator/Nota.app
