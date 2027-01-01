@@ -2,45 +2,34 @@ import type {
   AIReasoningLevel,
   AIToolsConfig,
 } from '@nota/core/modules/ai-button';
-import { UserFriendlyError } from '@nota/error';
-import {
-  addContextBlobMutation,
-  addContextCategoryMutation,
-  addContextDocMutation,
-  addContextFileMutation,
-  applyDocUpdatesMutation,
-  cleanupCopilotSessionMutation,
-  createCopilotContextMutation,
-  createCopilotMessageMutation,
-  createCopilotSessionMutation,
-  createCopilotSessionWithHistoryMutation,
-  forkCopilotSessionMutation,
-  getCopilotHistoriesQuery,
-  getCopilotHistoryIdsQuery,
-  getCopilotRecentSessionsQuery,
-  getCopilotSessionQuery,
-  getCopilotSessionsQuery,
-  getWorkspaceEmbeddingStatusQuery,
-  type GraphQLQuery,
-  listContextObjectQuery,
-  listContextQuery,
-  matchContextQuery,
-  type PaginationInput,
-  type QueryOptions,
-  type QueryResponse,
-  removeContextBlobMutation,
-  removeContextCategoryMutation,
-  removeContextDocMutation,
-  removeContextFileMutation,
-  type RequestOptions,
-  updateCopilotSessionMutation,
-} from '@nota/graphql';
+import { type ErrorName, UserFriendlyError } from '@nota/error';
 
 import {
   GeneralNetworkError,
   PaymentRequiredError,
   UnauthorizedError,
 } from './error';
+import type {
+  AddContextCategoryInput,
+  AddContextDocInput,
+  AddContextFileInput,
+  ContextMatchedDocChunk,
+  ContextMatchedFileChunk,
+  CopilotChatHistoryFragment,
+  CopilotContextCategory,
+  CopilotContextDoc,
+  CopilotContextFile,
+  CreateChatMessageInput,
+  CreateChatSessionInput,
+  ForkChatSessionInput,
+  PaginationInput,
+  QueryChatHistoriesInput,
+  QueryChatSessionsInput,
+  RemoveContextCategoryInput,
+  RemoveContextDocInput,
+  RemoveContextFileInput,
+  UpdateChatSessionInput,
+} from './types';
 
 export enum Endpoint {
   StreamObject = 'stream-object',
@@ -48,8 +37,21 @@ export enum Endpoint {
   Images = 'images',
 }
 
-type OptionsField<T extends GraphQLQuery> =
-  RequestOptions<T>['variables'] extends { options: infer U } ? U : never;
+interface RequestJsonOptions {
+  body?: unknown;
+  formData?: FormData;
+  method?: 'DELETE' | 'GET' | 'PATCH' | 'POST';
+  signal?: AbortSignal;
+  timeout?: number;
+}
+
+interface ContextObjectPayload {
+  collections: CopilotContextCategory[];
+  docs: CopilotContextDoc[];
+  files: CopilotContextFile[];
+  id: string;
+  tags: CopilotContextCategory[];
+}
 
 function toUserFriendlyError(err: any): UserFriendlyError {
   return err instanceof UserFriendlyError
@@ -103,100 +105,237 @@ export function resolveError(err: any) {
 }
 
 export function handleError(src: any) {
+  // Preserve the backend's plain SSE error message.
+  if (src && typeof src.message === 'string' && src.message && !src.code) {
+    return new GeneralNetworkError(src.message);
+  }
   return resolveError(src);
 }
 
 export class CopilotClient {
   constructor(
-    readonly gql: <Query extends GraphQLQuery>(
-      options: QueryOptions<Query>
-    ) => Promise<QueryResponse<Query>>,
+    readonly fetcher: typeof fetch = (input, init) =>
+      globalThis.fetch(input, init),
     readonly eventSource: (
       url: string,
       eventSourceInitDict?: EventSourceInit
-    ) => EventSource
+    ) => EventSource = (url, init) => new EventSource(url, init)
   ) {}
 
-  async createSession(
-    options: OptionsField<typeof createCopilotSessionMutation>
-  ) {
-    try {
-      const res = await this.gql({
-        query: createCopilotSessionMutation,
-        variables: {
-          options,
-        },
+  private async requestJson<T>(
+    url: string,
+    options: RequestJsonOptions = {}
+  ): Promise<T> {
+    const externalSignal = options.signal;
+    if (externalSignal?.aborted) {
+      throw new UserFriendlyError({
+        code: 'REQUEST_ABORTED',
+        message: 'Request aborted',
+        name: 'REQUEST_ABORTED',
+        status: 499,
+        type: 'REQUEST_ABORTED',
       });
-      return res.createCopilotSession;
+    }
+
+    const abortController = new AbortController();
+    const onAbort = () => {
+      abortController.abort(externalSignal?.reason);
+    };
+    externalSignal?.addEventListener('abort', onAbort, { once: true });
+
+    const timeout = options.timeout ?? 15000;
+    const timeoutId =
+      timeout > 0
+        ? setTimeout(() => {
+            abortController.abort(new Error(`timeout after ${timeout}ms`));
+          }, timeout)
+        : undefined;
+
+    const headers: Record<string, string> = {};
+    let body: BodyInit | undefined;
+    if (options.formData) {
+      body = options.formData;
+    } else if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(options.body);
+    }
+
+    let res: Response;
+    try {
+      res = await this.fetcher(url, {
+        body,
+        headers,
+        method: options.method ?? 'POST',
+        signal: abortController.signal,
+      });
+    } catch (err: any) {
+      const isAbort =
+        err?.name === 'AbortError' ||
+        err?.code === 'ABORT_ERR' ||
+        err?.type === 'aborted' ||
+        abortController.signal.aborted;
+      const message =
+        err?.message || (isAbort ? 'Request aborted' : 'Unknown network error');
+      throw new UserFriendlyError({
+        code: isAbort ? 'REQUEST_ABORTED' : 'NETWORK_ERROR',
+        message: `Network error: ${message}`,
+        name: isAbort ? 'REQUEST_ABORTED' : 'NETWORK_ERROR',
+        stacktrace: err?.stack,
+        status: isAbort ? 499 : 504,
+        type: isAbort ? 'REQUEST_ABORTED' : 'NETWORK_ERROR',
+      });
+    } finally {
+      clearTimeout(timeoutId);
+      externalSignal?.removeEventListener('abort', onAbort);
+    }
+
+    if (!res.ok) {
+      const contentType = res.headers.get('Content-Type') ?? '';
+      if (contentType.startsWith('application/json')) {
+        const payload = (await res.json().catch(() => null)) as Record<
+          string,
+          any
+        > | null;
+        if (payload && typeof payload === 'object') {
+          const code =
+            typeof payload.code === 'string'
+              ? payload.code
+              : 'INTERNAL_SERVER_ERROR';
+          const name = (
+            typeof payload.name === 'string' ? payload.name : code
+          ) as ErrorName;
+          const message =
+            typeof payload.message === 'string'
+              ? payload.message
+              : typeof payload.error === 'string'
+                ? payload.error
+                : res.statusText || 'Request failed';
+          throw new UserFriendlyError({
+            code,
+            data: payload.data,
+            message,
+            name,
+            status: res.status,
+            type: typeof payload.type === 'string' ? payload.type : code,
+          });
+        }
+      }
+      const text = await res.text().catch(() => res.statusText);
+      throw new UserFriendlyError({
+        code: 'INTERNAL_SERVER_ERROR',
+        message: text || res.statusText || 'Request failed',
+        name: 'INTERNAL_SERVER_ERROR',
+        status: res.status,
+        type: 'INTERNAL_SERVER_ERROR',
+      });
+    }
+
+    return (await res.json()) as T;
+  }
+
+  async createSession(options: CreateChatSessionInput) {
+    try {
+      const res = await this.requestJson<{ sessionId: string }>(
+        '/api/ai/sessions',
+        { body: options }
+      );
+      return res.sessionId;
     } catch (err) {
       throw resolveError(err);
     }
   }
 
-  async createSessionWithHistory(
-    options: OptionsField<typeof createCopilotSessionWithHistoryMutation>
-  ) {
+  async createSessionWithHistory(options: CreateChatSessionInput) {
     try {
-      const res = await this.gql({
-        query: createCopilotSessionWithHistoryMutation,
-        variables: { options },
-      });
-      return res.createCopilotSessionWithHistory;
+      const res = await this.requestJson<{
+        session: CopilotChatHistoryFragment;
+      }>('/api/ai/sessions/with-history', { body: options });
+      return res.session;
     } catch (err) {
       throw resolveError(err);
     }
   }
 
-  async updateSession(
-    options: OptionsField<typeof updateCopilotSessionMutation>
-  ) {
+  async updateSession(options: UpdateChatSessionInput) {
     try {
       const sessionId = requireSessionId(options.sessionId);
-      const res = await this.gql({
-        query: updateCopilotSessionMutation,
-        variables: {
-          options: { ...options, sessionId },
-        },
-      });
-      return res.updateCopilotSession;
+      const res = await this.requestJson<{ sessionId: string }>(
+        `/api/ai/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          body: {
+            docId: options.docId,
+            pinned: options.pinned,
+            promptName: options.promptName,
+            title: options.title,
+          },
+          method: 'PATCH',
+        }
+      );
+      return res.sessionId;
     } catch (err) {
       throw resolveError(err);
     }
   }
 
-  async forkSession(options: OptionsField<typeof forkCopilotSessionMutation>) {
+  async forkSession(options: ForkChatSessionInput) {
     try {
       const sessionId = requireSessionId(options.sessionId);
-      const res = await this.gql({
-        query: forkCopilotSessionMutation,
-        variables: {
-          options: { ...options, sessionId },
-        },
-      });
-      return res.forkCopilotSession;
+      const res = await this.requestJson<{ sessionId: string }>(
+        `/api/ai/sessions/${encodeURIComponent(sessionId)}/fork`,
+        {
+          body: {
+            docId: options.docId,
+            latestMessageId: options.latestMessageId,
+            workspaceId: options.workspaceId,
+          },
+        }
+      );
+      return res.sessionId;
     } catch (err) {
       throw resolveError(err);
     }
   }
 
   async createMessage(
-    options: OptionsField<typeof createCopilotMessageMutation>,
-    requestOptions?: Pick<
-      RequestOptions<typeof createCopilotMessageMutation>,
-      'timeout' | 'signal'
-    >
+    options: CreateChatMessageInput,
+    requestOptions?: { timeout?: number; signal?: AbortSignal }
   ) {
     try {
       const sessionId = requireSessionId(options.sessionId);
-      const res = await this.gql({
-        query: createCopilotMessageMutation,
-        variables: {
-          options: { ...options, sessionId },
-        },
-        timeout: requestOptions?.timeout,
-        signal: requestOptions?.signal,
-      });
-      return res.createCopilotMessage;
+      const url = `/api/ai/sessions/${encodeURIComponent(sessionId)}/messages`;
+      const payload = {
+        attachments: options.attachments,
+        content: options.content,
+        params: options.params,
+      };
+      const files: File[] = [];
+      if (options.blob) {
+        files.push(options.blob);
+      }
+      if (options.blobs?.length) {
+        files.push(...options.blobs);
+      }
+
+      const res =
+        files.length > 0
+          ? await (() => {
+              const formData = new FormData();
+              formData.append('payload', JSON.stringify(payload));
+              for (const file of files) {
+                formData.append('blobs', file);
+              }
+              return this.requestJson<{ messageId: string }>(url, {
+                formData,
+                signal: requestOptions?.signal,
+                timeout: requestOptions?.timeout,
+              });
+            })()
+          : await this.requestJson<{ messageId: string }>(url, {
+              body: payload,
+              signal: requestOptions?.signal,
+              timeout: requestOptions?.timeout,
+            });
+      return res.messageId;
     } catch (err) {
       throw resolveError(err);
     }
@@ -207,11 +346,12 @@ export class CopilotClient {
       return undefined;
     }
     try {
-      const res = await this.gql({
-        query: getCopilotSessionQuery,
-        variables: { sessionId, workspaceId },
+      const res = await this.requestJson<{
+        sessions: CopilotChatHistoryFragment[];
+      }>('/api/ai/sessions/query', {
+        body: { sessionId, workspaceId },
       });
-      return res.currentUser?.copilot?.chats?.edges?.[0]?.node;
+      return res.sessions[0];
     } catch (err) {
       throw resolveError(err);
     }
@@ -221,23 +361,23 @@ export class CopilotClient {
     workspaceId: string,
     pagination: PaginationInput,
     docId?: string,
-    options?: RequestOptions<
-      typeof getCopilotSessionsQuery
-    >['variables']['options'],
+    options?: QueryChatSessionsInput | QueryChatHistoriesInput,
     signal?: AbortSignal
   ) {
     try {
-      const res = await this.gql({
-        query: getCopilotSessionsQuery,
-        variables: {
-          workspaceId,
-          pagination,
+      const res = await this.requestJson<{
+        sessions: CopilotChatHistoryFragment[];
+      }>('/api/ai/sessions/query', {
+        body: {
           docId,
+          limit: pagination.first ?? undefined,
+          offset: pagination.offset ?? undefined,
           options,
+          workspaceId,
         },
         signal,
       });
-      return res.currentUser?.copilot?.chats.edges.map(e => e.node);
+      return res.sessions;
     } catch (err) {
       const parsed = toUserFriendlyError(err);
       if (isAbortError(parsed)) {
@@ -253,15 +393,12 @@ export class CopilotClient {
     offset?: number
   ) {
     try {
-      const res = await this.gql({
-        query: getCopilotRecentSessionsQuery,
-        variables: {
-          workspaceId,
-          limit,
-          offset,
-        },
+      const res = await this.requestJson<{
+        sessions: CopilotChatHistoryFragment[];
+      }>('/api/ai/sessions/query', {
+        body: { limit, offset, workspaceId },
       });
-      return res.currentUser?.copilot?.chats.edges.map(e => e.node);
+      return res.sessions;
     } catch (err) {
       const parsed = toUserFriendlyError(err);
       if (isAbortError(parsed)) {
@@ -275,22 +412,21 @@ export class CopilotClient {
     workspaceId: string,
     pagination: PaginationInput,
     docId?: string,
-    options?: RequestOptions<
-      typeof getCopilotHistoriesQuery
-    >['variables']['options']
+    options?: QueryChatHistoriesInput
   ) {
     try {
-      const res = await this.gql({
-        query: getCopilotHistoriesQuery,
-        variables: {
-          workspaceId,
-          pagination,
+      const res = await this.requestJson<{
+        sessions: CopilotChatHistoryFragment[];
+      }>('/api/ai/sessions/query', {
+        body: {
           docId,
+          limit: pagination.first ?? undefined,
+          offset: pagination.offset ?? undefined,
           options,
+          workspaceId,
         },
       });
-
-      return res.currentUser?.copilot?.chats.edges.map(e => e.node);
+      return res.sessions;
     } catch (err) {
       const parsed = toUserFriendlyError(err);
       if (isAbortError(parsed)) {
@@ -304,29 +440,9 @@ export class CopilotClient {
     workspaceId: string,
     pagination: PaginationInput,
     docId?: string,
-    options?: RequestOptions<
-      typeof getCopilotHistoryIdsQuery
-    >['variables']['options']
+    options?: QueryChatHistoriesInput
   ) {
-    try {
-      const res = await this.gql({
-        query: getCopilotHistoryIdsQuery,
-        variables: {
-          workspaceId,
-          pagination,
-          docId,
-          options,
-        },
-      });
-
-      return res.currentUser?.copilot?.chats.edges.map(e => e.node);
-    } catch (err) {
-      const parsed = toUserFriendlyError(err);
-      if (isAbortError(parsed)) {
-        return [];
-      }
-      throw resolveError(parsed);
-    }
+    return this.getHistories(workspaceId, pagination, docId, options);
   }
 
   async cleanupSessions(input: {
@@ -335,13 +451,11 @@ export class CopilotClient {
     sessionIds: string[];
   }) {
     try {
-      const res = await this.gql({
-        query: cleanupCopilotSessionMutation,
-        variables: {
-          input,
-        },
-      });
-      return res.cleanupCopilotSession;
+      const res = await this.requestJson<{ sessionIds: string[] }>(
+        '/api/ai/sessions/cleanup',
+        { body: input }
+      );
+      return res.sessionIds;
     } catch (err) {
       throw resolveError(err);
     }
@@ -349,144 +463,100 @@ export class CopilotClient {
 
   async createContext(workspaceId: string, sessionId: string) {
     const validSessionId = requireSessionId(sessionId);
-    const res = await this.gql({
-      query: createCopilotContextMutation,
-      variables: {
-        workspaceId,
-        sessionId: validSessionId,
-      },
-    });
-    return res.createCopilotContext;
+    const res = await this.requestJson<{ contextId: string }>(
+      '/api/ai/contexts',
+      {
+        body: { sessionId: validSessionId, workspaceId },
+      }
+    );
+    return res.contextId;
   }
 
-  async getContextId(workspaceId: string, sessionId: string) {
-    if (!isValidSessionId(sessionId)) {
-      return undefined;
-    }
-    const res = await this.gql({
-      query: listContextQuery,
-      variables: {
-        workspaceId,
-        sessionId,
-      },
+  async addContextDoc(options: AddContextDocInput) {
+    return this.requestJson<CopilotContextDoc>('/api/ai/contexts/docs', {
+      body: options,
     });
-    return res.currentUser?.copilot?.contexts?.[0]?.id || undefined;
   }
 
-  async addContextDoc(options: OptionsField<typeof addContextDocMutation>) {
-    const res = await this.gql({
-      query: addContextDocMutation,
-      variables: {
-        options,
-      },
-    });
-    return res.addContextDoc;
+  async removeContextDoc(options: RemoveContextDocInput) {
+    const res = await this.requestJson<{ removed: boolean }>(
+      '/api/ai/contexts/docs',
+      {
+        body: options,
+        method: 'DELETE',
+      }
+    );
+    return Boolean(res.removed);
   }
 
-  async removeContextDoc(
-    options: OptionsField<typeof removeContextDocMutation>
-  ) {
-    const res = await this.gql({
-      query: removeContextDocMutation,
-      variables: {
-        options,
-      },
-    });
-    return res.removeContextDoc;
-  }
-
-  async addContextFile(
-    content: File,
-    options: OptionsField<typeof addContextFileMutation>
-  ) {
-    const res = await this.gql({
-      query: addContextFileMutation,
-      variables: {
-        content,
-        options,
-      },
+  async addContextFile(content: File, options: AddContextFileInput) {
+    const formData = new FormData();
+    formData.append('payload', JSON.stringify(options));
+    formData.append('file', content);
+    return this.requestJson<CopilotContextFile>('/api/ai/contexts/files', {
+      formData,
       timeout: 60000,
     });
-    return res.addContextFile;
   }
 
-  async removeContextFile(
-    options: OptionsField<typeof removeContextFileMutation>
-  ) {
-    const res = await this.gql({
-      query: removeContextFileMutation,
-      variables: {
-        options,
-      },
-    });
-    return res.removeContextFile;
+  async removeContextFile(options: RemoveContextFileInput) {
+    const res = await this.requestJson<{ removed: boolean }>(
+      '/api/ai/contexts/files',
+      {
+        body: options,
+        method: 'DELETE',
+      }
+    );
+    return Boolean(res.removed);
   }
 
-  async addContextCategory(
-    options: OptionsField<typeof addContextCategoryMutation>
-  ) {
-    const res = await this.gql({
-      query: addContextCategoryMutation,
-      variables: {
-        options,
-      },
-    });
-    return res.addContextCategory;
+  async addContextCategory(options: AddContextCategoryInput) {
+    return this.requestJson<CopilotContextCategory>(
+      '/api/ai/contexts/categories',
+      { body: options }
+    );
   }
 
-  async removeContextCategory(
-    options: OptionsField<typeof removeContextCategoryMutation>
-  ) {
-    const res = await this.gql({
-      query: removeContextCategoryMutation,
-      variables: {
-        options,
-      },
-    });
-    return res.removeContextCategory;
+  async removeContextCategory(options: RemoveContextCategoryInput) {
+    const res = await this.requestJson<{ removed: boolean }>(
+      '/api/ai/contexts/categories',
+      {
+        body: options,
+        method: 'DELETE',
+      }
+    );
+    return Boolean(res.removed);
   }
 
   async getContextDocsAndFiles(
     workspaceId: string,
     sessionId: string,
-    contextId: string
+    contextId?: string
   ) {
     if (!isValidSessionId(sessionId)) {
       return undefined;
     }
-    const res = await this.gql({
-      query: listContextObjectQuery,
-      variables: {
-        workspaceId,
-        sessionId,
-        contextId,
-      },
-    });
-    return res.currentUser?.copilot?.contexts?.[0];
+    const res = await this.requestJson<{ contexts: ContextObjectPayload[] }>(
+      '/api/ai/contexts/list',
+      {
+        body: { contextId, sessionId, workspaceId },
+      }
+    );
+    return res.contexts[0];
   }
 
   async matchContext(
     content: string,
-    contextId?: string,
-    workspaceId?: string,
-    limit?: number,
-    scopedThreshold?: number,
-    threshold?: number
+    workspaceId: string,
+    sessionId: string,
+    fileIds: string[]
   ) {
-    const res = await this.gql({
-      query: matchContextQuery,
-      variables: {
-        content,
-        contextId,
-        workspaceId,
-        limit,
-        scopedThreshold,
-        threshold,
-      },
+    return this.requestJson<{
+      docs: ContextMatchedDocChunk[];
+      files: ContextMatchedFileChunk[];
+    }>('/api/ai/contexts/match', {
+      body: { content, workspaceId, sessionId, fileIds },
     });
-    const { matchFiles: files, matchWorkspaceDocs: docs } =
-      res.currentUser?.copilot?.contexts?.[0] || {};
-    return { files, docs };
   }
 
   // Text or image to text
@@ -560,45 +630,18 @@ export class CopilotClient {
     return queryString.toString();
   }
 
-  getEmbeddingStatus(workspaceId: string) {
-    return this.gql({
-      query: getWorkspaceEmbeddingStatusQuery,
-      variables: { workspaceId },
-    }).then(res => res.queryWorkspaceEmbeddingStatus);
-  }
-
-  applyDocUpdates(
+  async applyDocUpdates(
     workspaceId: string,
     docId: string,
     op: string,
     updates: string
   ) {
-    return this.gql({
-      query: applyDocUpdatesMutation,
-      variables: {
-        workspaceId,
-        docId,
-        op,
-        updates,
-      },
-    }).then(res => res.applyDocUpdates);
-  }
-
-  addContextBlob(options: OptionsField<typeof addContextBlobMutation>) {
-    return this.gql({
-      query: addContextBlobMutation,
-      variables: {
-        options,
-      },
-    }).then(res => res.addContextBlob);
-  }
-
-  removeContextBlob(options: OptionsField<typeof removeContextBlobMutation>) {
-    return this.gql({
-      query: removeContextBlobMutation,
-      variables: {
-        options,
-      },
-    }).then(res => res.removeContextBlob);
+    const res = await this.requestJson<{ applied: boolean; markdown?: string }>(
+      '/api/ai/docs/apply-updates',
+      {
+        body: { docId, op, updates, workspaceId },
+      }
+    );
+    return res.markdown ?? '';
   }
 }

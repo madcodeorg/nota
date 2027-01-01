@@ -89,6 +89,28 @@ async function collect(stream: ReadableStream<LanguageModelV3StreamPart>) {
 afterEach(() => setLocalOnnxTransformersLoaderForTesting(null));
 
 describe('local tool protocol', () => {
+  it('shows a note example only for creation requests without disabling other tools', () => {
+    const instructions = (text: string) =>
+      localToolInstructions({
+        prompt: [{ role: 'user', content: [{ type: 'text', text }] }],
+        tools: [
+          {
+            type: 'function',
+            name: 'propose_nota_action',
+            inputSchema: { type: 'object' },
+          },
+        ],
+      });
+    const ordinary = instructions(
+      'The project code is Maple. Please reply OK.'
+    );
+    expect(ordinary).toContain('propose_nota_action');
+    expect(ordinary).not.toContain('For example, to create a note');
+    expect(instructions('Create a new note titled Shopping.')).toContain(
+      'For example, to create a note'
+    );
+  });
+
   it('parses native literals without evaluating expressions or imports', () => {
     const text =
       "<|tool_call_start|>[lookup(query='meeting', flags={'ready': True, 'missing': None, 'parts': [1, 'two,three']})]<|tool_call_end|>";

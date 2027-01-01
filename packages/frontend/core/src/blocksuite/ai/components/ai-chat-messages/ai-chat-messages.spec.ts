@@ -3,7 +3,56 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { AIProvider } from '../../provider';
 import { AIChatMessages } from './ai-chat-messages';
+
+describe('AIChatMessages retry', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  test.each(['failure', 'cancel', 'success'] as const)(
+    'handles a retry ending in %s',
+    async outcome => {
+      const element = {} as AIChatMessages;
+      const original = {
+        id: 'answer',
+        role: 'assistant',
+        content: 'Original',
+        createdAt: 'now',
+        streamObjects: [{ type: 'text-delta', textDelta: 'Original' }],
+      };
+      const chat = vi.fn(async function* () {
+        yield 'New reply';
+        if (outcome === 'failure') throw new Error('Provider failed');
+        if (outcome === 'cancel')
+          element.chatContextValue.abortController?.abort();
+      });
+      vi.spyOn(AIProvider, 'actions', 'get').mockReturnValue({
+        chat,
+      } as unknown as typeof AIProvider.actions);
+      Object.assign(element, {
+        chatContextValue: { messages: [original] },
+        createSession: async () => ({ sessionId: 'session' }),
+        aiModelService: { modelId: { value: 'local:test' } },
+        aiToolsConfigService: { config: { value: {} } },
+      });
+      element.updateContext = patch => {
+        element.chatContextValue = { ...element.chatContextValue, ...patch };
+      };
+      await AIChatMessages.prototype.retry.call(element);
+      expect(chat).toHaveBeenCalledWith(
+        expect.objectContaining({ retry: true, modelId: 'local:test' })
+      );
+      expect(original.content).toBe('Original');
+      expect(element.chatContextValue.messages[0]).toMatchObject(
+        outcome === 'success' ? { content: 'New reply' } : original
+      );
+      expect(element.chatContextValue.abortController).toBeNull();
+      if (outcome === 'failure')
+        expect(element.chatContextValue.error?.message).toBe('Provider failed');
+    }
+  );
+});
 
 describe('AIChatMessages scrolling', () => {
   beforeEach(() => {

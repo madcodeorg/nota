@@ -13,6 +13,7 @@ import {
   ThinkingIcon,
 } from '@blocksuite/icons/lit';
 import { ShadowlessElement } from '@blocksuite/std';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import type {
   AIReasoningLevel,
   AIToolsConfigService,
@@ -27,7 +28,6 @@ import {
   groupAIModelsByProvider,
 } from '@nota/core/modules/ai-button/services/models';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 import { computed } from '@preact/signals-core';
 import { css, html } from 'lit';
 import { property } from 'lit/decorators.js';
@@ -127,8 +127,7 @@ export class ChatInputPreference extends SignalWatcher(
 
   @property({ attribute: false })
   accessor onReasoningLevelChange:
-    | ((reasoningLevel: AIReasoningLevel | undefined) => void)
-    | undefined;
+    ((reasoningLevel: AIReasoningLevel | undefined) => void) | undefined;
 
   @property({ attribute: false })
   accessor toolsConfigService!: AIToolsConfigService;
@@ -216,9 +215,9 @@ export class ChatInputPreference extends SignalWatcher(
               name: modelSearchName(model),
               label: () =>
                 html`<span
-                  class=${selected
-                    ? 'ai-model-option selected'
-                    : 'ai-model-option'}
+                  class=${
+                    selected ? 'ai-model-option selected' : 'ai-model-option'
+                  }
                   >${model.version}</span
                 >`,
               // An empty postfix keeps the right side blank.
@@ -287,24 +286,26 @@ export class ChatInputPreference extends SignalWatcher(
     );
     const thinkingLabel = active ? reasoningLevelLabels[active] : 'Default';
 
-    return html`${showThinking
-        ? html`<button
-            type="button"
-            @click=${this.openThinkingMenu}
-            aria-haspopup="menu"
-            aria-label=${`Thinking level: ${thinkingLabel}`}
-            title="Thinking level"
-            data-testid="chat-input-thinking-trigger"
-            class="chat-input-preference-trigger chat-input-thinking-trigger"
-          >
-            <span class="chat-input-preference-trigger-icon">
-              ${ThinkingIcon()}
-            </span>
-            <span class="chat-input-preference-trigger-label">
-              ${thinkingLabel}
-            </span>
-          </button>`
-        : null}
+    return html`${
+        showThinking
+          ? html`<button
+              type="button"
+              @click=${this.openThinkingMenu}
+              aria-haspopup="menu"
+              aria-label=${`Thinking level: ${thinkingLabel}`}
+              title="Thinking level"
+              data-testid="chat-input-thinking-trigger"
+              class="chat-input-preference-trigger chat-input-thinking-trigger"
+            >
+              <span class="chat-input-preference-trigger-icon">
+                ${ThinkingIcon()}
+              </span>
+              <span class="chat-input-preference-trigger-label">
+                ${thinkingLabel}
+              </span>
+            </button>`
+          : null
+      }
       <button
         type="button"
         @click=${this.openModelMenu}

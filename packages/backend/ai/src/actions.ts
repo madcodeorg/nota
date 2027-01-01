@@ -80,6 +80,9 @@ export type AgentActionProposal =
     };
 
 export interface StoredActionProposal {
+  /** Provider-qualified model selected for the turn that made this proposal. */
+  modelId?: string;
+  userMessageId?: string;
   createdAt: string;
   id: string;
   proposal: AgentActionProposal;
@@ -149,6 +152,11 @@ function parseStoredActionProposal(
     return {
       createdAt,
       id,
+      modelId: typeof record.modelId === 'string' ? record.modelId : undefined,
+      userMessageId:
+        typeof record.userMessageId === 'string'
+          ? record.userMessageId
+          : undefined,
       proposal: readActionProposal(record.proposal),
       reason: typeof record.reason === 'string' ? record.reason : null,
       result:
@@ -474,6 +482,8 @@ export function readActionProposal(input: unknown): AgentActionProposal {
 }
 
 export function createActionProposal(input: {
+  modelId?: string;
+  userMessageId?: string;
   proposal: AgentActionProposal;
   reason?: string | null;
   sessionId: string;
@@ -488,6 +498,8 @@ export function createActionProposal(input: {
   const proposal: StoredActionProposal = {
     createdAt: now,
     id: randomUUID(),
+    modelId: input.modelId,
+    userMessageId: input.userMessageId,
     proposal: input.proposal,
     reason: readOptionalString(input.reason, 1000) ?? null,
     result: null,

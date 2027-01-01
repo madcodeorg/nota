@@ -29,7 +29,6 @@ import {
   AIToolsConfigService,
 } from '@nota/core/modules/ai-button';
 import { AIModelService } from '@nota/core/modules/ai-button/services/models';
-import { EventSourceService, GraphQLService } from '@nota/core/modules/cloud';
 import { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import { DocsService } from '@nota/core/modules/doc';
 import { EditorService } from '@nota/core/modules/editor';
@@ -66,17 +65,12 @@ import {
 import { useActionProposalHandlers } from '../use-action-proposal-handlers';
 import * as styles from './index.css';
 
+// This route can load before the document chat tab registers its elements.
 registerAIAppEffects();
 
 type CopilotSession = Awaited<ReturnType<CopilotClient['getSession']>>;
 function useCopilotClient() {
-  const graphqlService = useService(GraphQLService);
-  const eventSourceService = useService(EventSourceService);
-
-  return useMemo(
-    () => new CopilotClient(graphqlService.gql, eventSourceService.eventSource),
-    [graphqlService, eventSourceService]
-  );
+  return useMemo(() => new CopilotClient(), []);
 }
 
 function activeEditorContainerForSelection(

@@ -13,11 +13,6 @@ import { useRegisterFindInPageCommands } from '@nota/core/components/hooks/nota/
 import { useRegisterWorkspaceCommands } from '@nota/core/components/hooks/use-register-workspace-commands';
 import { OverCapacityNotification } from '@nota/core/components/over-capacity';
 import { useRestoredSync } from '@nota/core/components/sign-in/use-restored-sync';
-import {
-  AuthService,
-  EventSourceService,
-  GraphQLService,
-} from '@nota/core/modules/cloud';
 import { DocsService } from '@nota/core/modules/doc';
 import { EditorSettingService } from '@nota/core/modules/editor-setting';
 import { useRegisterNavigationCommands } from '@nota/core/modules/navigation/view/use-register-navigation-commands';
@@ -120,19 +115,7 @@ export const WorkspaceSideEffects = () => {
     workbench,
   ]);
 
-  const graphqlService = useService(GraphQLService);
-  const eventSourceService = useService(EventSourceService);
-  const authService = useService(AuthService);
-
-  useEffect(() => {
-    const dispose = setupAIProvider(
-      new CopilotClient(graphqlService.gql, eventSourceService.eventSource),
-      authService
-    );
-    return () => {
-      dispose();
-    };
-  }, [eventSourceService, graphqlService, authService]);
+  useEffect(() => setupAIProvider(new CopilotClient()), []);
 
   useRegisterWorkspaceCommands();
   useRegisterNavigationCommands();

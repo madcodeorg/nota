@@ -11,7 +11,6 @@ import {
   AIToolsConfigService,
 } from '@nota/core/modules/ai-button';
 import { AIModelService } from '@nota/core/modules/ai-button/services/models';
-import { ServerService } from '@nota/core/modules/cloud';
 import { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import { DocsService } from '@nota/core/modules/doc';
 import { EditorService } from '@nota/core/modules/editor';
@@ -44,7 +43,6 @@ export const AIChatBlockPeekView = ({
   const docsService = useService(DocsService);
   const workspaceService = useService(WorkspaceService);
   const workbench = useService(WorkbenchService).workbench;
-  const serverService = framework.get(ServerService);
   const affineFeatureFlagService = framework.get(FeatureFlagService);
   const affineWorkspaceDialogService = framework.get(WorkspaceDialogService);
   const aiDraftService = framework.get(AIDraftService);
@@ -97,7 +95,6 @@ export const AIChatBlockPeekView = ({
       docDisplayConfig,
       searchMenuConfig,
       reasoningConfig,
-      serverService,
       affineFeatureFlagService,
       affineWorkspaceDialogService,
       aiDraftService,
@@ -115,7 +112,6 @@ export const AIChatBlockPeekView = ({
     docDisplayConfig,
     searchMenuConfig,
     reasoningConfig,
-    serverService,
     affineFeatureFlagService,
     affineWorkspaceDialogService,
     aiDraftService,

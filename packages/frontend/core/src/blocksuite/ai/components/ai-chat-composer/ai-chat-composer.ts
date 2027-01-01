@@ -9,19 +9,15 @@ import type {
   NotificationService,
 } from '@blocksuite/affine-shared/services';
 import type {
+  ContextEmbedStatus,
+  CopilotChatHistoryFragment,
+} from '@nota/core/blocksuite/ai/provider/types';
+import type {
   AIDraftService,
   AIToolsConfigService,
 } from '@nota/core/modules/ai-button';
 import type { AIModelService } from '@nota/core/modules/ai-button/services/models';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
-import type {
-  ContextEmbedStatus,
-  ContextWorkspaceEmbeddingStatus,
-  CopilotChatHistoryFragment,
-  CopilotContextBlob,
-  CopilotContextDoc,
-  CopilotContextFile,
-} from '@nota/graphql';
 import { css, html, type PropertyValues } from 'lit';
 import { property, state } from 'lit/decorators.js';
 
@@ -53,8 +49,6 @@ import {
 } from '../ai-chat-chips';
 import type { AIChatInputContext, AIReasoningConfig } from '../ai-chat-input';
 import { MAX_IMAGE_COUNT } from '../ai-chat-input/const';
-
-export const EMBEDDING_STATUS_CHECK_INTERVAL = 10000;
 
 export class AIChatComposer extends SignalWatcher(
   WithDisposable(ShadowlessElement)
@@ -99,8 +93,7 @@ export class AIChatComposer extends SignalWatcher(
 
   @property({ attribute: false })
   accessor onEmbeddingProgressChange:
-    | ((count: Record<ContextEmbedStatus, number>) => void)
-    | undefined;
+    ((count: Record<ContextEmbedStatus, number>) => void) | undefined;
 
   @property({ attribute: false })
   accessor docDisplayConfig!: DocDisplayConfig;
@@ -144,14 +137,9 @@ export class AIChatComposer extends SignalWatcher(
   @state()
   accessor isChipsCollapsed = false;
 
-  @state()
-  accessor embeddingCompleted = false;
-
-  private _contextId: string | undefined = undefined;
-
-  private _pollAbortController: AbortController | null = null;
-
-  private _pollEmbeddingStatusAbortController: AbortController | null = null;
+  private contextRequest?: Promise<string | undefined>;
+  private selectionReady: Promise<void> = Promise.resolve();
+  private restoreReady: Promise<void> = Promise.resolve();
 
   override render() {
     return html`
@@ -174,6 +162,7 @@ export class AIChatComposer extends SignalWatcher(
         .docId=${this.docId}
         .session=${this.session}
         .chips=${this.chips}
+        .waitForSelection=${this.waitForSelection}
         .addChip=${this.addChip}
         .addImages=${this.addImages}
         .createSession=${this.createSession}
@@ -212,16 +201,30 @@ export class AIChatComposer extends SignalWatcher(
     this._disposables.add(
       AIProvider.slots.requestSendWithChat.subscribe(this.beforeChatContextSend)
     );
-    this.initComposer().catch(console.error);
-  }
-
-  override disconnectedCallback() {
-    super.disconnectedCallback();
-    this._abortPoll();
-    this._abortPollEmbeddingStatus();
   }
 
   protected override willUpdate(changedProperties: PropertyValues): void {
+    const previous = changedProperties.get('session') as
+      CopilotChatHistoryFragment | null | undefined;
+    if (
+      changedProperties.has('session') &&
+      previous?.sessionId !== this.session?.sessionId &&
+      // Attaching the first file can itself create the session.
+      (previous || !this.contextRequest)
+    ) {
+      this.contextRequest = undefined;
+      this.selectionReady = Promise.resolve();
+      this.updateChips([]);
+      const sessionId = this.session?.sessionId;
+      this.restoreReady = sessionId
+        ? this.initChips(sessionId).catch(() => {
+            if (sessionId === this.session?.sessionId)
+              this.notificationService.toast(
+                'Could not restore chat attachments. Reattach any files you need.'
+              );
+          })
+        : Promise.resolve();
+    }
     if (
       changedProperties.has('chatContextValue') &&
       changedProperties.get('chatContextValue')?.status !== 'loading' &&
@@ -240,9 +243,7 @@ export class AIChatComposer extends SignalWatcher(
     const { context, host } = params;
     if (this.host !== host || !context) return;
 
-    if (context) {
-      this.updateContext(context);
-    }
+    this.updateContext(context);
     if (
       context.docs ||
       context.attachments ||
@@ -250,10 +251,9 @@ export class AIChatComposer extends SignalWatcher(
       context.combinedElementsMarkdown ||
       context.html
     ) {
-      // Wait for context value updated next frame
-      setTimeout(() => {
-        this.addSelectedContextChip().catch(console.error);
-      }, 0);
+      // Programmatic sends also need to wait for the selected files.
+      this.selectionReady = this.addSelectedContextChip(context);
+      this.selectionReady.catch(console.error);
     }
   };
 
@@ -261,56 +261,40 @@ export class AIChatComposer extends SignalWatcher(
     return this.chips.some(chip => chip.state === 'processing');
   }
 
-  private readonly _getContextId = async () => {
-    if (this._contextId) {
-      return this._contextId;
-    }
-
-    const sessionId = this.session?.sessionId;
-    if (!sessionId) return;
-
-    const contextId = await AIProvider.context?.getContextId(
-      this.workspaceId,
-      sessionId
-    );
-    this._contextId = contextId;
-    return this._contextId;
+  private readonly waitForSelection = async () => {
+    await Promise.all([this.selectionReady, this.restoreReady]);
+    await this.updateComplete;
   };
 
   private readonly createContextId = async () => {
-    if (this._contextId) {
-      return this._contextId;
+    // Multiple uploads in a new chat must share one session and context.
+    if (!this.contextRequest) {
+      const request = this.createSession().then(
+        session =>
+          session &&
+          AIProvider.context?.createContext(this.workspaceId, session.sessionId)
+      );
+      this.contextRequest = request;
+      try {
+        const id = await request;
+        if (!id) throw new Error('Unable to create chat context.');
+        return id;
+      } catch (error) {
+        if (this.contextRequest === request) this.contextRequest = undefined;
+        throw error;
+      }
     }
+    return this.contextRequest;
+  };
 
-    const sessionId = (await this.createSession())?.sessionId;
-    if (!sessionId) return;
-
-    this._contextId = await AIProvider.context?.createContext(
+  private readonly initChips = async (sessionId: string) => {
+    const restored = await AIProvider.context?.getContextDocsAndFiles(
       this.workspaceId,
       sessionId
     );
-    return this._contextId;
-  };
-
-  private readonly initChips = async () => {
-    // context not initialized
-    const sessionId = this.session?.sessionId;
-    const contextId = await this._getContextId();
-    if (!sessionId || !contextId) {
-      return;
-    }
-
-    // context initialized, show the chips
-    const {
-      docs = [],
-      files = [],
-      tags = [],
-      collections = [],
-    } = (await AIProvider.context?.getContextDocsAndFiles(
-      this.workspaceId,
-      sessionId,
-      contextId
-    )) || {};
+    if (!restored || this.session?.sessionId !== sessionId) return;
+    this.contextRequest = Promise.resolve(restored.id);
+    const { docs, files, tags, collections } = restored;
 
     const docChips: DocChip[] = docs.map(doc => ({
       docId: doc.id,
@@ -318,18 +302,14 @@ export class AIChatComposer extends SignalWatcher(
       createdAt: doc.createdAt,
     }));
 
-    const fileChips: FileChip[] = await Promise.all(
-      files.map(async file => {
-        return {
-          file: new File([], file.name),
-          blobId: file.blobId,
-          fileId: file.id,
-          state: file.status,
-          tooltip: file.error,
-          createdAt: file.createdAt,
-        };
-      })
-    );
+    const fileChips: FileChip[] = files.map(file => ({
+      file: new File([], file.name, { type: file.mimeType }),
+      blobId: file.blobId,
+      fileId: file.id,
+      state: file.status,
+      tooltip: file.error,
+      createdAt: file.createdAt,
+    }));
 
     const tagChips: TagChip[] = tags.map(tag => ({
       tagId: tag.id,
@@ -359,18 +339,23 @@ export class AIChatComposer extends SignalWatcher(
 
   private readonly updateChips = (chips: ChatChip[]) => {
     this.chips = chips;
+    const count = { finished: 0, processing: 0, failed: 0 };
+    for (const chip of chips) {
+      if (chip.state !== 'candidate') count[chip.state]++;
+    }
+    this.onEmbeddingProgressChange?.(count);
   };
 
   private readonly updateChip = (
     chip: ChatChip,
-    options: Partial<DocChip | FileChip>
+    options: Partial<DocChip | FileChip | AttachmentChip>
   ) => {
     const index = findChipIndex(this.chips, chip);
     if (index === -1) {
       return;
     }
     const nextChip: ChatChip = {
-      ...chip,
+      ...this.chips[index],
       ...options,
     };
     this.updateChips([
@@ -384,6 +369,9 @@ export class AIChatComposer extends SignalWatcher(
     chip: ChatChip,
     silent: boolean = false
   ) => {
+    const restore = this.restoreReady;
+    await restore;
+    if (restore !== this.restoreReady) return;
     this.isChipsCollapsed = false;
     // if already exists
     const index = findChipIndex(this.chips, chip);
@@ -395,29 +383,46 @@ export class AIChatComposer extends SignalWatcher(
     }
     this.updateChips([...this.chips, chip]);
     await this.addToContext(chip);
-    await this.pollContextDocsAndFiles();
   };
 
   private readonly removeChip = async (chip: ChatChip) => {
-    const chips = omitChip(this.chips, chip);
-    this.updateChips(chips);
-    await this.removeFromContext(chip);
+    if (isSelectedContextChip(chip)) {
+      this.updateContext({
+        snapshot: null,
+        combinedElementsMarkdown: null,
+        html: null,
+      });
+    } else if (this.contextRequest) {
+      const request = this.contextRequest;
+      try {
+        await this.removeFromContext(chip);
+        if (request !== this.contextRequest) return;
+      } catch {
+        this.notificationService.toast(
+          'Could not remove this attachment. Try again.'
+        );
+        return;
+      }
+    }
+    this.updateChips(omitChip(this.chips, chip));
   };
 
-  private readonly addSelectedContextChip = async () => {
+  private readonly addSelectedContextChip = async (
+    context: Partial<AIChatInputContext>
+  ) => {
     const {
       attachments = [],
       snapshot,
       combinedElementsMarkdown,
       docs = [],
       html,
-    } = this.chatContextValue;
+    } = context;
     await this.removeSelectedContextChip();
     const chip: SelectedContextChip = {
       uuid: uuidv4(),
-      snapshot,
-      combinedElementsMarkdown,
-      html,
+      snapshot: snapshot ?? null,
+      combinedElementsMarkdown: combinedElementsMarkdown ?? null,
+      html: html ?? null,
       state: 'finished',
     };
     await Promise.all([
@@ -447,7 +452,7 @@ export class AIChatComposer extends SignalWatcher(
   private readonly removeSelectedContextChip = async () => {
     const selectedContextChip = this.chips.find(c => isSelectedContextChip(c));
     if (selectedContextChip) {
-      await this.removeChip(selectedContextChip);
+      this.updateChips(omitChip(this.chips, selectedContextChip));
     }
   };
 
@@ -455,7 +460,7 @@ export class AIChatComposer extends SignalWatcher(
     if (isDocChip(chip)) {
       return await this.addDocToContext(chip);
     }
-    if (isFileChip(chip)) {
+    if (isFileChip(chip) || isAttachmentChip(chip)) {
       return await this.addFileToContext(chip);
     }
     if (isTagChip(chip)) {
@@ -463,9 +468,6 @@ export class AIChatComposer extends SignalWatcher(
     }
     if (isCollectionChip(chip)) {
       return await this.addCollectionToContext(chip);
-    }
-    if (isAttachmentChip(chip)) {
-      return await this.addAttachmentChipToContext(chip);
     }
     return null;
   };
@@ -476,10 +478,14 @@ export class AIChatComposer extends SignalWatcher(
       if (!contextId || !AIProvider.context) {
         throw new Error('Context not found');
       }
-      await AIProvider.context.addContextDoc({
+      const ref = await AIProvider.context.addContextDoc({
         contextId,
         docId: chip.docId,
       });
+      const current = this.chips[findChipIndex(this.chips, chip)];
+      if (current?.state === 'processing') {
+        this.updateChip(chip, { state: ref.status ?? 'failed' });
+      }
     } catch (e) {
       this.updateChip(chip, {
         state: 'failed',
@@ -488,13 +494,23 @@ export class AIChatComposer extends SignalWatcher(
     }
   };
 
-  private readonly addFileToContext = async (chip: FileChip) => {
+  private readonly addFileToContext = async (
+    chip: FileChip | AttachmentChip
+  ) => {
     try {
       const contextId = await this.createContextId();
       if (!contextId || !AIProvider.context) {
         throw new Error('Context not found');
       }
-      const contextFile = await AIProvider.context.addContextFile(chip.file, {
+      let file: File;
+      if (isFileChip(chip)) {
+        file = chip.file;
+      } else {
+        const blob = await this.host?.store.blobSync.get(chip.sourceId);
+        if (!blob) throw new Error('Attachment not available on this device.');
+        file = new File([blob], chip.name, { type: blob.type });
+      }
+      const contextFile = await AIProvider.context.addContextFile(file, {
         contextId,
       });
       this.updateChip(chip, {
@@ -561,80 +577,38 @@ export class AIChatComposer extends SignalWatcher(
     }
   };
 
-  private readonly addAttachmentChipToContext = async (
-    chip: AttachmentChip
-  ) => {
-    const contextId = await this.createContextId();
-    if (!contextId || !AIProvider.context) {
-      throw new Error('Context not found');
-    }
-    try {
-      const contextBlob = await AIProvider.context.addContextBlob({
-        blobId: chip.sourceId,
-        contextId,
-      });
-      this.updateChip(chip, {
-        state: contextBlob.status || 'processing',
-        blobId: chip.sourceId,
-      });
-    } catch (e) {
-      this.updateChip(chip, {
-        state: 'failed',
-        tooltip:
-          e instanceof Error ? e.message : 'Add context attachment error',
-      });
-    }
-  };
-
   private readonly removeFromContext = async (
     chip: ChatChip
   ): Promise<boolean> => {
-    try {
-      const contextId = await this.createContextId();
-      if (!contextId || !AIProvider.context) {
-        return true;
-      }
-      if (isDocChip(chip)) {
-        return await AIProvider.context.removeContextDoc({
-          contextId,
-          docId: chip.docId,
-        });
-      }
-      if (isFileChip(chip) && chip.fileId) {
-        return await AIProvider.context.removeContextFile({
-          contextId,
-          fileId: chip.fileId,
-        });
-      }
-      if (isTagChip(chip)) {
-        return await AIProvider.context.removeContextTag({
-          contextId,
-          tagId: chip.tagId,
-        });
-      }
-      if (isCollectionChip(chip)) {
-        return await AIProvider.context.removeContextCollection({
-          contextId,
-          collectionId: chip.collectionId,
-        });
-      }
-      if (isAttachmentChip(chip)) {
-        return await AIProvider.context.removeContextBlob({
-          contextId,
-          blobId: chip.sourceId,
-        });
-      }
-      if (isSelectedContextChip(chip)) {
-        this.updateContext({
-          ...this.chatContextValue,
-          snapshot: null,
-          combinedElementsMarkdown: null,
-        });
-      }
-      return true;
-    } catch {
+    const contextId = await this.contextRequest;
+    if (!contextId || !AIProvider.context) {
       return true;
     }
+    if (isDocChip(chip)) {
+      return await AIProvider.context.removeContextDoc({
+        contextId,
+        docId: chip.docId,
+      });
+    }
+    if ((isFileChip(chip) || isAttachmentChip(chip)) && chip.fileId) {
+      return await AIProvider.context.removeContextFile({
+        contextId,
+        fileId: chip.fileId,
+      });
+    }
+    if (isTagChip(chip)) {
+      return await AIProvider.context.removeContextTag({
+        contextId,
+        tagId: chip.tagId,
+      });
+    }
+    if (isCollectionChip(chip)) {
+      return await AIProvider.context.removeContextCollection({
+        contextId,
+        collectionId: chip.collectionId,
+      });
+    }
+    return true;
   };
 
   private readonly toggleChipsCollapse = () => {
@@ -651,149 +625,5 @@ export class AIChatComposer extends SignalWatcher(
     this.updateContext({
       images: [...oldImages, ...images].slice(0, MAX_IMAGE_COUNT),
     });
-  };
-
-  private readonly pollContextDocsAndFiles = async () => {
-    const sessionId = this.session?.sessionId;
-    const contextId = await this._getContextId();
-    if (!sessionId || !contextId || !AIProvider.context) {
-      return;
-    }
-    if (this._pollAbortController) {
-      // already polling, reset timer
-      this._abortPoll();
-    }
-    this._pollAbortController = new AbortController();
-    await AIProvider.context.pollContextDocsAndFiles(
-      this.workspaceId,
-      sessionId,
-      contextId,
-      this._onPoll,
-      this._pollAbortController.signal
-    );
-  };
-
-  private readonly pollEmbeddingStatus = async () => {
-    if (this._pollEmbeddingStatusAbortController) {
-      this._pollEmbeddingStatusAbortController.abort();
-    }
-    this._pollEmbeddingStatusAbortController = new AbortController();
-    const signal = this._pollEmbeddingStatusAbortController.signal;
-
-    try {
-      await AIProvider.context?.pollEmbeddingStatus(
-        this.workspaceId,
-        (status: ContextWorkspaceEmbeddingStatus) => {
-          if (!status) {
-            this.embeddingCompleted = false;
-            return;
-          }
-          const prevCompleted = this.embeddingCompleted;
-          const completed = status.embedded === status.total;
-          this.embeddingCompleted = completed;
-          if (prevCompleted !== completed) {
-            this.requestUpdate();
-          }
-        },
-        signal
-      );
-    } catch {
-      this.embeddingCompleted = false;
-    }
-  };
-
-  private readonly _onPoll = (
-    result?: BlockSuitePresets.AIDocsAndFilesContext
-  ) => {
-    if (!result) {
-      this._abortPoll();
-      return;
-    }
-    const {
-      docs: sDocs = [],
-      files = [],
-      tags = [],
-      collections = [],
-      blobs = [],
-    } = result;
-    const docs = [
-      ...sDocs,
-      ...tags.flatMap(tag => tag.docs),
-      ...collections.flatMap(collection => collection.docs),
-    ];
-    const hashMap = new Map<
-      string,
-      CopilotContextDoc | CopilotContextFile | CopilotContextBlob
-    >();
-    const count: Record<ContextEmbedStatus, number> = {
-      finished: 0,
-      processing: 0,
-      failed: 0,
-    };
-    docs.forEach(doc => {
-      hashMap.set(doc.id, doc);
-      doc.status && count[doc.status]++;
-    });
-    files.forEach(file => {
-      hashMap.set(file.id, file);
-      file.status && count[file.status]++;
-    });
-    blobs.forEach(blob => {
-      hashMap.set(blob.id, blob);
-      blob.status && count[blob.status]++;
-    });
-    const nextChips = this.chips.map(chip => {
-      if (isTagChip(chip) || isCollectionChip(chip)) {
-        return chip;
-      }
-      const id = isDocChip(chip)
-        ? chip.docId
-        : isFileChip(chip)
-          ? chip.fileId
-          : isAttachmentChip(chip)
-            ? chip.sourceId
-            : isSelectedContextChip(chip)
-              ? chip.uuid
-              : undefined;
-      const item = id && hashMap.get(id);
-      if (item && item.status) {
-        return {
-          ...chip,
-          state: item.status,
-          tooltip: 'error' in item ? item.error : undefined,
-        };
-      }
-      return chip;
-    });
-    this.updateChips(nextChips);
-    this.onEmbeddingProgressChange?.(count);
-    if (count.processing === 0) {
-      this._abortPoll();
-    }
-  };
-
-  private readonly _abortPoll = () => {
-    this._pollAbortController?.abort();
-    this._pollAbortController = null;
-  };
-
-  private readonly _abortPollEmbeddingStatus = () => {
-    this._pollEmbeddingStatusAbortController?.abort();
-    this._pollEmbeddingStatusAbortController = null;
-  };
-
-  private readonly initComposer = async () => {
-    const userId = (await AIProvider.userInfo)?.id;
-    if (!userId || !this.session) return;
-
-    await this.initChips();
-    const needPoll = this.chips.some(
-      chip =>
-        chip.state === 'processing' || isTagChip(chip) || isCollectionChip(chip)
-    );
-    if (needPoll) {
-      await this.pollContextDocsAndFiles();
-    }
-    await this.pollEmbeddingStatus();
   };
 }

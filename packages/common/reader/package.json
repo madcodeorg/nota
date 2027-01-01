@@ -1,7 +1,7 @@
 {
   "name": "@nota/reader",
   "type": "module",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "sideEffects": false,
   "module": "./src/index.ts",

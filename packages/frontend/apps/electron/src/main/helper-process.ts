@@ -44,7 +44,15 @@ class HelperProcessManager {
   readonly #process: UtilityProcess;
 
   // a rpc server for the main process -> helper process
-  rpc?: _AsyncVersionOf<HelperToMain>;
+  private rpc?: _AsyncVersionOf<HelperToMain>;
+
+  async getMeta() {
+    const meta = await this.rpc?.getMeta();
+    if (!meta) {
+      throw new Error('Workspace helper metadata is unavailable');
+    }
+    return meta;
+  }
 
   static _instance: HelperProcessManager | null = null;
 

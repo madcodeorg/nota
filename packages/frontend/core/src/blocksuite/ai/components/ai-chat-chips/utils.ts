@@ -79,7 +79,10 @@ export function getChipKey(chip: ChatChip) {
     return chip.docId;
   }
   if (isFileChip(chip)) {
-    return chip.file.name;
+    return chip.fileId ?? chip.file;
+  }
+  if (isAttachmentChip(chip)) {
+    return chip.sourceId;
   }
   if (isTagChip(chip)) {
     return chip.tagId;

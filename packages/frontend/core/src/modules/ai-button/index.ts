@@ -16,7 +16,6 @@ export {
 
 import type { Framework } from '@nota/infra';
 
-import { GraphQLService, ServerScope } from '../cloud';
 import { FeatureFlagService } from '../feature-flag';
 import { CacheStorage, GlobalStateService } from '../storage';
 import { WorkspaceScope } from '../workspace';
@@ -53,7 +52,5 @@ export function configureAIToolsConfigModule(framework: Framework) {
 }
 
 export function configureAIModelModule(framework: Framework) {
-  framework
-    .scope(ServerScope)
-    .service(AIModelService, [GlobalStateService, GraphQLService]);
+  framework.service(AIModelService, [GlobalStateService]);
 }

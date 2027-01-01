@@ -1,4 +1,4 @@
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import { describe, expect, test, vi } from 'vitest';
 
 import {

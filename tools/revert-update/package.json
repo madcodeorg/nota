@@ -1,6 +1,6 @@
 {
   "name": "@nota/revert-update",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "description": "Generate a revert update from two Yjs snapshot binaries",

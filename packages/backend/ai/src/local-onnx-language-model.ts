@@ -16,6 +16,7 @@ import {
   toLocalOnnxMessagesFromPrompt,
 } from './local-onnx';
 import {
+  InvalidLocalToolJsonError,
   localToolCalls,
   localToolInstructions,
   localToolWarnings,
@@ -196,6 +197,35 @@ export function createLocalOnnxLanguageModel(input: {
   config: AiBackendConfig;
   modelId: string;
 }): LanguageModelV3 {
+  async function parseCalls(text: string, options: LanguageModelV3CallOptions) {
+    try {
+      return localToolCalls(text, options);
+    } catch (error) {
+      // Small GGUF models sometimes emit an extra closing brace. Discard the
+      // invalid attempt and regenerate once under llama.cpp's JSON grammar.
+      // Never repair or execute partial calls, or retry an interrupted stream.
+      if (
+        !(error instanceof InvalidLocalToolJsonError) ||
+        !isLlamaCppTextModel(input.modelId) ||
+        !options.tools?.length ||
+        options.toolChoice?.type === 'none' ||
+        options.responseFormat?.type === 'json' ||
+        !/^\s*\{\s*"tool_calls"\s*:/.test(text)
+      )
+        throw error;
+      const retry = await generateLocalOnnxText({
+        ...input,
+        abortSignal: options.abortSignal,
+        messages: localOnnxMessages(options),
+        maxNewTokens: options.maxOutputTokens,
+        responseFormat: { type: 'json' },
+      });
+      const calls = localToolCalls(retry, options);
+      if (!calls) throw error;
+      return calls;
+    }
+  }
+
   return {
     doGenerate: async (
       options: LanguageModelV3CallOptions
@@ -208,7 +238,7 @@ export function createLocalOnnxLanguageModel(input: {
         modelId: input.modelId,
         responseFormat: options.responseFormat,
       });
-      const calls = localToolCalls(text, options);
+      const calls = await parseCalls(text, options);
       return {
         content: calls ?? [
           { text: normalizeTextForResponseFormat(text, options), type: 'text' },
@@ -261,7 +291,9 @@ export function createLocalOnnxLanguageModel(input: {
                 emitText(delta);
               },
             });
-            const calls = streamingText ? null : localToolCalls(text, options);
+            const calls = streamingText
+              ? null
+              : await parseCalls(text, options);
             if (!calls && !streamingText)
               emitText(normalizeTextForResponseFormat(text, options));
             if (textStarted)

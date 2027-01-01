@@ -58,7 +58,7 @@ async function getMainExposedMetaArg() {
 async function getHelperExposedMetaArg() {
   if (!helperExposedMetaArgPromise) {
     helperExposedMetaArgPromise = ensureHelperProcess()
-      .then(helperProcessManager => helperProcessManager.rpc?.getMeta())
+      .then(helperProcessManager => helperProcessManager.getMeta())
       .then(
         helperExposedMeta =>
           '--helper-exposed-meta=' + JSON.stringify(helperExposedMeta)

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+import { type ChatContext, chatContextSchema } from './chat-context';
 import { writeJsonItemsFile } from './json-file';
 import type {
   ChatMessage,
@@ -115,10 +116,7 @@ export class CopilotStore {
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
   private readonly sessions = new Map<string, CopilotSession>();
-  private readonly contexts = new Map<
-    string,
-    { id: string; workspaceId: string }
-  >();
+  private readonly contexts = new Map<string, ChatContext>();
 
   constructor(
     private defaultModel: string,
@@ -187,14 +185,31 @@ export class CopilotStore {
     return true;
   }
 
-  forkSession(input: { sessionId: string }) {
-    const source = this.requireSession(input.sessionId);
+  forkSession(input: {
+    sessionId: string;
+    workspaceId?: string;
+    docId?: string;
+    latestMessageId?: string | null;
+  }) {
+    const source =
+      input.workspaceId === undefined
+        ? this.requireSession(input.sessionId)
+        : this.requireSessionInWorkspace(input.workspaceId, input.sessionId);
+    let messages = source.messages;
+    if (input.latestMessageId != null) {
+      const end = messages.findIndex(
+        message => message.id === input.latestMessageId
+      );
+      if (end < 0) throw new Error('Selected message not found in this chat.');
+      messages = messages.slice(0, end + 1);
+    }
     const now = new Date().toISOString();
     const forked: CopilotSession = {
       ...source,
+      docId: input.docId ?? source.docId,
       sessionId: randomUUID(),
       parentSessionId: source.sessionId,
-      messages: source.messages.map(message => ({ ...message })),
+      messages: structuredClone(messages),
       createdAt: now,
       updatedAt: now,
     };
@@ -246,17 +261,29 @@ export class CopilotStore {
     return message;
   }
 
-  removeLastAssistantMessage(sessionId: string) {
+  replaceLastAssistantMessage(
+    sessionId: string,
+    messageId: string,
+    content: string,
+    streamObjects: ChatMessage['streamObjects']
+  ) {
     const session = this.requireSession(sessionId);
     const lastMessage = session.messages.at(-1);
-    if (lastMessage?.role !== 'assistant') {
-      return false;
+    if (lastMessage?.role !== 'assistant' || lastMessage.id !== messageId) {
+      throw new Error(
+        'Chat changed while retrying. Reopen the chat to see the latest reply.'
+      );
     }
 
-    session.messages.pop();
     session.updatedAt = new Date().toISOString();
+    session.messages[session.messages.length - 1] = {
+      ...lastMessage,
+      content,
+      streamObjects,
+      attachments: [],
+      createdAt: session.updatedAt,
+    };
     this.persist();
-    return true;
   }
 
   getSession(sessionId: string) {
@@ -330,8 +357,11 @@ export class CopilotStore {
 
   createContext(workspaceId: string, sessionId: string) {
     this.requireSessionInWorkspace(workspaceId, sessionId);
+    const key = `${workspaceId}:${sessionId}`;
+    const current = this.contexts.get(key);
+    if (current) return current.id;
     const id = randomUUID();
-    this.contexts.set(`${workspaceId}:${sessionId}`, { id, workspaceId });
+    this.contexts.set(key, chatContextSchema.parse({ id, workspaceId }));
     this.persist();
     return id;
   }
@@ -339,6 +369,24 @@ export class CopilotStore {
   listContexts(workspaceId: string, sessionId: string) {
     const context = this.contexts.get(`${workspaceId}:${sessionId}`);
     return context ? [context] : [];
+  }
+
+  requireContext(id: string, workspaceId?: string) {
+    for (const context of this.contexts.values()) {
+      if (
+        context.id === id &&
+        (workspaceId === undefined || context.workspaceId === workspaceId)
+      ) {
+        return context;
+      }
+    }
+    throw new Error('Chat context not found.');
+  }
+
+  updateContext<T>(id: string, update: (context: ChatContext) => T): T {
+    const result = update(this.requireContext(id));
+    this.persist();
+    return result;
   }
 
   listModelIds() {
@@ -364,10 +412,9 @@ export class CopilotStore {
           typeof context.id === 'string' &&
           typeof context.workspaceId === 'string'
         ) {
-          this.contexts.set(context.key, {
-            id: context.id,
-            workspaceId: context.workspaceId,
-          });
+          const parsedContext = chatContextSchema.safeParse(context);
+          if (parsedContext.success)
+            this.contexts.set(context.key, parsedContext.data);
         }
       }
     } catch {
@@ -379,7 +426,11 @@ export class CopilotStore {
     if (!this.persistencePath) return;
     this.dirty = true;
     if (this.persistTimer) return;
-    this.persistTimer = setTimeout(() => void this.flush(), PERSIST_DELAY_MS);
+    this.persistTimer = setTimeout(() => {
+      this.flush().catch(error => {
+        console.error('[copilot-store] failed to flush history', error);
+      });
+    }, PERSIST_DELAY_MS);
     // Graceful shutdown flushes explicitly via flushAllCopilotStores().
     this.persistTimer.unref();
   }
