@@ -127,6 +127,18 @@ describe('formatSourceCitations', () => {
       'No sources here.'
     );
   });
+
+  test('formats a local summary source line without changing ordinary links', () => {
+    expect(
+      formatSourceCitations(
+        'May launch.\n\n*Source: nota://ws-1/doc-1*',
+        resolver
+      )
+    ).toBe('May launch.\n\n(Roadmap)');
+    expect(formatSourceCitations('Open nota://ws-1/doc-1', resolver)).toBe(
+      'Open nota://ws-1/doc-1'
+    );
+  });
 });
 
 describe('notaToolView', () => {
@@ -153,6 +165,29 @@ describe('notaToolView', () => {
     expect(view.items).toEqual([
       { title: 'Roadmap', content: 'May launch', docId: 'doc-1' },
       { title: 'Deleted note', content: undefined, docId: undefined },
+    ]);
+  });
+
+  test('counts distinct notes while keeping every matching passage', () => {
+    const view = notaToolView(
+      {
+        type: 'tool-result',
+        toolCallId: 'passages',
+        toolName: 'search_nota_workspace',
+        args: { query: 'launch' },
+        result: {
+          results: [
+            { docId: 'doc-1', snippet: 'May launch' },
+            { docId: 'doc-1', snippet: 'Launch team' },
+          ],
+        },
+      },
+      docTitle
+    );
+    expect(view.name).toBe('Found 1 matching note for "launch"');
+    expect(view.items.map(item => item.content)).toEqual([
+      'May launch',
+      'Launch team',
     ]);
   });
 

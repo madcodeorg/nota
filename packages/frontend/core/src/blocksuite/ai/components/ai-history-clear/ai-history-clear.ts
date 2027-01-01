@@ -3,7 +3,7 @@ import { type NotificationService } from '@blocksuite/affine/shared/services';
 import { unsafeCSSVarV2 } from '@blocksuite/affine/shared/theme';
 import { ShadowlessElement } from '@blocksuite/affine/std';
 import type { Store } from '@blocksuite/affine/store';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import { css, html } from 'lit';
 import { property } from 'lit/decorators.js';
 

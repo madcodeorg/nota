@@ -1,5 +1,5 @@
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import { routeModulePaths } from '@nota/core/modules/navigation/utils';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 
 type SessionListOptions = {
   pinned?: boolean;

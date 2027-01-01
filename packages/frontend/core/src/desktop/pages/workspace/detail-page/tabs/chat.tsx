@@ -19,6 +19,11 @@ import {
 } from '@nota/core/blocksuite/ai/components/ai-chat-toolbar';
 import { createPlaygroundModal } from '@nota/core/blocksuite/ai/components/playground/modal';
 import { registerAIAppEffects } from '@nota/core/blocksuite/ai/effects/app';
+import type {
+  ContextEmbedStatus,
+  CopilotChatHistoryFragment,
+  UpdateChatSessionInput,
+} from '@nota/core/blocksuite/ai/provider/types';
 import type { AffineEditorContainer } from '@nota/core/blocksuite/block-suite-editor';
 import { NotificationServiceImpl } from '@nota/core/blocksuite/view-extensions/editor-view/notification-service';
 import { useAIChatConfig } from '@nota/core/components/hooks/nota/use-ai-chat-config';
@@ -48,11 +53,6 @@ import {
   isUserOwnedWorkspaceFlavour,
   WorkspaceService,
 } from '@nota/core/modules/workspace';
-import type {
-  ContextEmbedStatus,
-  CopilotChatHistoryFragment,
-  UpdateChatSessionInput,
-} from '@nota/graphql';
 import { useI18n } from '@nota/i18n';
 import { useFramework, useLiveData, useService } from '@nota/infra';
 import type { Signal } from '@preact/signals-core';

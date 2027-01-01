@@ -70,9 +70,13 @@ export function notaToolView(
         return { name: `Searching your notes${quoted(query)}`, items: [] };
       if (failed)
         return { name: "Couldn't search your notes", failed, items: [] };
+      // A note can contribute multiple passages. Keep each snippet visible.
+      const noteCount = new Set(
+        results.map((item, index) => text(record(item).docId) || index)
+      ).size;
       return {
-        name: results.length
-          ? `Found ${results.length} matching ${results.length === 1 ? 'note' : 'notes'}${quoted(query)}`
+        name: noteCount
+          ? `Found ${noteCount} matching ${noteCount === 1 ? 'note' : 'notes'}${quoted(query)}`
           : `No matching notes${quoted(query)}`,
         items: results.map(item => docItem(item, docTitle)),
       };

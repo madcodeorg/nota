@@ -729,3 +729,45 @@ describe('workspace search index', () => {
     expect(result.results.map(item => item.docId)).toEqual(['kept']);
   });
 });
+
+test('named reads resolve older accessible notes before applying the limit', async () => {
+  const config = await createWorkspaceFixture();
+  await upsertWorkspaceContentDocuments(config, {
+    workspaceId: 'workspace-alpha',
+    documents: [
+      ...Array.from({ length: 25 }, (_, index) => ({
+        docId: 'other-' + index,
+        title: 'A newer note ' + index,
+        updatedAt: '2026-09-09T00:00:00.000Z',
+        markdown: 'Summarize Orchid.',
+      })),
+      {
+        docId: 'orchid',
+        title: 'Orchid',
+        updatedAt: '2020-01-01T00:00:00.000Z',
+        markdown: 'Launch Friday.',
+      },
+      {
+        docId: 'orchid-private',
+        title: 'Orchid',
+        markdown: 'Private.',
+        allowedUserIds: ['bob'],
+        visibility: 'private',
+      },
+      { docId: 'chi', title: 'Chi', markdown: 'Not a word match.' },
+      { docId: 'plan', title: 'Plan', markdown: 'Short name.' },
+      { docId: 'launch-plan', title: 'Launch Plan', markdown: 'Full name.' },
+    ],
+  });
+  const scope = { workspaceId: 'workspace-alpha', userId: 'alice', limit: 20 };
+  const { documents } = await listWorkspaceDocuments(config, {
+    ...scope,
+    exactTitles: ['orchid'],
+  });
+  expect(documents.map(doc => doc.docId)).toEqual(['orchid']);
+  const launch = await listWorkspaceDocuments(config, {
+    ...scope,
+    exactTitles: ['the Launch Plan note', 'Launch Plan'],
+  });
+  expect(launch.documents.map(doc => doc.docId)).toEqual(['launch-plan']);
+});

@@ -5,7 +5,7 @@ import { expect, test, vi } from 'vitest';
 import { WorkerManager } from '../../src/main/worker/pool';
 
 const mocks = vi.hoisted(() => ({
-  helper: {} as { rpc?: { getMeta: () => Promise<unknown> } },
+  helper: { getMeta: vi.fn() },
   createWindow: vi.fn(),
   warn: vi.fn(),
 }));
@@ -27,6 +27,7 @@ vi.mock('../../src/main/exposed', () => ({ getExposedMeta: () => ({}) }));
 vi.mock('../../src/main/logger', () => ({ logger: { warn: mocks.warn } }));
 
 test('a prewarm before helper RPC is ready leaves the worker retryable', async () => {
+  mocks.helper.getMeta.mockRejectedValueOnce(new Error('Helper not ready'));
   const manager = new WorkerManager();
   const key = 'nota-shared-worker';
   manager.prewarm(key);
@@ -34,7 +35,7 @@ test('a prewarm before helper RPC is ready leaves the worker retryable', async (
   expect(mocks.createWindow).not.toHaveBeenCalled();
 
   const meta = { handlers: [], events: [] };
-  mocks.helper.rpc = { getMeta: async () => meta };
+  mocks.helper.getMeta.mockResolvedValue(meta);
   manager.prewarm(key);
   await vi.waitFor(() => expect(manager.workers.has(key)).toBe(true));
   expect(mocks.createWindow).toHaveBeenCalledOnce();

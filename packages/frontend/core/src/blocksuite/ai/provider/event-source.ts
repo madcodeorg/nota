@@ -1,9 +1,5 @@
 import { handleError } from './copilot-client';
-import { RequestTimeoutError } from './error';
-
-export function delay(ms: number) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+import { GeneralNetworkError, RequestTimeoutError } from './error';
 
 export type AffineTextEvent = {
   type: 'attachment' | 'message';
@@ -17,16 +13,20 @@ type toTextStreamOptions = {
   signal?: AbortSignal;
 };
 
-// todo(@Peng): may need to extend the error type
-const safeParseError = (data: string): { status: number } => {
-  try {
-    return JSON.parse(data);
-  } catch {
-    return {
-      status: 500,
-    };
+function streamError(event: Event) {
+  const data = (event as MessageEvent).data;
+  if (typeof data === 'string' && data) {
+    try {
+      const error = JSON.parse(data);
+      if (error && typeof error === 'object') return handleError(error);
+    } catch {
+      // A malformed server response is an interrupted stream.
+    }
   }
-};
+  return new GeneralNetworkError(
+    'The connection to Nota AI closed before the reply finished. Retry the message. If this continues, restart Nota.'
+  );
+}
 
 export function toTextStream(
   eventSource: EventSource,
@@ -34,73 +34,67 @@ export function toTextStream(
 ): AffineTextStream {
   return {
     [Symbol.asyncIterator]: async function* () {
-      const messageQueue: AffineTextEvent[] = [];
-      let resolveMessagePromise: () => void;
-      let rejectMessagePromise: (err: Error) => void;
+      const queue: AffineTextEvent[] = [];
+      let wake: (() => void) | undefined;
+      let failure: Error | undefined;
+      let finished = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
 
-      function resetMessagePromise() {
-        if (resolveMessagePromise) {
-          resolveMessagePromise();
-        }
-        return new Promise<void>((resolve, reject) => {
-          resolveMessagePromise = resolve;
-          rejectMessagePromise = reject;
-        });
-      }
-      let messagePromise = resetMessagePromise();
-
-      function messageListener(event: MessageEvent) {
-        messageQueue.push({
-          type: event.type as 'attachment' | 'message',
-          data: event.data as string,
-        });
-        messagePromise = resetMessagePromise();
-      }
-
-      eventSource.addEventListener('message', messageListener);
-      eventSource.addEventListener('attachment', messageListener);
-
-      eventSource.addEventListener('error', event => {
-        const errorMessage = (event as unknown as { data: string }).data;
-        // if there is data in Error event, it means the server sent an error message
-        // otherwise, the stream is finished successfully
-        if (event.type === 'error' && errorMessage) {
-          // try to parse the error message as a JSON object
-          const error = safeParseError(errorMessage);
-          rejectMessagePromise(handleError(error));
-        } else {
-          resolveMessagePromise();
-        }
+      function stop(error?: Error) {
+        if (finished) return;
+        finished = true;
+        failure = error;
+        clearTimeout(timer);
         eventSource.close();
-      });
+        wake?.();
+      }
+      function resetTimeout() {
+        clearTimeout(timer);
+        if (timeout)
+          timer = setTimeout(() => stop(new RequestTimeoutError()), timeout);
+      }
+      function message(event: MessageEvent) {
+        if (finished) return;
+        queue.push({
+          type: event.type as AffineTextEvent['type'],
+          data: event.data,
+        });
+        resetTimeout();
+        wake?.();
+      }
+      const done = () => stop();
+      const fail = (event: Event) => stop(streamError(event));
 
+      eventSource.addEventListener('message', message);
+      eventSource.addEventListener('attachment', message);
+      eventSource.addEventListener('done', done);
+      eventSource.addEventListener('error', fail);
+      signal?.addEventListener('abort', done);
+      resetTimeout();
       try {
-        while (
-          (eventSource.readyState !== EventSource.CLOSED ||
-            messageQueue.length > 0) &&
-          !signal?.aborted
-        ) {
-          if (messageQueue.length === 0) {
-            // Wait for the next message or timeout
-            await (timeout
-              ? Promise.race([
-                  messagePromise,
-                  delay(timeout).then(() => {
-                    if (!signal?.aborted) {
-                      throw new RequestTimeoutError();
-                    }
-                  }),
-                ])
-              : messagePromise);
-          } else if (messageQueue.length > 0) {
-            const top = messageQueue.shift();
-            if (top) {
-              yield top;
-            }
+        // Completion is explicit. A transport error must not become a blank
+        // success, even if the consumer is still processing a previous chunk.
+        while (!signal?.aborted) {
+          const next = queue.shift();
+          if (next) {
+            yield next;
+          } else if (failure) {
+            throw failure;
+          } else if (finished) {
+            return;
+          } else {
+            await new Promise<void>(resolve => {
+              wake = resolve;
+            });
           }
         }
       } finally {
-        eventSource.close();
+        eventSource.removeEventListener('message', message);
+        eventSource.removeEventListener('attachment', message);
+        eventSource.removeEventListener('done', done);
+        eventSource.removeEventListener('error', fail);
+        signal?.removeEventListener('abort', done);
+        stop();
       }
     },
   };

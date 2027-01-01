@@ -43,7 +43,9 @@ export class GeneralNetworkError extends BaseAIError {
 export class RequestTimeoutError extends BaseAIError {
   readonly type = AIErrorType.RequestTimeout;
 
-  constructor(message: string = 'Request timeout') {
+  constructor(
+    message: string = 'The model took too long to respond. Retry the message or select a smaller model in AI Settings.'
+  ) {
     super(message);
   }
 }
