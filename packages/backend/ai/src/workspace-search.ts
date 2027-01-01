@@ -6,6 +6,7 @@ import { performance } from 'node:perf_hooks';
 import type { AiBackendConfig } from './config';
 import { availableMemoryBytes } from './device-memory';
 import { writeJsonItemsFile } from './json-file';
+import { isNewNoteRequest } from './prompts';
 
 const MAX_SNIPPET_CHARS = 520;
 const MAX_VECTOR_FEATURES = 384;
@@ -40,6 +41,8 @@ export interface WorkspaceDocumentAccessInput {
 
 export interface WorkspaceDocumentListInput extends WorkspaceDocumentAccessInput {
   limit?: number;
+  /** Resolve named reads against all accessible titles before pagination. */
+  exactTitles?: readonly string[];
   query?: string;
 }
 
@@ -272,20 +275,34 @@ function normalizeQuery(query: string) {
   return query.trim().replace(/\s+/g, ' ');
 }
 
-export function workspaceSearchNeeded(content: string) {
-  const normalized = normalizeQuery(content).toLowerCase();
-  if (!normalized) return false;
-
-  const conversationalText = normalized.replace(/[.!?,;:]+$/g, '').trim();
-  if (
+export function isSimpleChat(content: string) {
+  const text = normalizeQuery(content)
+    .toLowerCase()
+    .replace(/[.!?,;:]+$/g, '')
+    .trim();
+  return (
     /^(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening)|how are you|how's it going|who are you|what can you do|help|thank you|thanks|thx|ok|okay|yes|no|yep|nope|cool|great|nice|got it|sounds good)(?: there)?$/.test(
-      conversationalText
+      text
+    ) ||
+    /^(?:(?:what is|what's|calculate|solve) )?[\d. ()]+[-+*/×÷^][\d. ()+*/×÷^-]+(?:\?\s*(?:answer|reply|respond|return) (?:only )?(?:with |in )?(?:a |the )?(?:number|answer|digits|plain text))?$/.test(
+      text
     )
-  ) {
-    return false;
-  }
+  );
+}
 
-  return true;
+// Preload only questions with a workspace signal. The agent can still choose
+// a search tool for other prompts, including follow-ups and other languages.
+export function workspaceSearchNeeded(content: string) {
+  const text = normalizeQuery(content).toLowerCase();
+  if (!text || isSimpleChat(text)) return false;
+  if (isNewNoteRequest(text)) return false;
+  return (
+    /\b(?:our|we|workspace|notes?|documents?|docs?|transcripts?|meetings?|journal|backlinks?)\b/.test(
+      text
+    ) ||
+    /\bwho (?:owns|is responsible for)\b/.test(text) ||
+    /^[\p{L}\p{N}_-]{3,}\?$/u.test(text)
+  );
 }
 
 function queryTerms(query: string) {
@@ -850,11 +867,24 @@ export async function listWorkspaceDocuments(
   input: WorkspaceDocumentListInput
 ) {
   const query = normalizeQuery(input.query ?? '').toLowerCase();
-  const documents = readableWorkspaceDocuments(
+  const normalizeTitle = (title: string) => normalizeQuery(title).toLowerCase();
+  const readable = readableWorkspaceDocuments(
     await readWorkspaceContent(config),
     input
-  )
+  );
+  // Try the literal title first, then variants without "the" or "note".
+  // Keep all duplicates so the caller can ask which document the user meant.
+  const exactTitle = input.exactTitles
+    ?.map(normalizeTitle)
+    .find(
+      title =>
+        title &&
+        readable.some(document => normalizeTitle(document.title) === title)
+    );
+  const documents = readable
     .filter(document => {
+      if (input.exactTitles && normalizeTitle(document.title) !== exactTitle)
+        return false;
       if (!query) return true;
       return `${document.title}\n${document.docId}\n${document.source}`
         .toLowerCase()

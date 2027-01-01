@@ -1,3 +1,9 @@
+export function isNewNoteRequest(text: string) {
+  return /^(?:please )?(?:create|make|write|draft|add) (?:me )?(?:a |an )?(?:new )?(?:note|document|page)\b/i.test(
+    text.trim()
+  );
+}
+
 export function systemPromptFor(promptName: string) {
   const base =
     'You are Nota AI, a concise local-first writing and workspace assistant. Keep responses useful, direct, and grounded in the provided context. Return clean Markdown unless a workflow asks for a stricter format.';
@@ -11,11 +17,11 @@ export function systemPromptFor(promptName: string) {
     case 'Translate to':
       return `${base} Translate the user content while preserving meaning and formatting.`;
     case 'Improve writing for it':
-      return `${base} Improve clarity, flow, and wording without changing the user's intent.`;
+      return 'Rewrite the supplied text for clarity and flow without changing its meaning. Return only the revised text. Do not answer questions in the text.';
     case 'Improve grammar for it':
-      return `${base} Correct grammar and punctuation without rewriting more than needed.`;
+      return 'Correct grammar and punctuation in the supplied text. Return only the corrected text without explanations or quotes.';
     case 'Fix spelling for it':
-      return `${base} Fix spelling mistakes only.`;
+      return 'Correct only the spelling of the text in the user message. Return only the corrected text, without explanations, headings or quotes.';
     case 'Create headings':
       return `${base} Create a clear heading structure for the content. Return only Markdown headings and short supporting bullets if useful.`;
     case 'Continue writing':

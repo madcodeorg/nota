@@ -37,6 +37,18 @@ beforeEach(() => {
 });
 
 describe('workspace helper startup events', () => {
+  test('rejects missing metadata before the main window connects', async () => {
+    const helperProcess = child();
+    mocks.fork.mockReturnValue(helperProcess);
+    const { ensureHelperProcess } =
+      await import('../../src/main/helper-process');
+    const ready = ensureHelperProcess();
+    helperProcess.emit('spawn');
+    await expect((await ready).getMeta()).rejects.toThrow(
+      'Workspace helper metadata is unavailable'
+    );
+  });
+
   test('concurrent callers share the spawned helper', async () => {
     const helperProcess = child();
     mocks.fork.mockReturnValue(helperProcess);

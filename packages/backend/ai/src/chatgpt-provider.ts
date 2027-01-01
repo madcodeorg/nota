@@ -65,11 +65,28 @@ export function prepareChatGPTRequest(
   }
   if (!Array.isArray(body.input))
     throw new Error('ChatGPT requires complete conversation input.');
-  body.input = body.input.map(item => {
+  const input = body.input.map(item => {
     if (typeof item !== 'object' || item === null) return item;
     const message = item as Record<string, unknown>;
     return message.role === 'system' ? { ...message, role: 'developer' } : item;
   });
+  // The Responses SDK normally emits the system prompt as a developer
+  // message. The plan endpoint also needs top-level instructions, including
+  // on tool continuations where the previous response is not stored.
+  if (typeof body.instructions !== 'string' || !body.instructions.trim()) {
+    const first = input[0];
+    if (
+      first?.role === 'developer' &&
+      typeof first.content === 'string' &&
+      first.content.trim()
+    ) {
+      body.instructions = first.content;
+      input.shift();
+    } else {
+      body.instructions = 'You are Nota AI. Answer the user’s request clearly.';
+    }
+  }
+  body.input = input;
   if (Array.isArray(body.tools)) {
     const tools = body.tools as Record<string, unknown>[];
     if (tools.some(tool => !ALLOWED_TOOLS.has(String(tool.type))))
@@ -97,6 +114,29 @@ export function prepareChatGPTRequest(
 
 class ChatGPTResponseError extends Error {}
 
+function planErrorMessage(status?: number, code?: string) {
+  if (
+    code === 'subscription_sharing_usage_limit_exceeded' ||
+    code === 'usage_limit_reached'
+  )
+    return 'ChatGPT plan usage limit reached. Review usage in ChatGPT Settings.';
+  if (code === 'subscription_sharing_usage_unavailable')
+    return 'ChatGPT plan usage is unavailable for this account. Review app access in ChatGPT Settings.';
+  if (code === 'context_length_exceeded')
+    return 'This conversation is too long for the ChatGPT model. Start a new chat or remove large attachments.';
+  if (code === 'model_not_found' || status === 404)
+    return 'This ChatGPT model is unavailable. Refresh models in AI Settings and choose an available model.';
+  if (status === 401 || status === 403)
+    return `ChatGPT denied plan access (HTTP ${status}). Reconnect the account in AI Settings and check plan access.`;
+  if (status === 429)
+    return 'ChatGPT is rate limiting this account. Check plan usage or retry later.';
+  if (status === 400 || status === 422)
+    return `ChatGPT rejected the request (HTTP ${status}). Try a new chat or a different ChatGPT model.`;
+  return status
+    ? `ChatGPT returned HTTP ${status}. Retry the request in a moment.`
+    : 'ChatGPT inference failed. Retry the request.';
+}
+
 function responseError(error: unknown): unknown {
   let current = error;
   for (let i = 0; i < 5 && current instanceof Error; i++) {
@@ -111,8 +151,20 @@ function responseError(error: unknown): unknown {
 }
 
 /** Reject partial/failed OAuth streams, including errors arriving after text. */
-function requireCompletedStream(response: Response): Response {
-  if (!response.ok || !response.body) return response;
+async function requireCompletedStream(response: Response): Promise<Response> {
+  if (!response.ok) {
+    // Map only known codes. Upstream bodies may contain sensitive content.
+    const body = (await response.json().catch(() => null)) as {
+      error?: { code?: string; type?: string };
+    } | null;
+    throw new ChatGPTResponseError(
+      planErrorMessage(response.status, body?.error?.code ?? body?.error?.type)
+    );
+  }
+  if (!response.body)
+    throw new ChatGPTResponseError(
+      'ChatGPT returned no response. Retry the request.'
+    );
   let pending = '';
   let completed = false;
   const decoder = new TextDecoder();
@@ -123,7 +175,12 @@ function requireCompletedStream(response: Response): Response {
       .map(line => line.slice(5).trimStart())
       .join('\n');
     if (!data || data === '[DONE]') return;
-    let value: { type?: string; response?: { error?: { code?: string } } };
+    let value: {
+      type?: string;
+      code?: string;
+      error?: { code?: string };
+      response?: { error?: { code?: string } };
+    };
     try {
       value = JSON.parse(data);
     } catch {
@@ -137,15 +194,12 @@ function requireCompletedStream(response: Response): Response {
       value.type === 'response.incomplete' ||
       value.type === 'error'
     ) {
-      const code = value.response?.error?.code;
+      const code =
+        value.response?.error?.code ?? value.error?.code ?? value.code;
       const error =
-        code === 'subscription_sharing_usage_limit_exceeded'
-          ? 'ChatGPT plan usage limit reached. Review usage in ChatGPT Settings.'
-          : code === 'subscription_sharing_usage_unavailable'
-            ? 'ChatGPT plan usage is unavailable for this account. Review app access in ChatGPT Settings.'
-            : value.type === 'response.incomplete'
-              ? 'ChatGPT returned an incomplete response. Retry the request.'
-              : 'ChatGPT inference failed. Retry the request.';
+        value.type === 'response.incomplete'
+          ? 'ChatGPT returned an incomplete response. Retry the request.'
+          : planErrorMessage(undefined, code);
       throw new ChatGPTResponseError(error);
     }
   }
@@ -232,8 +286,7 @@ async function aggregate(
     Extract<LanguageModelV4Content, { type: 'reasoning' }>
   >();
   let finish:
-    | Extract<LanguageModelV4StreamPart, { type: 'finish' }>
-    | undefined;
+    Extract<LanguageModelV4StreamPart, { type: 'finish' }> | undefined;
   let response: LanguageModelV4GenerateResult['response'] = result.response;
   let warnings: LanguageModelV4GenerateResult['warnings'] = [];
   const reader = result.stream.getReader();

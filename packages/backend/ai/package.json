@@ -1,6 +1,6 @@
 {
   "name": "@nota/ai-backend",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "type": "module",
   "scripts": {
@@ -47,6 +47,7 @@
     "onnxruntime-node": "patch:onnxruntime-node@npm%3A1.24.3#~/.yarn/patches/onnxruntime-node-npm-1.24.3-b5bf0b646c.patch",
     "sherpa-onnx-node": "1.13.8",
     "undici": "^7.30.5",
+    "unpdf": "3.1.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@ Nota's local AI backend lives in `packages/backend/ai` and uses AI SDK 7 for cha
 yarn dev:ai
 ```
 
-This starts the AI backend on `http://localhost:3010` and the normal frontend dev server with `/graphql` and `/api` proxied to that backend.
+This starts the AI backend on `http://localhost:3010`. The frontend dev server proxies `/api` and `/v1` to that backend. Nota uses JSON over HTTP for models, chat sessions and messages. Chat replies stream over server-sent events (SSE).
 
 ## Start only the backend
 
@@ -18,11 +18,11 @@ yarn dev:ai-backend
 
 ## Provider routing
 
-The default provider is local and uses Nota's managed ONNX catalog. An OpenAI-compatible local server remains supported by selecting one of its discovered models:
+The default provider is local. New installations default to Qwen 3.5 2B in GGUF format, served by llama.cpp. You can also select a managed ONNX model or a model discovered on an OpenAI-compatible local server.
 
 ```sh
 NOTA_AI_PROVIDER=local
-NOTA_AI_LOCAL_MODEL=gemma-4-e2b-it-onnx-q4f16
+NOTA_AI_LOCAL_MODEL=qwen3.5-2b-gguf-q4km
 NOTA_AI_LOCAL_BASE_URL=http://localhost:11434/v1
 NOTA_AI_LOCAL_API_KEY=ollama
 ```
@@ -87,7 +87,7 @@ NOTA_AI_GOOGLE_IMAGE_MODEL=imagen-4.0-fast-generate-001
 
 ## Tools
 
-The AI backend exposes built-in AI SDK tools through the same `/api/copilot/chat/:sessionId/stream` path. These are Nota-scoped helpers, not a separate agent runtime.
+The chat client creates a session with `POST /api/ai/sessions`, adds a message with `POST /api/ai/sessions/:sessionId/messages`, and opens `GET /api/ai/chat/:sessionId/stream-object` with the returned message ID. The stream carries text and tool events and ends with a `done` or `error` event.
 
 ```sh
 NOTA_AI_TOOLS_ENABLED=true

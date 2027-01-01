@@ -4,6 +4,7 @@ import type { EditorHost } from '@blocksuite/affine/std';
 import { ShadowlessElement } from '@blocksuite/affine/std';
 import type { NotificationService } from '@blocksuite/affine-shared/services';
 import { ArrowUpBigIcon, CloseIcon } from '@blocksuite/icons/lit';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import type {
   AIDraftService,
   AIReasoningLevel,
@@ -19,7 +20,6 @@ import {
 } from '@nota/core/modules/ai-button/services/models';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 import { countFeature } from '@nota/track';
 import { effect } from '@preact/signals-core';
 import { css, html, nothing, type PropertyValues } from 'lit';
@@ -31,12 +31,13 @@ import { ChatAbortIcon } from '../../_common/icons';
 import { type AIError, AIProvider, type AISendParams } from '../../provider';
 import { reportResponse } from '../../utils/action-reporter';
 import { createStreamBatcher } from '../../utils/batch-stream';
+import { extractMarkdownFromDoc } from '../../utils/extract';
 import { readBlobAsURL } from '../../utils/image';
 import { appendStreamChunk } from '../../utils/stream-objects';
 import type { SearchMenuConfig } from '../ai-chat-add-context';
 import type { ChatChip, DocDisplayConfig } from '../ai-chat-chips/type';
-import { isDocChip } from '../ai-chat-chips/utils';
 import { type ChatMessage, isChatMessage } from '../ai-chat-messages';
+import { collectChatContext } from './chat-context';
 import { type AIChatInputContext, type AIReasoningConfig } from './type';
 
 function getFirstTwoLines(text: string) {
@@ -327,6 +328,9 @@ export class AIChatInput extends SignalWatcher(
   @property({ attribute: false })
   accessor isContextProcessing!: boolean | undefined;
 
+  @property({ attribute: false })
+  accessor waitForSelection: (() => Promise<void>) | undefined;
+
   @query('image-preview-grid')
   accessor imagePreviewGrid: HTMLDivElement | null = null;
 
@@ -603,7 +607,10 @@ export class AIChatInput extends SignalWatcher(
       return true;
     }
 
-    if (this.isContextProcessing) {
+    if (
+      this.isContextProcessing ||
+      this.chips.some(chip => chip.state === 'failed')
+    ) {
       return true;
     }
 
@@ -727,6 +734,7 @@ export class AIChatInput extends SignalWatcher(
       }
     });
     try {
+      await this.waitForSelection?.();
       const { status, markdown, snapshot, combinedElementsMarkdown, html } =
         this.chatContextValue;
       let { images } = this.chatContextValue;
@@ -765,7 +773,30 @@ export class AIChatInput extends SignalWatcher(
         throw new Error('Failed to create AI chat session.');
       }
       this.session = session;
-      let contexts = await this._getMatchedContexts();
+      const contexts = await collectChatContext(
+        this.chips,
+        this.docDisplayConfig,
+        async id => {
+          const doc = this.docDisplayConfig.getDoc(id);
+          if (!doc) throw new Error('An attached note is unavailable.');
+          if (!doc.ready) doc.load();
+          return extractMarkdownFromDoc(doc);
+        },
+        async ids => {
+          const result = await AIProvider.context?.matchContext(
+            text,
+            this.workspaceId,
+            sessionId,
+            ids
+          );
+          return (result?.files ?? []).map(file => ({
+            blobId: file.blobId,
+            fileName: file.name,
+            fileType: file.mimeType,
+            fileContent: file.content,
+          }));
+        }
+      );
       if (abortController.signal.aborted) {
         return;
       }
@@ -863,48 +894,6 @@ export class AIChatInput extends SignalWatcher(
       last.id = historyIds[0].messages.at(-1)?.id ?? '';
     }
   };
-
-  private async _getMatchedContexts() {
-    const docContexts = new Map<
-      string,
-      { docId: string; docContent: string }
-    >();
-
-    this.chips.forEach(chip => {
-      if (isDocChip(chip) && !!chip.markdown?.value) {
-        docContexts.set(chip.docId, {
-          docId: chip.docId,
-          docContent: chip.markdown.value,
-        });
-      }
-    });
-
-    const docs: BlockSuitePresets.AIDocContextOption[] = Array.from(
-      docContexts.values()
-    ).map(doc => {
-      const docMeta = this.docDisplayConfig.getDocMeta(doc.docId);
-      const docTitle = this.docDisplayConfig.getTitle(doc.docId);
-      const tags = docMeta?.tags
-        ? docMeta.tags
-            .map(tagId => this.docDisplayConfig.getTagTitle(tagId))
-            .join(',')
-        : '';
-      return {
-        docId: doc.docId,
-        docContent: doc.docContent,
-        docTitle,
-        tags,
-        createDate: docMeta?.createDate
-          ? new Date(docMeta.createDate).toISOString()
-          : '',
-        updatedDate: docMeta?.updatedDate
-          ? new Date(docMeta.updatedDate).toISOString()
-          : '',
-      };
-    });
-
-    return { docs, files: [] };
-  }
 }
 
 declare global {

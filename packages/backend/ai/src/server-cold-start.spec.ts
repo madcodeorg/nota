@@ -324,29 +324,25 @@ describe('AI backend cold start', () => {
       const port = typeof address === 'object' && address ? address.port : 0;
       // Send the first consumer request immediately. The startup middleware
       // must wait for both seed installation and catalog-health refresh.
-      const response = await fetch(`http://127.0.0.1:${port}/graphql`, {
-        body: JSON.stringify({
-          operationName: 'createCopilotSessionWithHistory',
-          variables: {
-            options: {
-              promptName: 'Chat With Nota AI',
-              workspaceId: 'cold-start-workspace',
-            },
+      const response = await fetch(
+        `http://127.0.0.1:${port}/api/ai/sessions/with-history`,
+        {
+          body: JSON.stringify({
+            promptName: 'Chat With Nota AI',
+            workspaceId: 'cold-start-workspace',
+          }),
+          headers: {
+            'content-type': 'application/json',
+            'x-nota-backend-token': 'cold-start-text-token',
           },
-        }),
-        headers: {
-          'content-type': 'application/json',
-          'x-nota-backend-token': 'cold-start-text-token',
-        },
-        method: 'POST',
-      });
+          method: 'POST',
+        }
+      );
       expect(response.ok).toBe(true);
       await expect(response.json()).resolves.toMatchObject({
-        data: {
-          createCopilotSessionWithHistory: {
-            model: `local:${modelId}`,
-            optionalModels: expect.arrayContaining([`local:${modelId}`]),
-          },
+        session: {
+          model: `local:${modelId}`,
+          optionalModels: expect.arrayContaining([`local:${modelId}`]),
         },
       });
     } finally {

@@ -3,7 +3,7 @@ import { scrollbarStyle } from '@blocksuite/affine/shared/styles';
 import { unsafeCSSVar, unsafeCSSVarV2 } from '@blocksuite/affine/shared/theme';
 import { ShadowlessElement } from '@blocksuite/affine/std';
 import { DeleteIcon } from '@blocksuite/icons/lit';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 
@@ -316,9 +316,11 @@ export class AISessionHistory extends WithDisposable(ShadowlessElement) {
                   Click to open this chat
                 </affine-tooltip>
               </div>
-              ${session.docId
-                ? this.renderSessionDoc(session.docId, session.sessionId)
-                : nothing}
+              ${
+                session.docId
+                  ? this.renderSessionDoc(session.docId, session.sessionId)
+                  : nothing
+              }
               <div
                 class="ai-session-item-delete"
                 @click=${(e: MouseEvent) => {

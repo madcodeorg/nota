@@ -5,7 +5,7 @@ import type {
   TextSelection,
 } from '@blocksuite/affine/std';
 import type { NotificationService } from '@blocksuite/affine-shared/services';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import { css, html, LitElement, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';

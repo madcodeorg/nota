@@ -7,12 +7,12 @@ import {
 import { type EditorHost, ShadowlessElement } from '@blocksuite/affine/std';
 import type { BaseSelection, ExtensionType } from '@blocksuite/affine/store';
 import { ArrowDownBigIcon as ArrowDownIcon } from '@blocksuite/icons/lit';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import type { AIToolsConfigService } from '@nota/core/modules/ai-button';
 import { reasoningLevelFromConfig } from '@nota/core/modules/ai-button/reasoning';
 import type { AIModelService } from '@nota/core/modules/ai-button/services/models';
 import type { PeekViewService } from '@nota/core/modules/peek-view';
 import type { AppThemeService } from '@nota/core/modules/theme';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 import type { Signal } from '@preact/signals-core';
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { property, state } from 'lit/decorators.js';
@@ -325,82 +325,88 @@ export class AIChatMessages extends WithDisposable(ShadowlessElement) {
         })}
         data-testid="chat-panel-messages-container"
       >
-        ${filteredItems.length === 0
-          ? html`<div
-              class="messages-placeholder"
-              data-testid="chat-panel-messages-placeholder"
-            >
-              ${AffineIcon(
-                isHistoryLoading
-                  ? 'var(--affine-icon-secondary)'
-                  : 'var(--affine-primary-color)'
-              )}
-              <div
-                class="messages-placeholder-title"
-                data-loading=${isHistoryLoading}
+        ${
+          filteredItems.length === 0
+            ? html`<div
+                class="messages-placeholder"
+                data-testid="chat-panel-messages-placeholder"
               >
-                ${this.isHistoryLoading
-                  ? html`<span data-testid="chat-panel-loading-state"
-                      >Nota AI is loading history...</span
-                    >`
-                  : html`<span data-testid="chat-panel-empty-state"
-                      >What can I help you with?</span
-                    >`}
-              </div>
-              ${this.independentMode ? nothing : this._renderAIOnboarding()}
-            </div> `
-          : repeat(
-              filteredItems,
-              (_, index) => index,
-              (item, index) => {
-                const isLast = index === filteredItems.length - 1;
-                if (isChatMessage(item) && item.role === 'user') {
-                  return html`<chat-message-user
-                    .item=${item}
-                  ></chat-message-user>`;
-                } else if (isChatMessage(item) && item.role === 'assistant') {
-                  return html`<chat-message-assistant
-                    .host=${this.host}
-                    .workspaceId=${this.workspaceId}
-                    .session=${this.session}
-                    .item=${item}
-                    .isLast=${isLast}
-                    .status=${isLast ? status : 'idle'}
-                    .error=${isLast ? error : null}
-                    .extensions=${this.extensions}
-                    .affineFeatureFlagService=${this.affineFeatureFlagService}
-                    .affineThemeService=${this.affineThemeService}
-                    .notificationService=${this.notificationService}
-                    .retry=${() => this.retry()}
-                    .width=${this.width}
-                    .independentMode=${this.independentMode}
-                    .docDisplayService=${this.docDisplayService}
-                    .peekViewService=${this.peekViewService}
-                    .onOpenDoc=${this.onOpenDoc}
-                    .applyingProposalId=${this.applyingProposalId}
-                    .onApplyActionProposal=${this.onApplyActionProposal}
-                    .onRejectActionProposal=${this.onRejectActionProposal}
-                    .onUndoActionProposal=${this.onUndoActionProposal}
-                  ></chat-message-assistant>`;
-                } else if (isChatAction(item) && this.host) {
-                  return html`<chat-message-action
-                    .host=${this.host}
-                    .item=${item}
-                  ></chat-message-action>`;
+                ${AffineIcon(
+                  isHistoryLoading
+                    ? 'var(--affine-icon-secondary)'
+                    : 'var(--affine-primary-color)'
+                )}
+                <div
+                  class="messages-placeholder-title"
+                  data-loading=${isHistoryLoading}
+                >
+                  ${
+                    this.isHistoryLoading
+                      ? html`<span data-testid="chat-panel-loading-state"
+                          >Nota AI is loading history...</span
+                        >`
+                      : html`<span data-testid="chat-panel-empty-state"
+                          >What can I help you with?</span
+                        >`
+                  }
+                </div>
+                ${this.independentMode ? nothing : this._renderAIOnboarding()}
+              </div> `
+            : repeat(
+                filteredItems,
+                (_, index) => index,
+                (item, index) => {
+                  const isLast = index === filteredItems.length - 1;
+                  if (isChatMessage(item) && item.role === 'user') {
+                    return html`<chat-message-user
+                      .item=${item}
+                    ></chat-message-user>`;
+                  } else if (isChatMessage(item) && item.role === 'assistant') {
+                    return html`<chat-message-assistant
+                      .host=${this.host}
+                      .workspaceId=${this.workspaceId}
+                      .session=${this.session}
+                      .item=${item}
+                      .isLast=${isLast}
+                      .status=${isLast ? status : 'idle'}
+                      .error=${isLast ? error : null}
+                      .extensions=${this.extensions}
+                      .affineFeatureFlagService=${this.affineFeatureFlagService}
+                      .affineThemeService=${this.affineThemeService}
+                      .notificationService=${this.notificationService}
+                      .retry=${() => this.retry()}
+                      .width=${this.width}
+                      .independentMode=${this.independentMode}
+                      .docDisplayService=${this.docDisplayService}
+                      .peekViewService=${this.peekViewService}
+                      .onOpenDoc=${this.onOpenDoc}
+                      .applyingProposalId=${this.applyingProposalId}
+                      .onApplyActionProposal=${this.onApplyActionProposal}
+                      .onRejectActionProposal=${this.onRejectActionProposal}
+                      .onUndoActionProposal=${this.onUndoActionProposal}
+                    ></chat-message-assistant>`;
+                  } else if (isChatAction(item) && this.host) {
+                    return html`<chat-message-action
+                      .host=${this.host}
+                      .item=${item}
+                    ></chat-message-action>`;
+                  }
+                  return nothing;
                 }
-                return nothing;
-              }
-            )}
+              )
+        }
       </div>
-      ${showDownIndicator && filteredItems.length > 0
-        ? html`<div
-            data-testid="chat-panel-scroll-down-indicator"
-            class="down-indicator"
-            @click=${this._onDownIndicatorClick}
-          >
-            ${ArrowDownIcon()}
-          </div>`
-        : nothing}
+      ${
+        showDownIndicator && filteredItems.length > 0
+          ? html`<div
+              data-testid="chat-panel-scroll-down-indicator"
+              class="down-indicator"
+              @click=${this._onDownIndicatorClick}
+            >
+              ${ArrowDownIcon()}
+            </div>`
+          : nothing
+      }
     `;
   }
 
@@ -502,7 +508,15 @@ export class AIChatMessages extends WithDisposable(ShadowlessElement) {
     });
   }
 
-  retry = async () => {
+  async retry() {
+    const original = this.chatContextValue.messages;
+    const last = original.at(-1);
+    if (!last || !isChatMessage(last) || last.role !== 'assistant') return;
+    const hasPreviousAnswer = !!(
+      last.content ||
+      last.streamObjects?.length ||
+      last.attachments?.length
+    );
     const batcher = createStreamBatcher(chunks => {
       const messages = this.chatContextValue.messages.slice(0);
       const last = messages.at(-1);
@@ -520,13 +534,14 @@ export class AIChatMessages extends WithDisposable(ShadowlessElement) {
       if (!AIProvider.actions.chat) return;
 
       const abortController = new AbortController();
-      const messages = [...this.chatContextValue.messages];
-      const last = messages[messages.length - 1];
-      if ('content' in last) {
-        last.content = '';
-        last.streamObjects = [];
-        last.createdAt = new Date().toISOString();
-      }
+      const messages = original.slice();
+      messages[messages.length - 1] = {
+        ...last,
+        content: '',
+        streamObjects: [],
+        attachments: [],
+        createdAt: new Date().toISOString(),
+      };
       this.updateContext({
         messages,
         status: 'loading',
@@ -553,13 +568,20 @@ export class AIChatMessages extends WithDisposable(ShadowlessElement) {
         batcher.push(text);
       }
       batcher.flush();
-
+      if (abortController.signal.aborted) {
+        if (hasPreviousAnswer) this.updateContext({ messages: original });
+        return;
+      }
       this.updateContext({ status: 'success' });
     } catch (error) {
       batcher.flush();
-      this.updateContext({ status: 'error', error: error as AIError });
+      this.updateContext({
+        ...(hasPreviousAnswer ? { messages: original } : {}),
+        status: 'error',
+        error: error as AIError,
+      });
     } finally {
       this.updateContext({ abortController: null });
     }
-  };
+  }
 }

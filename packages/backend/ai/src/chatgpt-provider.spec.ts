@@ -147,9 +147,8 @@ describe('ChatGPT Responses AI SDK transport', () => {
       'previous_response_id',
     ])
       expect(f.calls[0].body).not.toHaveProperty(name);
-    expect(f.calls[0].body.input).toContainEqual(
-      expect.objectContaining({ role: 'developer' })
-    );
+    expect(f.calls[0].body.instructions).toBe('Be helpful.');
+    expect(f.calls[0].body.input).toHaveLength(1);
     expect(f.calls[0].body.input).not.toContainEqual(
       expect.objectContaining({ role: 'system' })
     );
@@ -337,9 +336,8 @@ describe('ChatGPT Responses AI SDK transport', () => {
       ...Object.fromEntries(forbidden.map(name => [name, true])),
     });
     forbidden.forEach(name => expect(body).not.toHaveProperty(name));
-    expect(body.input).toEqual([
-      { type: 'message', role: 'developer', content: 'Context' },
-    ]);
+    expect(body.instructions).toBe('Context');
+    expect(body.input).toEqual([]);
     expect(() =>
       prepareChatGPTRequest({ input: [], tools: [{ type: 'tool_search' }] })
     ).toThrow('hosted tool is not supported');
@@ -368,11 +366,53 @@ describe('ChatGPT Responses AI SDK transport', () => {
       error = value;
     }
     expect(error).toMatchObject({
-      message: 'ChatGPT inference failed. Retry the request.',
+      message: expect.stringContaining('Reconnect the account'),
     });
     expect(String(error)).not.toContain('fixture-secret');
     expect(error).not.toHaveProperty('responseBody');
     expect(error).not.toHaveProperty('cause');
+  });
+
+  test.each([
+    [400, 'ChatGPT rejected'],
+    [403, 'Reconnect the account'],
+    [404, 'Refresh models'],
+    [429, 'rate limiting'],
+    [503, 'HTTP 503'],
+  ] as const)(
+    'explains plan HTTP %s without echoing upstream data',
+    async (status, message) => {
+      const f = fixture([]);
+      vi.mocked(f.auth.fetchAuthorized).mockResolvedValueOnce(
+        new Response('private body', { status })
+      );
+      await expect(f.model.doGenerate(f.options)).rejects.toThrow(message);
+    }
+  );
+
+  test.each([
+    [400, { code: 'context_length_exceeded' }, 'too long'],
+    [429, { type: 'usage_limit_reached' }, 'usage limit reached'],
+  ] as const)(
+    'explains a recognized plan error in HTTP %s',
+    async (status, error, message) => {
+      const f = fixture([]);
+      vi.mocked(f.auth.fetchAuthorized).mockResolvedValueOnce(
+        Response.json({ error }, { status })
+      );
+      await expect(f.model.doGenerate(f.options)).rejects.toThrow(message);
+    }
+  );
+
+  test('keeps explicit instructions and provides a fallback on user-only turns', () => {
+    const input = [{ role: 'user', content: 'Hi' }];
+    expect(
+      prepareChatGPTRequest({ input, instructions: 'Original' })
+    ).toMatchObject({
+      input,
+      instructions: 'Original',
+    });
+    expect(prepareChatGPTRequest({ input }).instructions).toBeTruthy();
   });
 
   test('AI SDK tool execution cannot switch the account used for the next agent round', async () => {

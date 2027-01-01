@@ -12,18 +12,17 @@ import {
 } from '@blocksuite/affine/shared/services';
 import type { EditorHost } from '@blocksuite/affine/std';
 import type {
+  ContextEmbedStatus,
+  CopilotChatHistoryFragment,
+} from '@nota/core/blocksuite/ai/provider/types';
+import type {
   AIDraftService,
   AIToolsConfigService,
 } from '@nota/core/modules/ai-button';
 import { reasoningLevelFromConfig } from '@nota/core/modules/ai-button/reasoning';
 import type { AIModelService } from '@nota/core/modules/ai-button/services/models';
-import type { ServerService } from '@nota/core/modules/cloud';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
-import type {
-  ContextEmbedStatus,
-  CopilotChatHistoryFragment,
-} from '@nota/graphql';
 import { html, LitElement, nothing, type PropertyValues } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
@@ -493,29 +492,33 @@ export class AIChatBlockPeekView extends LitElement {
             .onUndoActionProposal=${this.onUndoActionProposal}
           ></ai-chat-block-message>
           ${shouldRenderError ? AIChatErrorRenderer(error, host) : nothing}
-          ${shouldRenderCopyMore
-            ? html` <chat-copy-more
-                .host=${host}
-                .session=${this.forkSession}
-                .actions=${actions}
-                .content=${markdown}
-                .isLast=${isLastReply}
-                .messageId=${message.id ?? undefined}
-                .retry=${() => this.retry()}
-                .notificationService=${notificationService}
-              ></chat-copy-more>`
-            : nothing}
-          ${shouldRenderActions
-            ? html`<chat-action-list
-                .host=${host}
-                .session=${this.forkSession}
-                .actions=${actions}
-                .content=${markdown}
-                .messageId=${message.id ?? undefined}
-                .layoutDirection=${'horizontal'}
-                .notificationService=${notificationService}
-              ></chat-action-list>`
-            : nothing}
+          ${
+            shouldRenderCopyMore
+              ? html` <chat-copy-more
+                  .host=${host}
+                  .session=${this.forkSession}
+                  .actions=${actions}
+                  .content=${markdown}
+                  .isLast=${isLastReply}
+                  .messageId=${message.id ?? undefined}
+                  .retry=${() => this.retry()}
+                  .notificationService=${notificationService}
+                ></chat-copy-more>`
+              : nothing
+          }
+          ${
+            shouldRenderActions
+              ? html`<chat-action-list
+                  .host=${host}
+                  .session=${this.forkSession}
+                  .actions=${actions}
+                  .content=${markdown}
+                  .messageId=${message.id ?? undefined}
+                  .layoutDirection=${'horizontal'}
+                  .notificationService=${notificationService}
+                ></chat-action-list>`
+              : nothing
+          }
         </div>`;
       }
     )}`;
@@ -633,7 +636,6 @@ export class AIChatBlockPeekView extends LitElement {
         }}
         .portalContainer=${this.parentElement}
         .reasoningConfig=${this.reasoningConfig}
-        .serverService=${this.serverService}
         .aiModelService=${this.aiModelService}
       ></ai-chat-composer>
     </div> `;
@@ -650,9 +652,6 @@ export class AIChatBlockPeekView extends LitElement {
 
   @property({ attribute: false })
   accessor reasoningConfig!: AIReasoningConfig;
-
-  @property({ attribute: false })
-  accessor serverService!: ServerService;
 
   @property({ attribute: false })
   accessor docDisplayConfig!: DocDisplayConfig;
@@ -721,7 +720,6 @@ export const AIChatBlockPeekViewTemplate = (
   docDisplayConfig: DocDisplayConfig,
   searchMenuConfig: SearchMenuConfig,
   reasoningConfig: AIReasoningConfig,
-  serverService: ServerService,
   affineFeatureFlagService: FeatureFlagService,
   affineWorkspaceDialogService: WorkspaceDialogService,
   aiDraftService: AIDraftService,
@@ -738,7 +736,6 @@ export const AIChatBlockPeekViewTemplate = (
     .docDisplayConfig=${docDisplayConfig}
     .searchMenuConfig=${searchMenuConfig}
     .reasoningConfig=${reasoningConfig}
-    .serverService=${serverService}
     .affineFeatureFlagService=${affineFeatureFlagService}
     .affineWorkspaceDialogService=${affineWorkspaceDialogService}
     .aiDraftService=${aiDraftService}

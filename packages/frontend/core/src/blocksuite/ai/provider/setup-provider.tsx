@@ -1,14 +1,3 @@
-import { toggleGeneralAIOnboarding } from '@nota/core/components/affine/ai-onboarding/apis';
-import type { AuthAccountInfo, AuthService } from '@nota/core/modules/cloud';
-import {
-  type AddContextFileInput,
-  ContextCategories,
-  type ContextWorkspaceEmbeddingStatus,
-  type getCopilotHistoriesQuery,
-  type QueryChatSessionsInput,
-  type RequestOptions,
-  type UpdateChatSessionInput,
-} from '@nota/graphql';
 import { z } from 'zod';
 
 import { AIProvider } from './ai-provider';
@@ -16,16 +5,13 @@ import { type CopilotClient, Endpoint } from './copilot-client';
 import type { PromptKey } from './prompt';
 import { textToText, toImage } from './request';
 import { setupTracker } from './tracker';
-
-function toAIUserInfo(account: AuthAccountInfo | null) {
-  if (!account) return null;
-  return {
-    avatarUrl: account.avatar ?? '',
-    email: account.email ?? '',
-    id: account.id,
-    name: account.label,
-  };
-}
+import {
+  type AddContextFileInput,
+  ContextCategories,
+  type QueryChatHistoriesInput,
+  type QueryChatSessionsInput,
+  type UpdateChatSessionInput,
+} from './types';
 
 const filterStyleToPromptName = new Map<string, PromptKey>(
   Object.entries({
@@ -44,10 +30,7 @@ const processTypeToPromptName = new Map<string, PromptKey>(
   })
 );
 
-export function setupAIProvider(
-  client: CopilotClient,
-  authService: AuthService
-) {
+export function setupAIProvider(client: CopilotClient) {
   async function createSession({
     promptName,
     workspaceId,
@@ -71,15 +54,7 @@ export function setupAIProvider(
     });
   }
 
-  AIProvider.provide('userInfo', () => {
-    return toAIUserInfo(authService.session.account$.value);
-  });
-
-  const accountSubscription = authService.session.account$.subscribe(
-    account => {
-      AIProvider.slots.userInfo.next(toAIUserInfo(account));
-    }
-  );
+  AIProvider.provide('userInfo', () => null);
 
   //#region actions
   AIProvider.provide('chat', async options => {
@@ -623,9 +598,6 @@ Could you make a new website based on these notes and send back just the html fi
     createContext: async (workspaceId: string, sessionId: string) => {
       return client.createContext(workspaceId, sessionId);
     },
-    getContextId: async (workspaceId: string, sessionId: string) => {
-      return client.getContextId(workspaceId, sessionId);
-    },
     addContextDoc: async (options: { contextId: string; docId: string }) => {
       return client.addContextDoc(options);
     },
@@ -682,79 +654,10 @@ Could you make a new website based on these notes and send back just the html fi
         categoryId: options.collectionId,
       });
     },
-    getContextDocsAndFiles: async (
-      workspaceId: string,
-      sessionId: string,
-      contextId: string
-    ) => {
-      return client.getContextDocsAndFiles(workspaceId, sessionId, contextId);
-    },
-    pollContextDocsAndFiles: async (
-      workspaceId: string,
-      sessionId: string,
-      contextId: string,
-      onPoll: (
-        result: BlockSuitePresets.AIDocsAndFilesContext | undefined
-      ) => void,
-      abortSignal: AbortSignal
-    ) => {
-      const poll = async () => {
-        const result = await client.getContextDocsAndFiles(
-          workspaceId,
-          sessionId,
-          contextId
-        );
-        onPoll(result);
-      };
-
-      let attempts = 0;
-      const MIN_INTERVAL = 1000;
-      const MAX_INTERVAL = 30 * 1000;
-
-      while (!abortSignal.aborted) {
-        await poll();
-        const interval = Math.min(
-          MIN_INTERVAL * Math.pow(1.5, attempts),
-          MAX_INTERVAL
-        );
-        attempts++;
-        await new Promise(resolve => setTimeout(resolve, interval));
-      }
-    },
-    pollEmbeddingStatus: async (
-      workspaceId: string,
-      onPoll: (result: ContextWorkspaceEmbeddingStatus) => void,
-      abortSignal: AbortSignal
-    ) => {
-      const poll = async () => {
-        const result = await client.getEmbeddingStatus(workspaceId);
-        onPoll(result);
-      };
-
-      const INTERVAL = 10 * 1000;
-
-      while (!abortSignal.aborted) {
-        await poll();
-        await new Promise(resolve => setTimeout(resolve, INTERVAL));
-      }
-    },
-    matchContext: async (
-      content: string,
-      contextId?: string,
-      workspaceId?: string,
-      limit?: number,
-      scopedThreshold?: number,
-      threshold?: number
-    ) => {
-      return client.matchContext(
-        content,
-        contextId,
-        workspaceId,
-        limit,
-        scopedThreshold,
-        threshold
-      );
-    },
+    getContextDocsAndFiles: (workspaceId, sessionId) =>
+      client.getContextDocsAndFiles(workspaceId, sessionId),
+    matchContext: (content, workspaceId, sessionId, fileIds) =>
+      client.matchContext(content, workspaceId, sessionId, fileIds),
     applyDocUpdates: async (
       workspaceId: string,
       docId: string,
@@ -763,21 +666,6 @@ Could you make a new website based on these notes and send back just the html fi
     ) => {
       return client.applyDocUpdates(workspaceId, docId, op, updates);
     },
-    addContextBlob: async (options: { blobId: string; contextId: string }) => {
-      return client.addContextBlob({
-        contextId: options.contextId,
-        blobId: options.blobId,
-      });
-    },
-    removeContextBlob: async (options: {
-      blobId: string;
-      contextId: string;
-    }) => {
-      return client.removeContextBlob({
-        contextId: options.contextId,
-        blobId: options.blobId,
-      });
-    },
   });
 
   AIProvider.provide('histories', {
@@ -785,27 +673,21 @@ Could you make a new website based on these notes and send back just the html fi
       workspaceId: string,
       docId: string
     ): Promise<BlockSuitePresets.AIHistory[]> => {
-      // @ts-expect-error - 'action' is missing in server impl
-      return (
-        (await client.getHistories(workspaceId, {}, docId, {
-          action: true,
-          withPrompt: true,
-          withMessages: true,
-        })) ?? []
-      );
+      return ((await client.getHistories(workspaceId, {}, docId, {
+        action: true,
+        withPrompt: true,
+        withMessages: true,
+      })) ?? []) as BlockSuitePresets.AIHistory[];
     },
     chats: async (
       workspaceId: string,
       sessionId: string,
       docId?: string
     ): Promise<BlockSuitePresets.AIHistory[]> => {
-      // @ts-expect-error - 'action' is missing in server impl
-      return (
-        (await client.getHistories(workspaceId, {}, docId, {
-          sessionId,
-          withMessages: true,
-        })) ?? []
-      );
+      return ((await client.getHistories(workspaceId, {}, docId, {
+        sessionId,
+        withMessages: true,
+      })) ?? []) as BlockSuitePresets.AIHistory[];
     },
     cleanup: async (
       workspaceId: string,
@@ -817,42 +699,22 @@ Could you make a new website based on these notes and send back just the html fi
     ids: async (
       workspaceId: string,
       docId?: string,
-      options?: RequestOptions<
-        typeof getCopilotHistoriesQuery
-      >['variables']['options']
+      options?: QueryChatHistoriesInput
     ): Promise<BlockSuitePresets.AIHistoryIds[]> => {
-      // @ts-expect-error - 'action' is missing in server impl
-      return await client.getHistoryIds(workspaceId, {}, docId, options);
+      return (await client.getHistoryIds(
+        workspaceId,
+        {},
+        docId,
+        options
+      )) as BlockSuitePresets.AIHistoryIds[];
     },
   });
 
   AIProvider.provide('photoEngine', {
-    async searchImages(options): Promise<string[]> {
-      let url = '/api/copilot/unsplash/photos';
-      if (options.query) {
-        url += `?query=${encodeURIComponent(options.query)}`;
-      }
-      const result: {
-        results?: {
-          urls: {
-            regular: string;
-          };
-        }[];
-      } = await fetch(url.toString()).then((res: Response) => res.json());
-      if (!result.results) return [];
-      return result.results.map(r => {
-        const url = new URL(r.urls.regular);
-        url.searchParams.set('fit', 'crop');
-        url.searchParams.set('crop', 'edges');
-        url.searchParams.set('dpr', (window.devicePixelRatio ?? 2).toString());
-        url.searchParams.set('w', `${options.width}`);
-        url.searchParams.set('h', `${options.height}`);
-        return url.toString();
-      });
+    async searchImages(): Promise<string[]> {
+      return [];
     },
   });
-
-  AIProvider.provide('onboarding', toggleGeneralAIOnboarding);
 
   AIProvider.provide('forkChat', options => {
     return client.forkSession(options);
@@ -860,7 +722,5 @@ Could you make a new website based on these notes and send back just the html fi
 
   setupTracker();
 
-  return () => {
-    accountSubscription.unsubscribe();
-  };
+  return () => {};
 }

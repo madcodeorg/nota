@@ -67,13 +67,6 @@ export interface CreateChatMessageInput {
   attachments?: string[] | null;
 }
 
-export interface GraphQLRequestBody {
-  operationName?: string;
-  name?: string;
-  query?: string;
-  variables?: Record<string, unknown>;
-}
-
 export interface PageInfo {
   hasNextPage: boolean;
   hasPreviousPage: boolean;

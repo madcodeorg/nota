@@ -130,53 +130,65 @@ export class AIErrorWrapper extends SignalWatcher(WithDisposable(LitElement)) {
         <div class="icon" aria-hidden="true">${InformationIcon()}</div>
         <div class="text-container">
           <div>${this.text}</div>
-          ${this.showDetailPanel
-            ? html`<div class="detail-container">
-                <button
-                  type="button"
-                  class="detail-title"
-                  aria-expanded=${this._showDetailContent.value}
-                  @click=${() =>
-                    (this._showDetailContent.value =
-                      !this._showDetailContent.value)}
-                >
-                  <span
-                    >${this._showDetailContent.value
-                      ? 'Hide details'
-                      : 'Show details'}</span
+          ${
+            this.showDetailPanel
+              ? html`<div class="detail-container">
+                  <button
+                    type="button"
+                    class="detail-title"
+                    aria-expanded=${this._showDetailContent.value}
+                    @click=${() =>
+                      (this._showDetailContent.value =
+                        !this._showDetailContent.value)}
                   >
-                  <span
-                    class="toggle ${this._showDetailContent.value
-                      ? 'down'
-                      : 'up'}"
-                  >
-                    ${ToggleDownIcon({ width: '16px', height: '16px' })}
-                  </span>
-                </button>
-                ${this._showDetailContent.value
-                  ? html`<div class="detail-content">${this.errorMessage}</div>`
-                  : nothing}
-              </div>`
-            : nothing}
+                    <span
+                      >${
+                        this._showDetailContent.value
+                          ? 'Hide details'
+                          : 'Show details'
+                      }</span
+                    >
+                    <span
+                      class="toggle ${
+                        this._showDetailContent.value ? 'down' : 'up'
+                      }"
+                    >
+                      ${ToggleDownIcon({ width: '16px', height: '16px' })}
+                    </span>
+                  </button>
+                  ${
+                    this._showDetailContent.value
+                      ? html`<div class="detail-content">
+                          ${this.errorMessage}
+                        </div>`
+                      : nothing
+                  }
+                </div>`
+              : nothing
+          }
         </div>
       </div>
-      ${this.actionText
-        ? html`<div class="action">
-            <button
-              type="button"
-              class="action-button"
-              @click=${this.onClick}
-              data-testid="ai-error-action-button"
-            >
-              ${this.actionText}
-              ${this.actionTooltip
-                ? html`<affine-tooltip tip-position="top">
-                    ${this.actionTooltip}
-                  </affine-tooltip>`
-                : nothing}
-            </button>
-          </div>`
-        : nothing}
+      ${
+        this.actionText
+          ? html`<div class="action">
+              <button
+                type="button"
+                class="action-button"
+                @click=${this.onClick}
+                data-testid="ai-error-action-button"
+              >
+                ${this.actionText}
+                ${
+                  this.actionTooltip
+                    ? html`<affine-tooltip tip-position="top">
+                        ${this.actionTooltip}
+                      </affine-tooltip>`
+                    : nothing
+                }
+              </button>
+            </div>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -231,6 +243,13 @@ export function AIChatErrorRenderer(error: AIError, _host?: EditorHost | null) {
   } else if (error instanceof UnauthorizedError) {
     return ProviderConfigurationErrorRenderer(error);
   } else {
+    if (
+      error.message &&
+      error.message.length <= 240 &&
+      !error.message.includes('\n')
+    ) {
+      return GeneralErrorRenderer({ text: error.message });
+    }
     return GeneralErrorRenderer({
       errorMessage: error.message,
     });

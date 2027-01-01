@@ -2,6 +2,13 @@
 
 All notable changes to Nota are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Installers and release notes are published on [GitHub Releases](https://github.com/madcodeorg/nota/releases).
 
+## 0.1.19-beta.1
+
+- Retry interrupted AI replies without losing the previous answer or duplicating your question.
+- Ask about the open note, see note titles in citations, and keep attached notes and files in saved chats.
+- Local AI handles more tool requests, and ChatGPT plan errors explain how to recover.
+- Save a conversation to a canvas through the reply you selected.
+
 ## 0.1.18
 
 - Sign in to Nota Sync with Apple, Google, or email to open your synced workspaces on another device. You can still use local notes offline.

@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readContextFile } from './chat-context';
 import { CopilotStore, flushAllCopilotStores } from './store';
 
 const temporaryRoots: string[] = [];
@@ -38,6 +39,16 @@ describe('CopilotStore persistence', () => {
       { textDelta: 'We decided to keep it local.', type: 'text-delta' },
     ]);
     const contextId = first.createContext('workspace-a', sessionId);
+    expect(first.createContext('workspace-a', sessionId)).toBe(contextId);
+    const attachment = await readContextFile({
+      originalname: 'plan.txt',
+      mimetype: 'text/plain',
+      buffer: Buffer.from('Persisted plan'),
+    } as Express.Multer.File);
+    first.updateContext(contextId, context => {
+      context.files.push(attachment);
+      context.docs.push({ id: 'note-1', status: 'finished', createdAt: 123 });
+    });
     await first.flush();
 
     const second = new CopilotStore('local:another-default', [], filePath);
@@ -47,8 +58,9 @@ describe('CopilotStore persistence', () => {
       'What did we decide?',
       'We decided to keep it local.',
     ]);
-    expect(second.listContexts('workspace-a', sessionId)).toEqual([
-      { id: contextId, workspaceId: 'workspace-a' },
+    expect(second.requireContext(contextId).files).toEqual([attachment]);
+    expect(second.listContexts('workspace-a', sessionId)).toMatchObject([
+      { id: contextId, workspaceId: 'workspace-a', docs: [{ id: 'note-1' }] },
     ]);
 
     const saved = JSON.parse(await readFile(filePath, 'utf8')) as {
@@ -103,7 +115,7 @@ describe('CopilotStore persistence', () => {
     ).toHaveLength(1);
   });
 
-  it('removes only the final assistant answer before regeneration', async () => {
+  it('replaces only the expected assistant answer after regeneration', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'nota-copilot-store-'));
     temporaryRoots.push(root);
     const filePath = path.join(root, 'copilot-sessions.json');
@@ -113,19 +125,32 @@ describe('CopilotStore persistence', () => {
       workspaceId: 'workspace-a',
     });
     store.createMessage({ content: 'Try this again', sessionId });
-    store.appendAssistantMessage(sessionId, 'A partial answer');
+    const previous = store.appendAssistantMessage(
+      sessionId,
+      'A partial answer'
+    );
 
-    expect(store.removeLastAssistantMessage(sessionId)).toBe(true);
+    expect(() =>
+      store.replaceLastAssistantMessage(sessionId, 'older', 'Wrong turn', [])
+    ).toThrow('Chat changed');
+    expect(store.requireSession(sessionId).messages.at(-1)?.content).toBe(
+      'A partial answer'
+    );
+    store.replaceLastAssistantMessage(sessionId, previous.id, 'Complete', [
+      { type: 'text-delta', textDelta: 'Complete' },
+    ]);
     expect(
       store.requireSession(sessionId).messages.map(message => message.content)
-    ).toEqual(['Try this again']);
-    expect(store.removeLastAssistantMessage(sessionId)).toBe(false);
+    ).toEqual(['Try this again', 'Complete']);
     await store.flush();
 
     const restored = new CopilotStore('local:default', [], filePath);
-    expect(
-      restored.requireSession(sessionId).messages.map(message => message.role)
-    ).toEqual(['user']);
+    expect(restored.requireSession(sessionId).messages.at(-1)).toMatchObject({
+      id: previous.id,
+      role: 'assistant',
+      content: 'Complete',
+      streamObjects: [{ type: 'text-delta', textDelta: 'Complete' }],
+    });
   });
 
   it('coalesces rapid mutations into few writes and keeps the latest state', async () => {
