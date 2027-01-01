@@ -31,10 +31,10 @@ import { ChatAbortIcon } from '../../_common/icons';
 import { type AIError, AIProvider, type AISendParams } from '../../provider';
 import { reportResponse } from '../../utils/action-reporter';
 import { createStreamBatcher } from '../../utils/batch-stream';
-import { extractMarkdownFromDoc } from '../../utils/extract';
 import { readBlobAsURL } from '../../utils/image';
 import { appendStreamChunk } from '../../utils/stream-objects';
 import type { SearchMenuConfig } from '../ai-chat-add-context';
+import { readAttachedNote } from '../ai-chat-chips/attached-note';
 import type { ChatChip, DocDisplayConfig } from '../ai-chat-chips/type';
 import { type ChatMessage, isChatMessage } from '../ai-chat-messages';
 import { collectChatContext } from './chat-context';
@@ -776,12 +776,7 @@ export class AIChatInput extends SignalWatcher(
       const contexts = await collectChatContext(
         this.chips,
         this.docDisplayConfig,
-        async id => {
-          const doc = this.docDisplayConfig.getDoc(id);
-          if (!doc) throw new Error('An attached note is unavailable.');
-          if (!doc.ready) doc.load();
-          return extractMarkdownFromDoc(doc);
-        },
+        id => readAttachedNote(this.docDisplayConfig.getDoc(id)),
         async ids => {
           const result = await AIProvider.context?.matchContext(
             text,
