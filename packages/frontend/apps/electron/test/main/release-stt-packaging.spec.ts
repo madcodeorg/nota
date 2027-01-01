@@ -86,7 +86,13 @@ vi.mock('node:child_process', () => ({
 }));
 vi.mock('@electron/asar', () => ({
   default: {
-    listPackage: () => ['/dist/ai-server.js'],
+    listPackage: () =>
+      [
+        '/dist/ai-server.js',
+        '/node_modules/unpdf/package.json',
+        '/node_modules/unpdf/dist/index.mjs',
+        '/node_modules/unpdf/dist/pdfjs.mjs',
+      ].filter(file => !fixture.missingFiles.has(file)),
     statFile: () => ({ size: 1 }),
   },
 }));
@@ -495,6 +501,14 @@ describe('macOS release-critical output validation', () => {
 
   it('accepts complete optional seeds', async () => {
     await expect(check()).resolves.toBeUndefined();
+  });
+
+  it('rejects a release missing the PDF engine even when the AI server is present', async () => {
+    await expect(
+      check(() =>
+        fixture.missingFiles.add('/node_modules/unpdf/dist/pdfjs.mjs')
+      )
+    ).rejects.toThrow('Missing PDF runtime');
   });
 
   it('rejects a packaged Calendar binding that cannot be dynamically loaded', async () => {

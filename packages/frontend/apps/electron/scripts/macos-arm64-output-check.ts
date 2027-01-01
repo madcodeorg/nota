@@ -157,6 +157,12 @@ for (const name of ['main', 'helper', 'ai-server']) {
   }
 }
 
+// The PDF reader is loaded on the first PDF attachment, after app startup.
+for (const file of ['package.json', 'dist/index.mjs', 'dist/pdfjs.mjs']) {
+  const entry = '/node_modules/unpdf/' + file;
+  assert.ok(archiveEntries.includes(entry), 'Missing PDF runtime: ' + entry);
+}
+
 const unpackedRoot = `${appAsarPath}.unpacked`;
 const transformersPackage = path.join(
   unpackedRoot,
