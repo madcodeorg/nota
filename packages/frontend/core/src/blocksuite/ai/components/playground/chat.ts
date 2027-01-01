@@ -226,12 +226,12 @@ export class PlaygroundChat extends SignalWatcher(
   }
 
   private readonly _initPanel = async () => {
-    const userId = (await AIProvider.userInfo)?.id;
-    if (!userId) return;
-
     this.isLoading = true;
-    await this._updateHistory();
-    this.isLoading = false;
+    try {
+      await this._updateHistory();
+    } finally {
+      this.isLoading = false;
+    }
   };
 
   private readonly _createSession = async () => {

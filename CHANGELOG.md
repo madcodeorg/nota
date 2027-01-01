@@ -2,6 +2,11 @@
 
 All notable changes to Nota are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Installers and release notes are published on [GitHub Releases](https://github.com/madcodeorg/nota/releases).
 
+## 0.1.19-beta.3
+
+- Chat waits for saved note content before reading an attached note, tag, or collection.
+- AI Playground restores saved conversations when you use Nota without signing in.
+
 ## 0.1.19-beta.2
 
 - Retry interrupted AI replies without losing the previous answer or duplicating your question.

@@ -61,7 +61,7 @@ export function useAIChatConfig() {
     },
     getDoc: (docId: string) => {
       const doc = workspaceService.workspace.docCollection.getDoc(docId);
-      return doc?.getStore() ?? null;
+      return doc?.getStore({ id: docId }) ?? null;
     },
     getReferenceDocs: (docIds: string[]) => {
       const docs$ = docsSearchService.watchRefsFrom(docIds);
