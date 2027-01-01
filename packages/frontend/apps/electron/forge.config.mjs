@@ -114,6 +114,7 @@ const AI_BACKEND_RUNTIME_PACKAGES = [
   'onnxruntime-node',
   'semver',
   'sherpa-onnx-node',
+  'unpdf',
 ];
 
 const sherpaRuntimePackage = (targetPlatform, targetArch) => {

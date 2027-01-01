@@ -6,9 +6,13 @@ test('opens AI from the sidebar before using document chat', async ({
 }) => {
   const dismiss = page.getByTestId('sync-apps-announcement-dismiss');
   await page.addLocatorHandler(dismiss, () => dismiss.click());
-  await page.getByTestId('sidebar-rail-ai').click();
-  const input = page.getByTestId('chat-panel-input');
+  await page
+    .getByTestId('sidebar-nav-bar')
+    .getByRole('button', { name: 'Nota AI', exact: true })
+    .click();
+  const input = page.getByTestId('chat-panel-input').filter({ visible: true });
   await expect(input).toBeVisible();
   await input.fill('Hello Nota');
-  await expect(page.getByTestId('chat-panel-send')).toBeEnabled();
+  const send = page.getByTestId('chat-panel-send').filter({ visible: true });
+  await expect(send).toBeEnabled();
 });
