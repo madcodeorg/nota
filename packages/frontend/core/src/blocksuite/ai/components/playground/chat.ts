@@ -5,15 +5,15 @@ import type { EditorHost } from '@blocksuite/affine/std';
 import { ShadowlessElement } from '@blocksuite/affine/std';
 import type { ExtensionType, Store } from '@blocksuite/affine/store';
 import { DeleteIcon, NewPageIcon } from '@blocksuite/icons/lit';
+import type {
+  ContextEmbedStatus,
+  CopilotChatHistoryFragment,
+} from '@nota/core/blocksuite/ai/provider/types';
 import type { AIToolsConfigService } from '@nota/core/modules/ai-button';
 import type { AIModelService } from '@nota/core/modules/ai-button/services/models';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import type { AppThemeService } from '@nota/core/modules/theme';
-import type {
-  ContextEmbedStatus,
-  CopilotChatHistoryFragment,
-} from '@nota/graphql';
 import { css, html, type PropertyValues } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { createRef, type Ref, ref } from 'lit/directives/ref.js';
@@ -226,12 +226,12 @@ export class PlaygroundChat extends SignalWatcher(
   }
 
   private readonly _initPanel = async () => {
-    const userId = (await AIProvider.userInfo)?.id;
-    if (!userId) return;
-
     this.isLoading = true;
-    await this._updateHistory();
-    this.isLoading = false;
+    try {
+      await this._updateHistory();
+    } finally {
+      this.isLoading = false;
+    }
   };
 
   private readonly _createSession = async () => {
@@ -328,11 +328,13 @@ export class PlaygroundChat extends SignalWatcher(
     return html`<div class="chat-panel-container">
       <div class="chat-panel-title">
         <div class="chat-panel-title-text">
-          ${isEmbedding
-            ? html`<span data-testid="chat-panel-embedding-progress"
-                >Embedding ${done}/${total}</span
-              >`
-            : 'Nota AI'}
+          ${
+            isEmbedding
+              ? html`<span data-testid="chat-panel-embedding-progress"
+                  >Embedding ${done}/${total}</span
+                >`
+              : 'Nota AI'
+          }
         </div>
         <div class="chat-panel-add" @click=${this.addChat}>
           ${NewPageIcon()}

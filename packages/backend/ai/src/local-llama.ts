@@ -443,6 +443,11 @@ export async function streamLlamaText(input: {
             }
           : {}),
         stream: true,
+        // Discourage greedy decoding loops on small models without changing
+        // constrained JSON generation.
+        ...(input.responseFormat?.type === 'json'
+          ? {}
+          : { repeat_penalty: 1.08, repeat_last_n: 128 }),
         temperature: 0,
       },
       input.abortSignal

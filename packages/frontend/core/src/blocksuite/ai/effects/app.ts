@@ -24,7 +24,6 @@ import { AIChatComposer } from '../components/ai-chat-composer';
 import { AIChatContent } from '../components/ai-chat-content';
 import { ChatPanelSplitView } from '../components/ai-chat-content/split-view';
 import { AIChatInput } from '../components/ai-chat-input';
-import { AIChatEmbeddingStatusTooltip } from '../components/ai-chat-input/embedding-status-tooltip';
 import { ChatInputPreference } from '../components/ai-chat-input/preference-popup';
 import { AIChatMessages } from '../components/ai-chat-messages/ai-chat-messages';
 import { AIChatToolbar, AISessionHistory } from '../components/ai-chat-toolbar';
@@ -58,7 +57,6 @@ const appElements = {
   'ai-chat-messages': AIChatMessages,
   'ai-chat-input': AIChatInput,
   'ai-chat-add-context': AIChatAddContext,
-  'ai-chat-embedding-status-tooltip': AIChatEmbeddingStatusTooltip,
   'ai-chat-composer': AIChatComposer,
   'chat-panel-chips': ChatPanelChips,
   'ai-history-clear': AIHistoryClear,

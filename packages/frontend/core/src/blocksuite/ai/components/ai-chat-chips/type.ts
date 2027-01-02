@@ -37,6 +37,7 @@ export interface CollectionChip extends BaseChip {
 }
 
 export interface AttachmentChip extends BaseChip {
+  fileId?: string | null;
   sourceId: string;
   name: string;
 }

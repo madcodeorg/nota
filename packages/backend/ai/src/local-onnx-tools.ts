@@ -7,6 +7,8 @@ import type {
   SharedV3Warning,
 } from '@ai-sdk/provider';
 
+import { isNewNoteRequest } from './prompts';
+
 function activeTools(options: LanguageModelV3CallOptions) {
   if (options.toolChoice?.type === 'none') return [];
   const choice = options.toolChoice;
@@ -33,6 +35,15 @@ export function localToolInstructions(options: LanguageModelV3CallOptions) {
       ? 'No tools are available for this step. Give the final answer using the results already provided. Do not emit tool calls or claim a pending proposal was applied.'
       : null;
   }
+  // A create-note example on unrelated turns can bias a small model into
+  // proposing a note instead of answering. All tools remain available.
+  const last = options.prompt.at(-1);
+  const showNoteExample =
+    last?.role === 'user' &&
+    last.content.some(
+      part => part.type === 'text' && isNewNoteRequest(part.text)
+    ) &&
+    tools.some(tool => tool.name === 'propose_nota_action');
   return [
     'Nota tool protocol: use the available functions below when needed.',
     'To call tools, return ONLY a JSON object of this exact form: {"tool_calls":[{"name":"function_name","arguments":{"parameter":"value"}}]}. Use real function names and arguments matching their input schemas. Do not add Markdown fences, commentary, or invented results to a tool call.',
@@ -42,7 +53,12 @@ export function localToolInstructions(options: LanguageModelV3CallOptions) {
       ? 'You must call one of the available functions in this step.'
       : 'When no tool is needed, answer in normal Markdown (or the requested final JSON format), without the tool_calls wrapper.',
     `Available functions: ${JSON.stringify(tools.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })))}`,
-  ].join('\n\n');
+    showNoteExample
+      ? 'For example, to create a note, return only {"tool_calls":[{"name":"propose_nota_action","arguments":{"proposal":{"type":"create_note","title":"Note title","markdown":"Note content"}}}]}. Substitute the requested title and content.'
+      : 'For ordinary conversation, answer only what the user asked. Do not save information or propose changes unless the user requests it.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 export function localToolWarnings(
@@ -133,6 +149,8 @@ function nativeLiteral(value: string): unknown {
   return JSON.parse(json);
 }
 
+export class InvalidLocalToolJsonError extends Error {}
+
 function parseCallValue(candidate: string): unknown[] | null {
   let value: unknown;
   try {
@@ -166,7 +184,7 @@ function parseCallValue(candidate: string): unknown[] | null {
         (/"name"\s*:/.test(candidate) && /"arguments"\s*:/.test(candidate)) ||
         /^\[\s*[^\s()[\],]+\(/.test(candidate))
     )
-      throw new Error(
+      throw new InvalidLocalToolJsonError(
         'The local model returned incomplete or invalid tool-call JSON. This response did not execute any tools.'
       );
   }

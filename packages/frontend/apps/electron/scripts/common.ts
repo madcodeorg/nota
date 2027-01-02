@@ -39,6 +39,7 @@ export const aiBackendConfig = (): BuildOptions => ({
     'onnxruntime-node',
     'onnxruntime-genai',
     'sherpa-onnx-node',
+    'unpdf',
   ],
   logOverride: {
     'require-resolve-not-external': 'silent',

@@ -81,7 +81,6 @@ export const appEffectElementTags = [
   'ai-chat-messages',
   'ai-chat-input',
   'ai-chat-add-context',
-  'ai-chat-embedding-status-tooltip',
   'ai-chat-composer',
   'chat-panel-chips',
   'ai-history-clear',

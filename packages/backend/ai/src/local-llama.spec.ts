@@ -104,6 +104,60 @@ afterEach(async () => {
 
 describe('local llama.cpp runtime', () => {
   it.each(['generate', 'stream'] as const)(
+    'discards malformed tool JSON and regenerates under the JSON grammar during %s',
+    async mode => {
+      const valid = JSON.stringify({
+        tool_calls: [{ name: 'lookup', arguments: { query: 'Friday' } }],
+      });
+      await writeFile(
+        helper,
+        FAKE_SERVER.replace(
+          "['Hello', ', ', 'world']",
+          `[input.response_format?.type === 'json_object' ? '${valid}' : '${valid}}']`
+        )
+      );
+      const model = createLocalOnnxLanguageModel({ config, modelId: MODEL_ID });
+      const options: LanguageModelV3CallOptions = {
+        prompt: [
+          { role: 'user', content: [{ type: 'text', text: 'Find Friday.' }] },
+        ],
+        tools: [
+          {
+            type: 'function',
+            name: 'lookup',
+            inputSchema: {
+              type: 'object',
+              properties: { query: { type: 'string' } },
+            },
+          },
+        ],
+      };
+      const parts = [];
+      if (mode === 'generate') {
+        parts.push(...(await model.doGenerate(options)).content);
+      } else {
+        const reader = (await model.doStream(options)).stream.getReader();
+        while (true) {
+          const item = await reader.read();
+          if (item.done) break;
+          parts.push(item.value);
+        }
+      }
+      expect(parts.filter(part => part.type === 'tool-call')).toEqual([
+        expect.objectContaining({
+          toolName: 'lookup',
+          input: '{"query":"Friday"}',
+        }),
+      ]);
+      expect(
+        parts.some(part => ['error', 'text-delta', 'text'].includes(part.type))
+      ).toBe(false);
+      const request = JSON.parse(await readFile(helper + '.request', 'utf8'));
+      expect(request.response_format).toEqual({ type: 'json_object' });
+    }
+  );
+
+  it.each(['generate', 'stream'] as const)(
     'enforces the SDK JSON schema during %s',
     async mode => {
       await writeFile(

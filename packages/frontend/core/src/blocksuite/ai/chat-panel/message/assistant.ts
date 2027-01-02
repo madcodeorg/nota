@@ -7,10 +7,10 @@ import {
 } from '@blocksuite/affine/std';
 import type { ExtensionType } from '@blocksuite/affine/store';
 import type { NotificationService } from '@blocksuite/affine-shared/services';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import type { PeekViewService } from '@nota/core/modules/peek-view';
 import type { AppThemeService } from '@nota/core/modules/theme';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 import type { Signal } from '@preact/signals-core';
 import { css, html, nothing } from 'lit';
 import { property } from 'lit/decorators.js';
@@ -147,9 +147,11 @@ export class ChatMessageAssistant extends WithDisposable(ShadowlessElement) {
 
     return html`<div class="user-info">
       <chat-assistant-avatar .status=${this.status}></chat-assistant-avatar>
-      ${isWithDocs
-        ? html`<span class="message-info">with your docs</span>`
-        : nothing}
+      ${
+        isWithDocs
+          ? html`<span class="message-info">with your docs</span>`
+          : nothing
+      }
     </div>`;
   }
 
@@ -160,9 +162,11 @@ export class ChatMessageAssistant extends WithDisposable(ShadowlessElement) {
 
     return html`
       ${this.renderImages()}
-      ${streamObjects?.length
-        ? this.renderStreamObjects(streamObjects)
-        : this.renderRichText(content)}
+      ${
+        streamObjects?.length
+          ? this.renderStreamObjects(streamObjects)
+          : this.renderRichText(content)
+      }
       ${shouldRenderError ? AIChatErrorRenderer(error, host) : nothing}
       ${this.renderEditorActions()}
     `;
@@ -249,17 +253,19 @@ export class ChatMessageAssistant extends WithDisposable(ShadowlessElement) {
         .retry=${() => this.retry()}
         .notificationService=${this.notificationService}
       ></chat-copy-more>
-      ${isLast && showActions
-        ? html`<chat-action-list
-            .actions=${actions}
-            .host=${host}
-            .session=${session}
-            .content=${markdown}
-            .messageId=${messageId ?? undefined}
-            .withMargin=${true}
-            .notificationService=${this.notificationService}
-          ></chat-action-list>`
-        : nothing}
+      ${
+        isLast && showActions
+          ? html`<chat-action-list
+              .actions=${actions}
+              .host=${host}
+              .session=${session}
+              .content=${markdown}
+              .messageId=${messageId ?? undefined}
+              .withMargin=${true}
+              .notificationService=${this.notificationService}
+            ></chat-action-list>`
+          : nothing
+      }
     `;
   }
 

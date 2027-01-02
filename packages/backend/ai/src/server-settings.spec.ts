@@ -234,27 +234,24 @@ describe('AI settings model selection', () => {
     };
     expect(probePayload.probe.canLoad).toBe(false);
 
-    const sessionResponse = await fetch(`${baseUrl}/graphql`, {
-      body: JSON.stringify({
-        operationName: 'createCopilotSessionWithHistory',
-        variables: {
-          options: {
-            promptName: 'Chat With Nota AI',
-            workspaceId: 'probe-workspace',
-          },
+    const sessionResponse = await fetch(
+      `${baseUrl}/api/ai/sessions/with-history`,
+      {
+        body: JSON.stringify({
+          promptName: 'Chat With Nota AI',
+          workspaceId: 'probe-workspace',
+        }),
+        headers: {
+          'content-type': 'application/json',
+          'x-nota-backend-token': TOKEN,
         },
-      }),
-      headers: {
-        'content-type': 'application/json',
-        'x-nota-backend-token': TOKEN,
-      },
-      method: 'POST',
-    });
+        method: 'POST',
+      }
+    );
     const sessionPayload = (await sessionResponse.json()) as {
-      data: { createCopilotSessionWithHistory: { sessionId: string } };
+      session: { sessionId: string };
     };
-    const sessionId =
-      sessionPayload.data.createCopilotSessionWithHistory.sessionId;
+    const sessionId = sessionPayload.session.sessionId;
     const streamResponse = await fetch(
       `${baseUrl}/api/ai/chat/${sessionId}/stream?modelId=${encodeURIComponent(`local:${modelId}`)}`,
       { headers: { 'x-nota-backend-token': TOKEN } }

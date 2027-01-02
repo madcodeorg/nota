@@ -3,12 +3,12 @@ import type { EditorHost } from '@blocksuite/affine/std';
 import { ShadowlessElement } from '@blocksuite/affine/std';
 import type { ExtensionType, Store } from '@blocksuite/affine/store';
 import type { NotificationService } from '@blocksuite/affine-shared/services';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 import type { AIToolsConfigService } from '@nota/core/modules/ai-button';
 import type { AIModelService } from '@nota/core/modules/ai-button/services/models';
 import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import type { AppThemeService } from '@nota/core/modules/theme';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
 import { css, html } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -367,8 +367,9 @@ export class PlaygroundContent extends SignalWatcher(
                 .affineThemeService=${this.affineThemeService}
                 .notificationService=${this.notificationService}
                 .aiToolsConfigService=${this.aiToolsConfigService}
-                .affineWorkspaceDialogService=${this
-                  .affineWorkspaceDialogService}
+                .affineWorkspaceDialogService=${
+                  this.affineWorkspaceDialogService
+                }
                 .aiModelService=${this.aiModelService}
                 .applyingProposalId=${this.applyingProposalId}
                 .onApplyActionProposal=${this.onApplyActionProposal}

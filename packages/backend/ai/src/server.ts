@@ -15,6 +15,7 @@ import {
   getActionProposal,
   listActionProposals,
   readActionProposal,
+  type StoredActionProposal,
   updateActionProposalStatus,
 } from './actions';
 import { getChatGPTAuth } from './chatgpt-auth';
@@ -28,9 +29,9 @@ import {
   saveConfig,
   updateConfig,
 } from './config';
+import { registerCopilotRoutes } from './copilot-routes';
 import { eventLoopLag } from './event-loop-monitor';
 import { registerGoogleCalendarRoutes } from './google-calendar';
-import { createGraphQLHandler } from './graphql';
 import {
   assertLocalOnnxTextReady,
   localOnnxFilesComplete,
@@ -169,31 +170,6 @@ async function warmSelectedLocalOnnxModel(config: AiBackendConfig) {
     return;
   }
   await assertLocalOnnxTextReady(config, config.localModel);
-}
-
-function isCreateChatSessionRequest(body: unknown) {
-  try {
-    const record = (body ?? {}) as Record<string, unknown>;
-    const operation = (
-      typeof record.operations === 'string'
-        ? JSON.parse(record.operations)
-        : record
-    ) as { name?: unknown; operationName?: unknown; query?: unknown };
-    const name =
-      operation.operationName ??
-      operation.name ??
-      (typeof operation.query === 'string'
-        ? operation.query.match(
-            /\b(?:query|mutation)\s+([_A-Za-z][_0-9A-Za-z]*)/
-          )?.[1]
-        : '');
-    return (
-      name === 'createCopilotSession' ||
-      name === 'createCopilotSessionWithHistory'
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function createServer() {
@@ -349,12 +325,12 @@ export function createServer() {
     rejected: 'rejected',
     undone: 'applied and then undid',
   } as const;
-  const repliedOutcomes = new Set<string>();
+  const repliedOutcomes = new WeakSet<StoredActionProposal>();
 
   // The model writes the follow-up so the chat never shows canned status text.
   // The outcome is passed as a one-off event, not stored as a user message.
   async function replyToActionOutcome(
-    stored: NonNullable<ReturnType<typeof getActionProposal>>,
+    stored: StoredActionProposal,
     scope: ActionProposalScope
   ) {
     const status = stored.status;
@@ -366,14 +342,25 @@ export function createServer() {
     ) {
       return false;
     }
-    const key = `${stored.id}:${status}`;
-    if (repliedOutcomes.has(key)) {
+    // Older and manually created proposals have no trusted model selection.
+    // Their cards still show the outcome without sending chat to a default.
+    if (!stored.modelId || !stored.userMessageId) return false;
+    const session = store.requireSession(scope.sessionId);
+    // Every transition replaces the stored proposal, including an Undo
+    // that happens while the model is generating an Apply confirmation.
+    const stillCurrent = () =>
+      getActionProposal(stored.id, scope) === stored &&
+      store
+        .getSession(scope.sessionId)
+        ?.messages.findLast(message => message.role === 'user')?.id ===
+        stored.userMessageId;
+    if (!stillCurrent()) return false;
+    if (repliedOutcomes.has(stored)) {
       return false;
     }
-    repliedOutcomes.add(key);
+    repliedOutcomes.add(stored);
     try {
-      const session = store.requireSession(scope.sessionId);
-      const selected = models.select(session.model);
+      const selected = models.select(stored.modelId);
       const error =
         status === 'failed' && typeof stored.result?.error === 'string'
           ? ` Error: ${stored.result.error}`
@@ -393,8 +380,8 @@ export function createServer() {
           'You are Nota AI, replying inside an ongoing chat about the user’s notes. Match the language and tone of the conversation.',
       });
       const text = generated.text.trim();
-      if (!text) {
-        repliedOutcomes.delete(key);
+      if (!text || !stillCurrent()) {
+        repliedOutcomes.delete(stored);
         return false;
       }
       store.appendAssistantMessage(scope.sessionId, text, [
@@ -402,7 +389,7 @@ export function createServer() {
       ]);
       return true;
     } catch (error) {
-      repliedOutcomes.delete(key);
+      repliedOutcomes.delete(stored);
       throw error;
     }
   }
@@ -1313,23 +1300,22 @@ export function createServer() {
     }
   });
 
-  app.post(
-    '/graphql',
-    upload.any(),
-    (req, _res, next) => {
+  registerCopilotRoutes({
+    app,
+    config,
+    models,
+    onSessionCreated: () => {
       // The first chat send waits on the local model load, so start it as soon
       // as a chat session exists. The load is cached and shared with the send.
-      if (isCreateChatSessionRequest(req.body)) {
-        void ready
-          .then(() => warmSelectedLocalOnnxModel(config))
-          .catch(error => {
-            console.warn('[local-onnx] background warmup skipped', error);
-          });
-      }
-      next();
+      void ready
+        .then(() => warmSelectedLocalOnnxModel(config))
+        .catch(error => {
+          console.warn('[local-onnx] background warmup skipped', error);
+        });
     },
-    createGraphQLHandler({ config, models, store })
-  );
+    store,
+    upload,
+  });
 
   const streamHandler = createStreamHandler({ config, models, store });
   const imageHandler = createImageHandler({ config, models, store });

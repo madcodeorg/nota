@@ -1,5 +1,5 @@
 import type { NotificationService } from '@blocksuite/affine/shared/services';
-import type { CopilotChatHistoryFragment } from '@nota/graphql';
+import type { CopilotChatHistoryFragment } from '@nota/core/blocksuite/ai/provider/types';
 
 import type { DocDisplayConfig } from '../ai-chat-chips';
 import type { ChatStatus } from '../ai-chat-messages';

@@ -3,6 +3,10 @@ import { type EditorHost, ShadowlessElement } from '@blocksuite/affine/std';
 import type { ExtensionType } from '@blocksuite/affine/store';
 import type { NotificationService } from '@blocksuite/affine-shared/services';
 import type {
+  ContextEmbedStatus,
+  CopilotChatHistoryFragment,
+} from '@nota/core/blocksuite/ai/provider/types';
+import type {
   AIDraftService,
   AIToolsConfigService,
 } from '@nota/core/modules/ai-button';
@@ -12,10 +16,6 @@ import type { WorkspaceDialogService } from '@nota/core/modules/dialogs';
 import type { FeatureFlagService } from '@nota/core/modules/feature-flag';
 import type { PeekViewService } from '@nota/core/modules/peek-view';
 import type { AppThemeService } from '@nota/core/modules/theme';
-import type {
-  ContextEmbedStatus,
-  CopilotChatHistoryFragment,
-} from '@nota/graphql';
 import { type Signal } from '@preact/signals-core';
 import { css, html, type PropertyValues, type TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
@@ -170,8 +170,7 @@ export class AIChatContent extends SignalWatcher(
 
   @property({ attribute: false })
   accessor onEmbeddingProgressChange:
-    | ((count: Record<ContextEmbedStatus, number>) => void)
-    | undefined;
+    ((count: Record<ContextEmbedStatus, number>) => void) | undefined;
 
   @property({ attribute: false })
   accessor onContextChange!: (context: Partial<ChatContextValue>) => void;

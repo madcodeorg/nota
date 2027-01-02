@@ -18,6 +18,7 @@ vi.mock('./mcp', async importOriginal => {
 
 const textMocks = vi.hoisted(() => ({
   generateBackendText: vi.fn(),
+  select: vi.fn(),
 }));
 
 vi.mock('./text-runtime', async importOriginal => {
@@ -31,7 +32,8 @@ vi.mock('./text-runtime', async importOriginal => {
 vi.mock('./providers', async importOriginal => {
   const actual = await importOriginal<typeof import('./providers.js')>();
   class TestModelRouter extends actual.AiModelRouter {
-    override select() {
+    override select(modelId?: string) {
+      textMocks.select(modelId);
       return {
         model: {},
         modelId: 'test-model',
@@ -43,6 +45,7 @@ vi.mock('./providers', async importOriginal => {
   return { ...actual, AiModelRouter: TestModelRouter };
 });
 
+import { createActionProposal } from './actions.js';
 import { createServer } from './server.js';
 
 const TOKEN = 'test-nota-proposal-token';
@@ -119,59 +122,40 @@ async function request(
 }
 
 async function createSession(workspaceId: string) {
-  const response = await request('/graphql', {
+  const response = await request('/api/ai/sessions', {
     body: {
-      operationName: 'createCopilotSession',
-      variables: {
-        options: {
-          promptName: 'Chat With Nota AI',
-          workspaceId,
-        },
-      },
+      promptName: 'Chat With Nota AI',
+      workspaceId,
     },
     method: 'POST',
   });
   expect(response.status).toBe(200);
   const body = (await response.json()) as {
-    data: { createCopilotSession: string };
+    sessionId: string;
   };
-  return body.data.createCopilotSession;
+  return body.sessionId;
 }
 
 async function sessionMessageContents(scope: {
   sessionId: string;
   workspaceId: string;
 }) {
-  const response = await request('/graphql', {
+  const response = await request('/api/ai/sessions/query', {
     body: {
-      operationName: 'getCopilotSession',
-      variables: {
-        options: { sessionId: scope.sessionId },
-        workspaceId: scope.workspaceId,
-      },
+      sessionId: scope.sessionId,
+      workspaceId: scope.workspaceId,
     },
     method: 'POST',
   });
   expect(response.status).toBe(200);
   const body = (await response.json()) as {
-    data: {
-      currentUser: {
-        copilot: {
-          chats: {
-            edges: Array<{
-              node: {
-                messages: Array<{ content: string }>;
-                sessionId: string;
-              };
-            }>;
-          };
-        };
-      };
-    };
+    sessions: Array<{
+      messages: Array<{ content: string }>;
+      sessionId: string;
+    }>;
   };
   return (
-    body.data.currentUser.copilot.chats.edges
-      .map(edge => edge.node)
+    body.sessions
       .find(chat => chat.sessionId === scope.sessionId)
       ?.messages.map(message => message.content) ?? []
   );
@@ -494,13 +478,26 @@ describe('scoped action proposal routes', () => {
 
   it('lets the model write one reply per settled outcome', async () => {
     textMocks.generateBackendText.mockResolvedValue({
-      text: 'The note is in the trash.',
+      text: 'The note was left unchanged.',
     });
     const scope = {
       sessionId: await createSession('workspace-alpha'),
       workspaceId: 'workspace-alpha',
     };
-    const proposal = await createMcpProposal(scope);
+    const message = await request(
+      `/api/ai/sessions/${scope.sessionId}/messages`,
+      {
+        body: { content: 'Move the old plan to trash.' },
+        method: 'POST',
+      }
+    );
+    const { messageId } = (await message.json()) as { messageId: string };
+    const proposal = createActionProposal({
+      ...scope,
+      modelId: 'local:qwen3.5-2b-gguf-q4km',
+      userMessageId: messageId,
+      proposal: { type: 'trash_doc', docId: 'old', title: 'Old plan' },
+    });
     const reply = () =>
       request(`/v1/agent/actions/proposals/${proposal.id}/reply`, {
         body: scope,
@@ -516,9 +513,99 @@ describe('scoped action proposal routes', () => {
     expect(await reply()).toEqual({ replied: true });
     expect(await reply()).toEqual({ replied: false });
     expect(textMocks.generateBackendText).toHaveBeenCalledTimes(1);
+    expect(textMocks.select).toHaveBeenLastCalledWith(
+      'local:qwen3.5-2b-gguf-q4km'
+    );
     expect(await sessionMessageContents(scope)).toEqual([
-      'The note is in the trash.',
+      'Move the old plan to trash.',
+      'The note was left unchanged.',
     ]);
+  });
+
+  it('discards an in-flight Apply confirmation after Undo', async () => {
+    const scope = {
+      sessionId: await createSession('workspace-alpha'),
+      workspaceId: 'workspace-alpha',
+    };
+    const message = await request(
+      `/api/ai/sessions/${scope.sessionId}/messages`,
+      {
+        method: 'POST',
+        body: { content: 'Make a note' },
+      }
+    );
+    const { messageId } = (await message.json()) as { messageId: string };
+    const proposal = createActionProposal({
+      ...scope,
+      modelId: 'local:qwen3.5-2b-gguf-q4km',
+      userMessageId: messageId,
+      proposal: { type: 'create_note', title: 'Plan', markdown: '# Plan' },
+    });
+    const post = (action: string) =>
+      request(`/v1/agent/actions/proposals/${proposal.id}/${action}`, {
+        body: scope,
+        method: 'POST',
+      });
+    await patchProposal(proposal.id, scope, 'approved');
+    expect((await post('claim')).status).toBe(200);
+    expect(
+      (
+        await patchProposal(proposal.id, scope, 'applied', {
+          docId: 'note',
+          undo: { type: 'trash_doc', docId: 'note', fingerprint: 'hash' },
+        })
+      ).status
+    ).toBe(200);
+
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<{ text: string }>();
+    textMocks.generateBackendText
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return pending.promise;
+      })
+      .mockResolvedValueOnce({ text: 'Undone' });
+    const late = post('reply');
+    await started.promise;
+    try {
+      expect((await post('undo-claim')).status).toBe(200);
+      expect(
+        (await patchProposal(proposal.id, scope, 'undone', { undoneAt: 'now' }))
+          .status
+      ).toBe(200);
+      expect(await (await post('reply')).json()).toEqual({ replied: true });
+    } finally {
+      pending.resolve({ text: 'Created' });
+    }
+    expect(await (await late).json()).toEqual({ replied: false });
+    expect(await sessionMessageContents(scope)).toEqual([
+      'Make a note',
+      'Undone',
+    ]);
+  });
+
+  it('does not send unbound or stale proposal replies to the default model', async () => {
+    const scope = {
+      sessionId: await createSession('workspace-alpha'),
+      workspaceId: 'workspace-alpha',
+    };
+    for (const proposal of [
+      await createMcpProposal(scope),
+      createActionProposal({
+        ...scope,
+        modelId: 'openai:old',
+        userMessageId: 'another-turn',
+        proposal: { type: 'trash_doc', docId: 'old' },
+      }),
+    ]) {
+      await patchProposal(proposal.id, scope, 'rejected');
+      const response = await request(
+        `/v1/agent/actions/proposals/${proposal.id}/reply`,
+        { body: scope, method: 'POST' }
+      );
+      expect(await response.json()).toEqual({ replied: false });
+    }
+    expect(textMocks.generateBackendText).not.toHaveBeenCalled();
   });
 
   it('accepts a trash_doc proposal and rejects unknown action types', async () => {

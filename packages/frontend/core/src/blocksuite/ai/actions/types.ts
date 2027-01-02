@@ -5,25 +5,21 @@ import type {
   AIReasoningLevel,
   AIToolsConfig,
 } from '@nota/core/modules/ai-button';
+
 import type {
   AddContextFileInput,
+  AIEmbeddingStatus,
   ContextMatchedDocChunk,
   ContextMatchedFileChunk,
-  ContextWorkspaceEmbeddingStatus,
   CopilotChatHistoryFragment,
-  CopilotContextBlob,
   CopilotContextCategory,
   CopilotContextDoc,
   CopilotContextFile,
   CopilotHistories,
-  getCopilotHistoriesQuery,
   QueryChatHistoriesInput,
-  RequestOptions,
   StreamObject,
   UpdateChatSessionInput,
-} from '@nota/graphql';
-
-import type { AIEmbeddingStatus } from '../provider';
+} from '../provider';
 import type { PromptKey } from '../provider/prompt';
 
 export const translateLangs = [
@@ -65,16 +61,10 @@ declare global {
   // oxlint-disable-next-line @typescript-eslint/no-namespace
   namespace BlockSuitePresets {
     type TrackerControl =
-      | 'format-bar'
-      | 'slash-menu'
-      | 'chat-send'
-      | 'block-action-bar';
+      'format-bar' | 'slash-menu' | 'chat-send' | 'block-action-bar';
 
     type TrackerWhere =
-      | 'chat-panel'
-      | 'inline-chat-panel'
-      | 'ai-panel'
-      | 'ai-chat-block';
+      'chat-panel' | 'inline-chat-panel' | 'ai-panel' | 'ai-chat-block';
 
     interface TrackerOptions {
       control: TrackerControl;
@@ -284,7 +274,7 @@ declare global {
       files: CopilotContextFile[];
       tags: CopilotContextCategory[];
       collections: CopilotContextCategory[];
-      blobs: CopilotContextBlob[];
+      id: string;
     };
 
     interface AIContextService {
@@ -292,10 +282,6 @@ declare global {
         workspaceId: string,
         sessionId: string
       ) => Promise<string>;
-      getContextId: (
-        workspaceId: string,
-        sessionId: string
-      ) => Promise<string | undefined>;
       addContextDoc: (options: {
         contextId: string;
         docId: string;
@@ -332,28 +318,13 @@ declare global {
       }) => Promise<boolean>;
       getContextDocsAndFiles: (
         workspaceId: string,
-        sessionId: string,
-        contextId: string
+        sessionId: string
       ) => Promise<AIDocsAndFilesContext | undefined>;
-      pollContextDocsAndFiles: (
-        workspaceId: string,
-        sessionId: string,
-        contextId: string,
-        onPoll: (result: AIDocsAndFilesContext | undefined) => void,
-        abortSignal: AbortSignal
-      ) => Promise<void>;
-      pollEmbeddingStatus: (
-        workspaceId: string,
-        onPoll: (result: ContextWorkspaceEmbeddingStatus) => void,
-        abortSignal: AbortSignal
-      ) => Promise<void>;
       matchContext: (
         content: string,
-        contextId?: string,
-        workspaceId?: string,
-        limit?: number,
-        scopedThreshold?: number,
-        threshold?: number
+        workspaceId: string,
+        sessionId: string,
+        fileIds: string[]
       ) => Promise<{
         files?: ContextMatchedFileChunk[];
         docs?: ContextMatchedDocChunk[];
@@ -364,14 +335,6 @@ declare global {
         op: string,
         updates: string
       ) => Promise<string>;
-      addContextBlob: (options: {
-        blobId: string;
-        contextId: string;
-      }) => Promise<CopilotContextBlob>;
-      removeContextBlob: (options: {
-        blobId: string;
-        contextId: string;
-      }) => Promise<boolean>;
     }
 
     // TODO(@Peng): should be refactored to get rid of implement details (like messages, action, role, etc.)
@@ -453,9 +416,7 @@ declare global {
       ids: (
         workspaceId: string,
         docId?: string,
-        options?: RequestOptions<
-          typeof getCopilotHistoriesQuery
-        >['variables']['options']
+        options?: QueryChatHistoriesInput
       ) => Promise<AIHistoryIds[] | undefined>;
     }
 

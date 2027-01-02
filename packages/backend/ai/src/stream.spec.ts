@@ -211,7 +211,7 @@ describe('AI SDK tool loop budget', () => {
         promptName: 'Chat With Nota AI',
         workspaceId: 'workspace-1',
       });
-      store.createMessage({ content: 'Hello.', sessionId });
+      store.createMessage({ content: 'Find my launch schedule.', sessionId });
       const models = {
         select: vi.fn(() => ({
           model,
@@ -426,10 +426,14 @@ describe('shared tool events', () => {
         finishAnswer = resolve;
       });
       let calls = 0;
+      let modelResult = '';
       const model = new MockLanguageModelV4({
-        doStream: async () => {
+        doStream: async ({ prompt }) => {
           const useTool = calls++ === 0;
-          if (!useTool) await answerReady;
+          if (!useTool) {
+            modelResult = JSON.stringify(prompt.at(-1));
+            await answerReady;
+          }
           return {
             stream: new ReadableStream({
               start(controller) {
@@ -481,7 +485,7 @@ describe('shared tool events', () => {
         promptName: 'Chat With Nota AI',
         workspaceId: 'workspace-1',
       });
-      store.createMessage({
+      const userMessageId = store.createMessage({
         content: 'Make a note about how an LLM works.',
         sessionId,
       });
@@ -524,6 +528,11 @@ describe('shared tool events', () => {
                   proposal: expect.objectContaining({
                     proposal,
                     sessionId,
+                    modelId:
+                      runtime === 'local-onnx'
+                        ? 'local:test-model'
+                        : 'openai:test-model',
+                    userMessageId,
                     workspaceId: 'workspace-1',
                     status: 'pending_approval',
                   }),
@@ -540,6 +549,9 @@ describe('shared tool events', () => {
         finishAnswer();
         await handling;
       }
+      expect(modelResult).toContain('waiting for user approval');
+      expect(modelResult).not.toContain(userMessageId);
+      expect(modelResult).not.toContain(sessionId);
       expect(response.writableEnded).toBe(true);
       expect(response.chunks.join('')).not.toContain('event: error');
       expect(aiMocks.streamText.mock.calls[0][0]).toMatchObject({
@@ -849,4 +861,363 @@ describe('local ONNX workspace and edit routing', () => {
       ])
     );
   });
+});
+
+describe('chat context and completion', () => {
+  test('keeps later attached notes and files in the model prompt', () => {
+    const store = new CopilotStore('local:test');
+    const sessionId = store.createSession({
+      workspaceId: 'workspace',
+      promptName: 'Chat With Nota AI',
+    });
+    store.createMessage({
+      sessionId,
+      content: 'Compare these attachments',
+      params: {
+        docs: [
+          { docContent: 'a'.repeat(14000) },
+          { docContent: 'Second note' },
+        ],
+        files: [
+          { fileContent: 'b'.repeat(14000) },
+          { fileContent: 'Second file' },
+        ],
+      },
+    });
+    const [message] = toModelMessages(
+      store.requireSession(sessionId),
+      'local-onnx'
+    );
+    expect(message.content).toContain('Second note');
+    expect(message.content).toContain('Second file');
+  });
+
+  async function ask(
+    content: string,
+    {
+      promptName = 'Chat With Nota AI',
+      answer = 'Answer',
+      lateFailure,
+      docId,
+      toolsConfig,
+    }: {
+      promptName?: string;
+      answer?: string | Error;
+      lateFailure?: 'part' | 'throw';
+      docId?: string;
+      toolsConfig?: string;
+    } = {}
+  ) {
+    aiMocks.streamText.mockReturnValue({
+      fullStream: (async function* () {
+        if (answer instanceof Error) yield { type: 'error', error: answer };
+        else if (answer) yield { type: 'text-delta', text: answer };
+        if (lateFailure === 'part')
+          yield { type: 'error', error: new Error('Stream stopped') };
+        if (lateFailure === 'throw') throw new Error('Stream stopped');
+      })(),
+    });
+    const store = new CopilotStore('local:test-model');
+    const sessionId = store.createSession({
+      promptName,
+      workspaceId: 'workspace-1',
+      docId,
+    });
+    store.createMessage({ content, sessionId });
+    const request = new StreamRequest();
+    request.params = { sessionId };
+    if (toolsConfig) request.query.toolsConfig = toolsConfig;
+    const response = new StreamResponse();
+    await createStreamHandler({
+      config: {
+        ...streamConfig(),
+        toolsEnabled: true,
+        workspaceSearchToolEnabled: true,
+      },
+      models: {
+        select: () => ({
+          model: {},
+          modelId: 'test',
+          provider: 'local',
+          runtime: 'local-onnx',
+        }),
+      } as unknown as AiModelRouter,
+      store,
+    })(request as unknown as Request, response as unknown as Response);
+    return {
+      events: response.chunks.join(''),
+      options: aiMocks.streamText.mock.calls[0][0],
+      messages: store.requireSession(sessionId).messages,
+    };
+  }
+
+  test.each([
+    ['We need to fix teh car.', 'Fix spelling for it'],
+    ['Read my notes and answer this.', 'Translate to'],
+    ['Hello!', 'Chat With Nota AI'],
+    ['What is 12 * 3?', 'Chat With Nota AI'],
+  ])('avoids tools and retrieval for %s', async (text, prompt) => {
+    const { options, events } = await ask(text, { promptName: prompt });
+    expect(options.tools).toBeUndefined();
+    expect(workspaceMocks.searchWorkspace).not.toHaveBeenCalled();
+    expect(workspaceMocks.listWorkspaceDocuments).not.toHaveBeenCalled();
+    expect(events).toContain('event: done');
+  });
+
+  test.each([
+    'What do my notes say about the launch date?',
+    'Which notes mention March?',
+    'Show notes about the launch',
+  ])('searches note contents for %s', async query => {
+    workspaceMocks.searchWorkspace.mockResolvedValue({
+      results: [
+        { title: 'Launch', docId: 'launch', score: 1, snippet: 'March 17' },
+      ],
+      searchType: 'lexical-fallback',
+    });
+    const { options } = await ask(query);
+    expect(workspaceMocks.listWorkspaceDocuments).not.toHaveBeenCalled();
+    expect(workspaceMocks.searchWorkspace).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ query })
+    );
+    expect(options.system).toContain('March 17');
+  });
+
+  test('keeps explicit inventory requests fast', async () => {
+    await ask('What notes do I have?');
+    expect(workspaceMocks.listWorkspaceDocuments).toHaveBeenCalledOnce();
+    expect(workspaceMocks.searchWorkspace).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    'What is the crate number in this note?',
+    'Summarize the current page.',
+  ])('reads the linked note without a workspace search for %s', async query => {
+    workspaceMocks.readWorkspaceDocument.mockResolvedValue({
+      document: {
+        title: 'Marigold',
+        sourceRef: 'nota://workspace-1/marigold',
+        markdown: 'The crate number is 4726.',
+      },
+    });
+    const { options, events } = await ask(query, {
+      docId: 'marigold',
+    });
+    expect(workspaceMocks.readWorkspaceDocument).toHaveBeenCalledWith(
+      expect.anything(),
+      { workspaceId: 'workspace-1', userId: 'local-user', docId: 'marigold' }
+    );
+    expect(workspaceMocks.listWorkspaceDocuments).not.toHaveBeenCalled();
+    expect(workspaceMocks.searchWorkspace).not.toHaveBeenCalled();
+    expect(events).not.toContain('preflight-search');
+    expect(options.system).toContain('The crate number is 4726.');
+  });
+
+  test('respects disabled document access in linked chats', async () => {
+    await ask('Read this note', {
+      docId: 'private',
+      toolsConfig: JSON.stringify({ readingDocs: false }),
+    });
+    expect(workspaceMocks.readWorkspaceDocument).not.toHaveBeenCalled();
+    expect(workspaceMocks.listWorkspaceDocuments).not.toHaveBeenCalled();
+    expect(workspaceMocks.searchWorkspace).not.toHaveBeenCalled();
+  });
+
+  test('reads the named document before unrelated body matches', async () => {
+    const document = {
+      docId: 'orchid',
+      title: 'Orchid',
+      sourceRef: 'nota://workspace-1/orchid',
+      markdown: 'Priya owns the launch.',
+    };
+    workspaceMocks.listWorkspaceDocuments.mockResolvedValue({
+      documents: [document],
+      total: 1,
+    });
+    workspaceMocks.readWorkspaceDocument.mockResolvedValue({ document });
+    const { options } = await ask('Summarize Orchid');
+    expect(workspaceMocks.listWorkspaceDocuments).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        exactTitles: expect.arrayContaining(['Orchid']),
+      })
+    );
+    expect(workspaceMocks.readWorkspaceDocument).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ docId: 'orchid' })
+    );
+    expect(workspaceMocks.searchWorkspace).not.toHaveBeenCalled();
+    expect(options.system).toContain(document.markdown);
+  });
+
+  test('does not automatically choose between duplicate titles', async () => {
+    workspaceMocks.listWorkspaceDocuments.mockResolvedValue({
+      documents: [
+        { title: 'Orchid', docId: 'first' },
+        { title: 'Orchid', docId: 'second' },
+      ],
+      total: 2,
+    });
+    const { options } = await ask('Summarize Orchid');
+    expect(workspaceMocks.readWorkspaceDocument).not.toHaveBeenCalled();
+    expect(options.system).toContain('Clarify');
+  });
+
+  test('never appends search hits as if they supported the answer', async () => {
+    workspaceMocks.searchWorkspace.mockResolvedValue({
+      results: [
+        {
+          title: 'Kitchen',
+          snippet: 'Buy milk.',
+          docId: 'kitchen',
+          score: 0.24,
+        },
+      ],
+      searchType: 'local-hash-embedding',
+    });
+    const { events, messages } = await ask(
+      'What did we decide about the launch?'
+    );
+    expect(events).toContain('preflight-search');
+    expect(events).not.toContain('Sources:');
+    expect(messages.at(-1)?.content).toBe('Answer');
+  });
+
+  test('a search outage leaves the model available with an explicit warning in context', async () => {
+    workspaceMocks.searchWorkspace.mockRejectedValue(
+      new Error('fixture failure')
+    );
+    const { events, options } = await ask(
+      'What did we decide about the launch?'
+    );
+    expect(options.system).toContain('lookup was unavailable');
+    expect(events).toContain('event: done');
+  });
+
+  test('does not save search results as a blank reply on provider failure', async () => {
+    workspaceMocks.searchWorkspace.mockResolvedValue({
+      results: [
+        { title: 'Launch', docId: 'launch', score: 1, snippet: 'Friday' },
+      ],
+      searchType: 'lexical-fallback',
+    });
+    const { events, messages } = await ask('What did we decide?', {
+      answer: new Error('Provider failed'),
+    });
+    expect(events).toContain('preflight-search');
+    expect(events).toContain('Provider failed');
+    expect(events).not.toContain('event: done');
+    expect(messages).toHaveLength(1);
+  });
+
+  test.each(['part', 'throw'] as const)(
+    'preserves delivered text exactly once on a late failure (%s)',
+    async failure => {
+      const { events, messages } = await ask('Hello', {
+        answer: 'Partial reply',
+        lateFailure: failure,
+      });
+      expect(events).toContain('Stream stopped');
+      expect(events).not.toContain('event: done');
+      expect(messages.map(message => message.content)).toEqual([
+        'Hello',
+        'Partial reply',
+      ]);
+    }
+  );
+
+  test('reports an empty generation instead of saving a blank message', async () => {
+    const { events, messages } = await ask('Hello', { answer: '' });
+    expect(events).toContain('event: error');
+    expect(events).toContain('without an answer');
+    expect(events).not.toContain('event: done');
+    expect(messages).toHaveLength(1);
+  });
+});
+
+describe('chat turn consistency', () => {
+  function setup() {
+    const store = new CopilotStore('local:test');
+    const sessionId = store.createSession({
+      promptName: 'Chat With Nota AI',
+      workspaceId: 'workspace-1',
+    });
+    const userId = store.createMessage({ sessionId, content: 'Hello' });
+    const request = new StreamRequest();
+    request.params = { sessionId };
+    const response = new StreamResponse();
+    const handler = createStreamHandler({
+      config: streamConfig(),
+      models: {
+        select: () => ({
+          model: {},
+          provider: 'local',
+          modelId: 'test',
+          runtime: 'local-onnx',
+        }),
+      } as unknown as AiModelRouter,
+      store,
+    });
+    return {
+      store,
+      sessionId,
+      userId,
+      request,
+      history: () =>
+        store
+          .requireSession(sessionId)
+          .messages.map(message => message.content),
+      send: async () => {
+        await handler(
+          request as unknown as Request,
+          response as unknown as Response
+        );
+        return response.chunks.join('');
+      },
+    };
+  }
+
+  test('does not send a newer message to a delayed stream for an older turn', async () => {
+    const { store, sessionId, userId, request, history, send } = setup();
+    request.query = { messageId: userId };
+    store.createMessage({ sessionId, content: 'A different question' });
+    expect(await send()).toContain('no longer current');
+    expect(aiMocks.streamText).not.toHaveBeenCalled();
+    expect(history()).toEqual(['Hello', 'A different question']);
+  });
+
+  test.each(['success', 'failure', 'abort', 'new message'] as const)(
+    'retries from the user prompt and preserves history on %s',
+    async outcome => {
+      const { store, sessionId, request, history, send } = setup();
+      store.appendAssistantMessage(sessionId, 'First answer');
+      request.query = { retry: 'true' };
+      aiMocks.streamText.mockReturnValue({
+        fullStream: (async function* () {
+          yield { type: 'text-delta', text: 'Replacement' };
+          if (outcome === 'failure') throw new Error('Retry failed');
+          if (outcome === 'abort') request.emit('aborted');
+          if (outcome === 'new message')
+            store.createMessage({ sessionId, content: 'Another turn' });
+        })(),
+      });
+      const events = await send();
+      expect(aiMocks.streamText.mock.calls[0][0].messages).toEqual([
+        { role: 'user', content: 'Hello' },
+      ]);
+      if (outcome === 'success') {
+        expect(events).toContain('event: done');
+        expect(history()).toEqual(['Hello', 'Replacement']);
+      } else {
+        expect(events).not.toContain('event: done');
+        if (outcome !== 'abort') expect(events).toContain('event: error');
+        expect(history()).toEqual([
+          'Hello',
+          'First answer',
+          ...(outcome === 'new message' ? ['Another turn'] : []),
+        ]);
+      }
+    }
+  );
 });

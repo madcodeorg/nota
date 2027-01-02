@@ -2,16 +2,13 @@ import {
   createSignalFromObservable,
   type Signal,
 } from '@blocksuite/affine/shared/utils';
-import { getPromptModelsQuery } from '@nota/graphql';
 import { LiveData, Service } from '@nota/infra';
 import { computed, type ReadonlySignal, signal } from '@preact/signals-core';
 
-import type { GraphQLService } from '../../cloud';
 import type { GlobalStateService } from '../../storage';
 import { AI_REASONING_LEVELS, type AIReasoningLevel } from '../reasoning';
 
 const AI_MODEL_ID_KEY = 'AIModelId';
-const DEFAULT_CHAT_PROMPT = 'Chat With Nota AI';
 const QUALIFIED_MODEL_PROVIDERS = new Set([
   'anthropic',
   'chatgpt',
@@ -290,13 +287,13 @@ export function readAIModelCatalogMetadata(
   payload: unknown
 ): AIModelCatalogMetadata[] {
   const root = record(payload);
-  const models = record(root?.models);
+  const models = record(root?.models) ?? root;
   const advertised = Array.isArray(models?.optionalModels)
     ? models.optionalModels
         .map(modelMetadata)
         .filter((model): model is AIModelCatalogMetadata => !!model)
     : [];
-  const meetings = record(root?.meetings);
+  const meetings = record(root?.meetings) ?? root;
   const localModels = Array.isArray(meetings?.localModels)
     ? meetings.localModels
     : [];
@@ -417,10 +414,7 @@ export class AIModelService extends Service {
     undefined
   );
 
-  constructor(
-    private readonly globalStateService: GlobalStateService,
-    private readonly gqlService: GraphQLService
-  ) {
+  constructor(private readonly globalStateService: GlobalStateService) {
     super();
 
     const { signal: storedModelId, cleanup } = createSignalFromObservable<
@@ -484,56 +478,75 @@ export class AIModelService extends Service {
       });
   };
 
-  private readonly initModels = async (prompt?: string) => {
-    const promptName = prompt || DEFAULT_CHAT_PROMPT;
-    const [models, metadata] = await Promise.all([
-      this.getModelsByPrompt(promptName),
-      this.getAdvertisedModelMetadata(),
-    ]);
-    if (models) {
-      const { defaultModel, optionalModels } = models;
-      this.models.value = mergeAIModelCatalog(
-        optionalModels,
-        defaultModel,
-        metadata
-      );
+  private readonly initModels = async () => {
+    const payload = await this.fetchModelCatalog();
+    if (!payload) {
+      return;
+    }
 
-      const selectedModelId = this.storedModelId.value;
-      if (selectedModelId) {
-        const migratedModelId = migrateAIModelId(
-          selectedModelId,
-          this.models.value.map(model => model.id)
+    const { defaultModel, optionalModels } = payload;
+    const metadata = readAIModelCatalogMetadata(payload);
+    this.models.value = mergeAIModelCatalog(
+      optionalModels,
+      defaultModel,
+      metadata
+    );
+
+    const selectedModelId = this.storedModelId.value;
+    if (selectedModelId) {
+      const migratedModelId = migrateAIModelId(
+        selectedModelId,
+        this.models.value.map(model => model.id)
+      );
+      if (migratedModelId && migratedModelId !== selectedModelId) {
+        this.globalStateService.globalState.set(
+          AI_MODEL_ID_KEY,
+          migratedModelId
         );
-        if (migratedModelId && migratedModelId !== selectedModelId) {
-          this.globalStateService.globalState.set(
-            AI_MODEL_ID_KEY,
-            migratedModelId
-          );
-        } else if (!migratedModelId) {
-          this.resetModel();
-        }
+      } else if (!migratedModelId) {
+        this.resetModel();
       }
     }
   };
 
-  private readonly getModelsByPrompt = async (promptName: string) => {
-    return this.gqlService
-      .gql({
-        query: getPromptModelsQuery,
-        variables: { promptName },
-      })
-      .then(res => res.currentUser?.copilot?.models);
-  };
-
-  private readonly getAdvertisedModelMetadata = async () => {
+  private readonly fetchModelCatalog = async (): Promise<{
+    defaultModel: string;
+    localModels?: unknown[];
+    optionalModels: PromptModel[];
+  } | null> => {
     try {
-      const response = await fetch('/api/ai/settings');
-      if (!response.ok) return [];
-      return readAIModelCatalogMetadata(await response.json());
+      const response = await fetch('/api/ai/models');
+      if (!response.ok) return null;
+      const body = record(await response.json());
+      if (!body || !Array.isArray(body.optionalModels)) return null;
+      const optionalModels = body.optionalModels
+        .map(item => {
+          const entry = record(item);
+          if (
+            !entry ||
+            typeof entry.id !== 'string' ||
+            typeof entry.name !== 'string'
+          ) {
+            return null;
+          }
+          const metadata = modelMetadata(entry);
+          return {
+            ...metadata,
+            id: entry.id,
+            name: entry.name,
+          } satisfies PromptModel;
+        })
+        .filter((model): model is PromptModel => model !== null);
+      return {
+        defaultModel:
+          typeof body.defaultModel === 'string' ? body.defaultModel : '',
+        localModels: Array.isArray(body.localModels)
+          ? body.localModels
+          : undefined,
+        optionalModels,
+      };
     } catch {
-      // Cloud and older backends do not expose the local catalog extension.
-      // Keep the GraphQL catalog usable through the compatibility heuristics.
-      return [];
+      return null;
     }
   };
 }

@@ -639,13 +639,17 @@ export interface NotaToolContext {
   tools: ToolSet | undefined;
 }
 
+interface NotaToolScope {
+  modelId?: string;
+  userMessageId?: string;
+  sessionId?: string | null;
+  userId?: string | null;
+  workspaceId?: string | null;
+}
+
 export async function createNotaToolContext(
   config: AiBackendConfig,
-  context?: {
-    sessionId?: string | null;
-    userId?: string | null;
-    workspaceId?: string | null;
-  }
+  context?: NotaToolScope
 ): Promise<NotaToolContext> {
   const builtinTools = createBuiltinNotaTools(config, context);
   const mcpContext = await loadMcpToolContext(config);
@@ -675,11 +679,7 @@ export async function createNotaToolContext(
 
 function createBuiltinNotaTools(
   config: AiBackendConfig,
-  context?: {
-    sessionId?: string | null;
-    userId?: string | null;
-    workspaceId?: string | null;
-  }
+  context?: NotaToolScope
 ): ToolSet | undefined {
   if (!config.toolsEnabled) return undefined;
 
@@ -829,6 +829,8 @@ function createBuiltinNotaTools(
     }),
     execute: async ({ proposal, reason }) => {
       const stored = createActionProposal({
+        modelId: context?.modelId,
+        userMessageId: context?.userMessageId,
         proposal,
         reason,
         ...requireActionProposalScope(context),
@@ -840,6 +842,13 @@ function createBuiltinNotaTools(
           'Show this proposal to the user and apply it only through the Nota frontend/editor transaction path after approval.',
       };
     },
+    // The UI needs the full proposal. The model already has its arguments
+    // and only needs to know whether the proposed change took effect.
+    toModelOutput: () => ({
+      type: 'text',
+      value:
+        'The proposal is waiting for user approval in Nota. Nothing has been applied. Briefly describe the proposed change.',
+    }),
   });
 
   if (config.workspaceSearchToolEnabled) {

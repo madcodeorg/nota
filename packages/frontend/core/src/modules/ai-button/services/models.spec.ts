@@ -205,6 +205,51 @@ describe('AI model catalog metadata', () => {
     ]);
   });
 
+  test('parses flat /api/ai/models payloads in a single round-trip', () => {
+    const metadata = readAIModelCatalogMetadata({
+      defaultModel: 'openai:gpt-5-mini',
+      optionalModels: [
+        {
+          id: 'local:gemma-4-e2b-it-onnx-q4f16',
+          name: 'Local gemma-4-e2b-it-onnx-q4f16',
+          readiness: 'ready',
+          reasoningLevels: ['none'],
+          selectable: true,
+          supportsImageAttachments: false,
+        },
+        {
+          id: 'openai:gpt-5-mini',
+          name: 'OpenAI gpt-5-mini',
+          readiness: 'ready',
+          reasoningLevels: ['none', 'low', 'medium'],
+          selectable: true,
+          supportsImageAttachments: true,
+        },
+      ],
+      localModels: [
+        {
+          downloadStatus: 'not_started',
+          id: 'gemma-4-e2b-it-onnx-q4f16',
+          type: 'text',
+        },
+      ],
+    });
+
+    expect(metadata).toEqual([
+      expect.objectContaining({
+        id: 'local:gemma-4-e2b-it-onnx-q4f16',
+        readiness: 'unavailable',
+        selectable: false,
+      }),
+      expect.objectContaining({
+        id: 'openai:gpt-5-mini',
+        readiness: 'ready',
+        reasoningLevels: ['none', 'low', 'medium'],
+        selectable: true,
+      }),
+    ]);
+  });
+
   test('keeps older GraphQL-only catalogs selectable', () => {
     expect(
       mergeAIModelCatalog(
