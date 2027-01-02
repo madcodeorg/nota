@@ -6,7 +6,7 @@ import { html, type PropertyValues } from 'lit';
 import { property } from 'lit/decorators.js';
 import throttle from 'lodash-es/throttle';
 
-import { extractMarkdownFromDoc } from '../../utils/extract';
+import { readAttachedNote } from './attached-note';
 import type { DocChip, DocDisplayConfig } from './type';
 import { estimateTokenCount, getChipIcon, getChipTooltip } from './utils';
 
@@ -107,14 +107,9 @@ export class ChatPanelDocChip extends SignalWatcher(
 
   private readonly processDocChip = async () => {
     try {
-      const doc = this.docDisplayConfig.getDoc(this.chip.docId);
-      if (!doc) {
-        throw new Error('Document not found');
-      }
-      if (!doc.ready) {
-        doc.load();
-      }
-      const value = await extractMarkdownFromDoc(doc);
+      const value = await readAttachedNote(
+        this.docDisplayConfig.getDoc(this.chip.docId)
+      );
       const tokenCount = estimateTokenCount(value);
       if (this.checkTokenLimit(this.chip, tokenCount)) {
         const markdown = this.chip.markdown ?? new Signal<string>('');

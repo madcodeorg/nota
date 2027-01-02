@@ -5,9 +5,15 @@ All notable changes to Nota are recorded here. The format follows [Keep a Change
 ## 0.1.19
 
 - Ask Nota AI about the note you have open. Answers can cite notes by title, and saved conversations keep your attached notes and files.
+- Chat waits for notes attached through a tag or collection to finish loading.
 - Retry an interrupted reply without losing the previous answer or creating a duplicate question.
 - Local AI handles more tool requests. ChatGPT plan errors now explain how to recover.
 - Save a chat to a canvas through the reply you select.
+
+## 0.1.19-beta.3
+
+- Chat waits for saved note content before reading an attached note, tag, or collection.
+- AI Playground restores saved conversations when you use Nota without signing in.
 
 ## 0.1.19-beta.2
 
